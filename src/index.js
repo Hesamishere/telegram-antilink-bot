@@ -281,27 +281,50 @@ async function handleCommand(env, ctx, msg, cmd) {
 
 async function price(env, chatId, messageId) {
   try {
-    const [fxRes, cryptoRes] = await Promise.all([
-      fetch("https://api.exchangerate.fun/latest?base=USD"),
-      fetch("https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,tether,tron,the-open-network,dogecoin&vs_currencies=usd"),
-    ]);
-    if (!fxRes.ok || !cryptoRes.ok) throw new Error("provider unavailable");
-    const fx = await fxRes.json(), crypto = await cryptoRes.json();
-    const irr = Number(fx.rates?.IRR), eur = Number(fx.rates?.EUR);
-    if (!irr || !eur) throw new Error("missing currency rate");
-    const tomanPerUsd = irr / 10;
-    const lines = [
-      `دلار آمریکا: حدود ${Math.round(tomanPerUsd).toLocaleString("en-US")} تومان`,
-      `یورو: حدود ${Math.round(tomanPerUsd/eur).toLocaleString("en-US")} تومان`,
-    ];
-    for (const [sym,id] of [["BTC","bitcoin"],["ETH","ethereum"],["USDT","tether"],["TRX","tron"],["TON","the-open-network"],["DOGE","dogecoin"]]) {
-      const usd = Number(crypto[id]?.usd);
-      if (usd) lines.push(`${sym}: ${usd.toLocaleString("en-US",{maximumFractionDigits:4})}$ | حدود ${Math.round(usd*tomanPerUsd).toLocaleString("en-US")} تومان`);
+    const symbols = ["usdt","btc","eth","trx","ton","doge"];
+    const url = "https://apiv2.nobitex.ir/market/stats?srcCurrency=" +
+      symbols.join(",") + "&dstCurrency=rls";
+    let response;
+    try {
+      response = await fetch(url, { headers: { "Accept": "application/json" } });
+    } catch {
+      response = await fetch(url.replace("apiv2.nobitex.ir", "api.nobitex.ir"), {
+        headers: { "Accept": "application/json" }
+      });
     }
-    return send(env, chatId, "قیمت‌های تقریبی با منابع رایگان عمومی:\n"+lines.join("\n")+`\n\nتاریخ نرخ ارز: ${fx.date || "نامشخص"}\nتوجه: نرخ IRR این سرویس نرخ مرجع است، نه قیمت بازار آزاد ایران.`, { reply_parameters: { message_id: messageId, allow_sending_without_reply: true } });
+    if (!response.ok) throw new Error("Nobitex HTTP " + response.status);
+    const data = await response.json();
+    if (data.status !== "ok" || !data.stats) throw new Error("Nobitex invalid response");
+
+    const labels = [
+      ["USDT","تتر (تقریب قیمت دلار)"],
+      ["BTC","بیت‌کوین"],
+      ["ETH","اتریوم"],
+      ["TRX","ترون"],
+      ["TON","تون"],
+      ["DOGE","دوج‌کوین"]
+    ];
+    const lines = [];
+    for (const [symbol, label] of labels) {
+      const row = data.stats[symbol.toLowerCase() + "-rls"];
+      const toman = Number(row?.latest) / 10;
+      if (Number.isFinite(toman) && toman > 0) {
+        lines.push(label + ": " + Math.round(toman).toLocaleString("en-US") + " تومان");
+      }
+    }
+    if (!lines.length) throw new Error("No market data returned");
+
+    return send(env, chatId,
+      "قیمت بازار نوبیتکس (تقریبی):\\n" + lines.join("\\n") +
+      "\\n\\nمنبع: API عمومی نوبیتکس\\nقیمت‌ها بر اساس آخرین معامله بازار تومانی هستند.",
+      { reply_parameters: { message_id: messageId, allow_sending_without_reply: true } }
+    );
   } catch (e) {
     console.log("price provider error", e.message);
-    return send(env, chatId, "دریافت قیمت‌ها موقتاً ناموفق بود. کمی بعد دوباره امتحان کن.");
+    return send(env, chatId,
+      "سرویس قیمت بازار فعلاً پاسخ نمی‌دهد. کمی بعد دوباره امتحان کن.",
+      { reply_parameters: { message_id: messageId, allow_sending_without_reply: true } }
+    );
   }
 }
 
