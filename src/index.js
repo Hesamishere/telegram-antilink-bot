@@ -96,6 +96,19 @@ for (const name of COMMANDS) COMMAND_LOOKUP.set(name, name);
 for (const [name, aliases] of Object.entries(COMMAND_ALIASES)) {
   for (const alias of aliases) COMMAND_LOOKUP.set(alias, name);
 }
+const MARKET_ALIASES = [
+  { re: /^(?:قیمت\\s+)?(?:دلار|تتر)$/u, currency: "usdt" },
+  { re: /^(?:قیمت\\s+)?(?:بیت\\s*کوین|بیتکوین)$/u, currency: "btc" },
+  { re: /^(?:قیمت\\s+)?(?:اتریوم|اتر)$/u, currency: "eth" },
+  { re: /^(?:قیمت\\s+)?(?:بایننس\\s*کوین|بی\\s*ان\\s*بی)$/u, currency: "bnb" },
+  { re: /^(?:قیمت\\s+)?(?:ریپل|ایکس\\s*آر\\s*پی)$/u, currency: "xrp" },
+  { re: /^(?:قیمت\\s+)?سولانا$/u, currency: "sol" },
+  { re: /^(?:قیمت\\s+)?ترون$/u, currency: "trx" },
+  { re: /^(?:قیمت\\s+)?(?:دوج\\s*کوین|دوج)$/u, currency: "doge" },
+  { re: /^(?:قیمت\\s+)?(?:تون|تون\\s*کوین)$/u, currency: "ton" },
+  { re: /^(?:قیمت\\s+)?(?:کاردانو|آدا|ادا)$/u, currency: "ada" },
+  { re: /^(?:قیمت\\s+)?(?:لایت\\s*کوین|لایتکوین)$/u, currency: "ltc" },
+];
 function commandOf(text = "") {
   const raw = String(text).trim().replaceAll("ي", "ی").replaceAll("ك", "ک");
   const market = MARKET_ALIASES.find(item => item.re.test(raw));
