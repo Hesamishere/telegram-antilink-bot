@@ -240,7 +240,7 @@ async function handleCommand(env, ctx, msg, cmd) {
         ? reply( cfg.vips.map(id => `<a href="tg://user?id=${id}">${id}</a>`).join("\n"), { parse_mode: "HTML" })
         : reply( "عضو ویژه‌ای نیست.");
     case "setwelcome": {
-      const text = msg.text.split(/\s+/, 2)[1] ? msg.text.replace(/^\/setwelcome(?:@\w+)?\s*/i, "") : "";
+      const text = msg.text.split(/\s+/, 2)[1] ? msg.text.replace(/^\/?setwelcome(?:@\w+)?\s*/i, "") : "";
       if (!text) return reply( "استفاده: /setwelcome متن\nمی‌تونی {name} و {group} بذاری.");
       cfg.welcome_text = text;
       await saveConfig(env, chatId, cfg);
