@@ -53,6 +53,7 @@ def download_video(payload: DownloadRequest, authorization: str | None = Header(
         "outtmpl": str(Path(workdir) / "%(id)s.%(ext)s"),
         "format": "best[ext=mp4]/best",
         "merge_output_format": "mp4",
+        "recodevideo": "mp4",
         "noplaylist": True,
         "quiet": True,
         "no_warnings": True,
