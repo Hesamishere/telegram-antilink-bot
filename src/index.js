@@ -74,9 +74,21 @@ function hasLink(msg) {
   return entities.some(e => ["url", "text_link"].includes(e.type)) ||
     LINK_RE.test(msg.text || msg.caption || "");
 }
+const COMMANDS = new Set(["start","help","mute","unmute","lock","unlock","tag","untag","vip","unvip","viplist","setwelcome","setchannel","antilink","antiswear","welcome","ping","price","warn","warnings","resetwarn"]);
 function commandOf(text = "") {
-  const m = text.match(/^\/([a-z0-9_]+)(?:@\w+)?(?:\s+([\s\S]*))?$/i);
-  return m ? { name: m[1].toLowerCase(), args: (m[2] || "").trim() } : null;
+  const m = String(text).trim().match(/^(?:\/)?([a-z0-9_]+)(?:@\w+)?(?:\s+([\s\S]*))?$/i);
+  if (!m) return null;
+  const name = m[1].toLowerCase();
+  return COMMANDS.has(name) ? { name, args: (m[2] || "").trim() } : null;
+}
+function parseDuration(input) {
+  if (!input) return 1800;
+  if (/^(forever|permanent|دائمی)$/i.test(input)) return 0;
+  const m = String(input).match(/^(\d+)(m|min|minute|minutes|h|hr|hour|hours|d|day|days)?$/i);
+  if (!m) return null;
+  const unit = (m[2] || "m").toLowerCase();
+  const seconds = Number(m[1]) * (unit.startsWith("h") ? 3600 : unit.startsWith("d") ? 86400 : 60);
+  return seconds >= 30 && seconds <= 366*86400 ? seconds : null;
 }
 function repliedUser(msg) {
   return msg.reply_to_message?.from || null;
@@ -90,16 +102,33 @@ async function requireAdmin(env, msg) {
   }
   return false;
 }
-async function warnAndDelete(env, ctx, chatId, userId, text, markup) {
-  const now = Math.floor(Date.now() / 1000);
-  const row = await env.DB.prepare(
-    "SELECT expires_at FROM warning_cooldowns WHERE chat_id=? AND user_id=?"
-  ).bind(String(chatId), String(userId)).first();
-  if (row && row.expires_at > now) return;
-  await env.DB.prepare(
-    "INSERT INTO warning_cooldowns (chat_id,user_id,expires_at) VALUES (?,?,?) " +
-    "ON CONFLICT(chat_id,user_id) DO UPDATE SET expires_at=excluded.expires_at"
-  ).bind(String(chatId), String(userId), now + 20).run();
+async function getWarnings(env, chatId, userId) {
+  const cfg = await config(env, chatId);
+  return Number(cfg.warnings?.[String(userId)] || 0);
+}
+async function addWarning(env, chatId, userId) {
+  const cfg = await config(env, chatId);
+  cfg.warnings ||= {};
+  const count = Math.min(3, Number(cfg.warnings[String(userId)] || 0) + 1);
+  cfg.warnings[String(userId)] = count;
+  await saveConfig(env, chatId, cfg);
+  return count;
+}
+async function clearWarnings(env, chatId, userId) {
+  const cfg = await config(env, chatId);
+  if (cfg.warnings) delete cfg.warnings[String(userId)];
+  await saveConfig(env, chatId, cfg);
+}
+async function warnAndDelete(env, ctx, chatId, user, reason, markup) {
+  const count = await addWarning(env, chatId, user.id);
+  let text;
+  if (count >= 3) {
+    await tg(env, "restrictChatMember", { chat_id: chatId, user_id: user.id, permissions: { can_send_messages: false }, until_date: Math.floor(Date.now()/1000)+1800 });
+    await clearWarnings(env, chatId, user.id);
+    text = `${mention(user)} تخلف: ${escapeHtml(reason)}. سومین اخطار ثبت شد؛ کاربر برای ۳۰ دقیقه میوت شد.`;
+  } else {
+    text = `${mention(user)} تخلف: ${escapeHtml(reason)}. اخطار ${count}/3.`;
+  }
   const sent = await send(env, chatId, text, { parse_mode: "HTML", ...(markup ? { reply_markup: markup } : {}) });
   ctx.waitUntil((async () => {
     await new Promise(resolve => setTimeout(resolve, 20000));
@@ -130,15 +159,16 @@ async function handleCommand(env, ctx, msg, cmd) {
         "/vip · /unvip (ریپلای) · /viplist\n/antilink on|off · /antiswear on|off\n" +
         "/welcome on|off · /setwelcome متن\n/setchannel @کانال · /setchannel off\n/price · /ping");
     case "mute": {
-      if (!u) return reply( "روی پیام کاربر ریپلای کن. مثال: /mute 30 (دقیقه)");
-      const minutes = /^\d+$/.test(args[0] || "") ? Number(args[0]) : null;
-      const until = minutes ? Math.floor(Date.now()/1000) + minutes*60 : 0;
+      if (!u) return reply("روی پیام کاربر ریپلای کن. مثال: mute 30m");
+      const duration = parseDuration(args[0]);
+      if (duration === null) return reply("زمان نامعتبر است: 30m، 2h، 1d یا forever");
+      const until = duration ? Math.floor(Date.now()/1000) + duration : 0;
       await tg(env, "restrictChatMember", {
         chat_id: chatId, user_id: u.id,
         permissions: { can_send_messages: false },
         ...(until ? { until_date: until } : {}),
       });
-      return reply( `${mention(u)} میوت شد.`, { parse_mode: "HTML" });
+      return reply(duration ? `${mention(u)} برای ${args[0] || "۳۰ دقیقه"} میوت شد.` : `${mention(u)} دائمی میوت شد.`, { parse_mode: "HTML" });
     }
     case "unmute": {
       if (!u) return reply( "روی پیام کاربر ریپلای کن.");
@@ -174,6 +204,26 @@ async function handleCommand(env, ctx, msg, cmd) {
       if (!u) return reply( "روی پیام کاربر ریپلای کن.");
       await tg(env, "promoteChatMember", { chat_id: chatId, user_id: u.id, can_invite_users: false });
       return reply( `درخواست حذف لقب ${mention(u)} انجام شد.`, { parse_mode: "HTML" });
+    case "warn": {
+      if (!u) return reply("روی پیام کاربر ریپلای کن.");
+      if (u.is_bot) return reply("برای ربات‌ها اخطار ثبت نمی‌شود.");
+      const count = await addWarning(env, chatId, u.id);
+      if (count >= 3) {
+        await tg(env, "restrictChatMember", { chat_id: chatId, user_id: u.id, permissions: { can_send_messages: false }, until_date: Math.floor(Date.now()/1000)+1800 });
+        await clearWarnings(env, chatId, u.id);
+        return reply(`${mention(u)} سومین اخطار را گرفت و برای ۳۰ دقیقه میوت شد.`, { parse_mode: "HTML" });
+      }
+      return reply(`${mention(u)} اخطار ${count}/3 دریافت کرد.`, { parse_mode: "HTML" });
+    }
+    case "warnings": {
+      if (!u) return reply("برای دیدن اخطارها روی پیام کاربر ریپلای کن.");
+      return reply(`${mention(u)}: ${await getWarnings(env, chatId, u.id)}/3 اخطار.`, { parse_mode: "HTML" });
+    }
+    case "resetwarn": {
+      if (!u) return reply("برای پاک کردن اخطارها روی پیام کاربر ریپلای کن.");
+      await clearWarnings(env, chatId, u.id);
+      return reply(`اخطارهای ${mention(u)} پاک شد.`, { parse_mode: "HTML" });
+    }
     case "vip": {
       if (!u) return reply( "روی پیام کاربر ریپلای کن.");
       cfg.vips = [...new Set([...(cfg.vips || []), u.id])];
@@ -230,28 +280,29 @@ async function handleCommand(env, ctx, msg, cmd) {
 }
 
 async function price(env, chatId) {
-  if (!env.ALANCHAND_TOKEN) return send(env, chatId, "توکن Alanchand تنظیم نشده است.");
-  const lines = [];
-  for (const [type, symbols] of [
-    ["currencies", ["usd","eur"]],
-    ["crypto", ["btc","eth","usdt","trx","ton","doge"]],
-  ]) {
-    try {
-      const r = await fetch(`https://api.alanchand.com/?type=${type}&symbols=${symbols.join(",")}`, {
-        headers: { Authorization: `Bearer ${env.ALANCHAND_TOKEN}` },
-      });
-      if (!r.ok) continue;
-      const data = await r.json();
-      for (const s of symbols) {
-        const v = data[s]; if (!v) continue;
-        const toman = v.toman ?? v.sell ?? v.price;
-        const usd = v.dollar ?? v.usd ?? v.price_usd;
-        if (type === "currencies") lines.push(`${s.toUpperCase()}: ${Number(v.sell).toLocaleString("en-US")} تومان`);
-        else lines.push(`${s.toUpperCase()}: ${toman != null ? Number(toman).toLocaleString("en-US")+" تومان" : ""}${usd != null ? " | "+Number(usd).toFixed(2)+"$" : ""}${v.dayChange != null ? " ("+v.dayChange+"٪)" : ""}`);
-      }
-    } catch {}
+  try {
+    const [fxRes, cryptoRes] = await Promise.all([
+      fetch("https://api.exchangerate.fun/latest?base=USD"),
+      fetch("https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,tether,tron,the-open-network,dogecoin&vs_currencies=usd"),
+    ]);
+    if (!fxRes.ok || !cryptoRes.ok) throw new Error("provider unavailable");
+    const fx = await fxRes.json(), crypto = await cryptoRes.json();
+    const irr = Number(fx.rates?.IRR), eur = Number(fx.rates?.EUR);
+    if (!irr || !eur) throw new Error("missing currency rate");
+    const tomanPerUsd = irr / 10;
+    const lines = [
+      `دلار آمریکا: حدود ${Math.round(tomanPerUsd).toLocaleString("en-US")} تومان`,
+      `یورو: حدود ${Math.round(tomanPerUsd/eur).toLocaleString("en-US")} تومان`,
+    ];
+    for (const [sym,id] of [["BTC","bitcoin"],["ETH","ethereum"],["USDT","tether"],["TRX","tron"],["TON","the-open-network"],["DOGE","dogecoin"]]) {
+      const usd = Number(crypto[id]?.usd);
+      if (usd) lines.push(`${sym}: ${usd.toLocaleString("en-US",{maximumFractionDigits:4})}$ | حدود ${Math.round(usd*tomanPerUsd).toLocaleString("en-US")} تومان`);
+    }
+    return send(env, chatId, "قیمت‌های تقریبی با منابع رایگان عمومی:\n"+lines.join("\n")+`\n\nتاریخ نرخ ارز: ${fx.date || "نامشخص"}\nتوجه: نرخ IRR این سرویس نرخ مرجع است، نه قیمت بازار آزاد ایران.`);
+  } catch (e) {
+    console.log("price provider error", e.message);
+    return send(env, chatId, "دریافت قیمت‌ها موقتاً ناموفق بود. کمی بعد دوباره امتحان کن.");
   }
-  return send(env, chatId, lines.length ? "قیمت از alanchand:\n" + lines.join("\n") : "قیمت از alanchand نیومد. توکن رو چک کن یا بعداً امتحان کن.");
 }
 
 async function moderate(env, ctx, msg) {
@@ -280,7 +331,7 @@ async function moderate(env, ctx, msg) {
   if (!reason) return;
   try {
     await tg(env, "deleteMessage", { chat_id: chatId, message_id: msg.message_id });
-    await warnAndDelete(env, ctx, chatId, user.id, `${mention(user)} پیامت حذف شد: ${escapeHtml(reason)}.`, markup);
+    await warnAndDelete(env, ctx, chatId, user, reason, markup);
   } catch (e) {
     console.log("moderation error", e.message);
   }
