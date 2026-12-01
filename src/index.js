@@ -630,23 +630,51 @@ async function downloadTikTok(env, chatId, messageId, sourceUrl) {
     reply_parameters: { message_id: messageId, allow_sending_without_reply: true }
   });
   try {
-    const form = new URLSearchParams({ url: sourceUrl, hd: "1", web: "1" });
-    const apiResponse = await fetch("https://www.tikwm.com/api/", {
-      method: "POST",
-      headers: {
-        "content-type": "application/x-www-form-urlencoded",
-        "accept": "application/json",
-        "user-agent": "Mozilla/5.0"
-      },
-      body: form.toString()
-    });
-    if (!apiResponse.ok) throw new Error("سرویس دانلود پاسخ نداد (HTTP " + apiResponse.status + ").");
-    const apiData = await apiResponse.json();
-    if (apiData?.code !== 0 || !apiData?.data) {
-      throw new Error(apiData?.msg || "این لینک توسط سرویس پشتیبانی نشد.");
+    let mediaUrl = null;
+    const providerErrors = [];
+
+    // Primary provider: TikWM. If its public daily quota is exhausted, use a fallback.
+    try {
+      const form = new URLSearchParams({ url: sourceUrl, hd: "1", web: "1" });
+      const apiResponse = await fetch("https://www.tikwm.com/api/", {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          "accept": "application/json",
+          "user-agent": "Mozilla/5.0"
+        },
+        body: form.toString()
+      });
+      if (!apiResponse.ok) throw new Error("TikWM HTTP " + apiResponse.status);
+      const apiData = await apiResponse.json();
+      if (apiData?.code !== 0 || !apiData?.data) {
+        throw new Error(apiData?.msg || "TikWM could not resolve this link");
+      }
+      mediaUrl = apiData.data.hdplay || apiData.data.play || apiData.data.wmplay || null;
+      if (!mediaUrl) throw new Error("TikWM returned no video URL");
+    } catch (e) {
+      providerErrors.push("TikWM: " + String(e?.message || e));
+      console.log("TikWM fallback", e?.message || String(e));
     }
-    const mediaUrl = apiData.data.hdplay || apiData.data.play || apiData.data.wmplay;
-    if (!mediaUrl) throw new Error("لینک مستقیم ویدئو پیدا نشد؛ شاید این پست اسلایدی باشد.");
+
+    // Secondary community-hosted endpoint; availability and quotas are not guaranteed.
+    if (!mediaUrl) {
+      try {
+        const fallbackUrl = "https://tdownv4.sl-bjs.workers.dev/?down=" + encodeURIComponent(sourceUrl);
+        const fallbackResponse = await fetch(fallbackUrl, {
+          headers: { "accept": "application/json", "user-agent": "Mozilla/5.0" }
+        });
+        if (!fallbackResponse.ok) throw new Error("Fallback HTTP " + fallbackResponse.status);
+        const fallbackData = await fallbackResponse.json();
+        mediaUrl = fallbackData?.download_url || fallbackData?.data?.download_url || null;
+        if (!mediaUrl) throw new Error(fallbackData?.message || fallbackData?.error || "Fallback returned no video URL");
+      } catch (e) {
+        providerErrors.push("Fallback: " + String(e?.message || e));
+        console.log("TikTok fallback error", e?.message || String(e));
+      }
+    }
+
+    if (!mediaUrl) throw new Error("هر دو سرویس دانلود در دسترس نیستند. " + providerErrors.join(" | "));
     const media = new URL(mediaUrl, "https://www.tikwm.com");
     const host = media.hostname.toLowerCase();
     const allowedHost = host === "tikwm.com" || host.endsWith(".tikwm.com") ||
