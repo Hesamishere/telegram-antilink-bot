@@ -266,28 +266,22 @@ async function handleCommand(env, ctx, msg, cmd) {
       await tg(env, "setChatPermissions", { chat_id: chatId, permissions: FULL_PERMISSIONS });
       return reply( "قفل گروه باز شد.");
     case "tag": {
-      const title = cmd.args.trim();
-      if (!u || !title) return reply("روی پیام کاربر ریپلای کن و بنویس: /tag لقب");
-      if (msg.chat.type !== "supergroup") return reply("این قابلیت فقط در سوپرگروه‌ها کار می‌کند.");
-      if ([...title].length > 16) return reply("لقب حداکثر باید ۱۶ کاراکتر باشد.");
-      if (/\p{Extended_Pictographic}/u.test(title)) return reply("در لقب نمی‌توان از ایموجی استفاده کرد.");
-      try {
-        const botMember = await tg(env, "getChatMember", { chat_id: chatId, user_id: env.BOT_ID });
-        if (botMember.status !== "administrator" || !botMember.can_promote_members) {
-          return reply("برای اجرای /tag، ربات باید ادمین باشد و دسترسی «افزودن ادمین جدید» داشته باشد.");
-        }
-        await tg(env, "promoteChatMember", { chat_id: chatId, user_id: u.id, can_invite_users: true });
-        await tg(env, "setChatAdministratorCustomTitle", { chat_id: chatId, user_id: u.id, custom_title: title });
-        return reply(`لقب ${mention(u)} تنظیم شد: ${escapeHtml(title)}`, { parse_mode: "HTML" });
-      } catch (e) {
-        console.log("tag command error", e.message);
-        return reply(`تنظیم لقب انجام نشد: ${escapeHtml(e.message)}`);
-      }
+      const title = cleanArgs;
+      if (!u || !title) return reply("روی پیام کاربر ریپلای کن یا منشنش کن و بنویس: /tag @username لقب");
+      if ([...title].length > 24) return reply("برچسب حداکثر باید ۲۴ کاراکتر باشد.");
+      if (/\p{Extended_Pictographic}/u.test(title)) return reply("در برچسب نمی‌توان از ایموجی استفاده کرد.");
+      cfg.tags ||= {};
+      cfg.tags[String(u.id)] = title;
+      await saveConfig(env, chatId, cfg);
+      return reply(`برچسب ${mention(u)} ثبت شد: ${escapeHtml(title)}\nاین برچسب در اطلاعات کاربر داخل ربات نمایش داده می‌شود و عنوان رسمی تلگرام نیست.`, { parse_mode: "HTML" });
     }
-    case "untag":
-      if (!u) return reply( "روی پیام کاربر ریپلای کن.");
-      await tg(env, "promoteChatMember", { chat_id: chatId, user_id: u.id, can_invite_users: false });
-      return reply( `درخواست حذف لقب ${mention(u)} انجام شد.`, { parse_mode: "HTML" });
+    case "untag": {
+      if (!u) return reply("روی پیام کاربر ریپلای کن یا منشنش کن.");
+      cfg.tags ||= {};
+      delete cfg.tags[String(u.id)];
+      await saveConfig(env, chatId, cfg);
+      return reply(`برچسب ${mention(u)} حذف شد.`, { parse_mode: "HTML" });
+    }
     case "warn": {
       if (!u) return reply("روی پیام کاربر ریپلای کن.");
       if (u.is_bot) return reply("برای ربات‌ها اخطار ثبت نمی‌شود.");
@@ -355,10 +349,12 @@ async function handleCommand(env, ctx, msg, cmd) {
       if (!target) return reply("کاربر موردنظر پیدا نشد.");
       const username = target.username ? "@" + target.username : "ندارد";
       const fullName = [target.first_name, target.last_name].filter(Boolean).join(" ") || "بدون نام";
+      const groupTag = cfg.tags?.[String(target.id)];
       const details = "👤 اطلاعات کاربر\\n\\n" +
         "نام: " + escapeHtml(fullName) + "\\n" +
         "آیدی عددی: <code>" + target.id + "</code>\\n" +
         "آیدی حروفی: " + escapeHtml(username) + "\\n" +
+        (groupTag ? "برچسب گروه: " + escapeHtml(groupTag) + "\\n" : "") +
         "شناسه ربات: " + (target.is_bot ? "بله" : "خیر");
       try {
         const photos = await tg(env, "getUserProfilePhotos", { user_id: target.id, limit: 1 });
@@ -617,6 +613,80 @@ async function marketPrice(env, chatId, messageId, currency) {
   }
 }
 
+function extractTikTokUrl(text = "") {
+  const match = String(text).match(/https?:\/\/(?:www\.|vm\.|vt\.|m\.)?tiktok\.com\/[^\s<>"']+/i);
+  if (!match) return null;
+  const clean = match[0].replace(/[),.!؟]+$/u, "");
+  try {
+    const url = new URL(clean);
+    const host = url.hostname.toLowerCase();
+    if (url.protocol !== "https:" || !(host === "tiktok.com" || host.endsWith(".tiktok.com"))) return null;
+    return url.toString();
+  } catch { return null; }
+}
+
+async function downloadTikTok(env, chatId, messageId, sourceUrl) {
+  const progress = await send(env, chatId, "⏳ لینک تیک‌تاک دریافت شد؛ در حال آماده‌سازی ویدئو...", {
+    reply_parameters: { message_id: messageId, allow_sending_without_reply: true }
+  });
+  try {
+    const form = new URLSearchParams({ url: sourceUrl, hd: "1", web: "1" });
+    const apiResponse = await fetch("https://www.tikwm.com/api/", {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        "accept": "application/json",
+        "user-agent": "Mozilla/5.0"
+      },
+      body: form.toString()
+    });
+    if (!apiResponse.ok) throw new Error("سرویس دانلود پاسخ نداد (HTTP " + apiResponse.status + ").");
+    const apiData = await apiResponse.json();
+    if (apiData?.code !== 0 || !apiData?.data) {
+      throw new Error(apiData?.msg || "این لینک توسط سرویس پشتیبانی نشد.");
+    }
+    const mediaUrl = apiData.data.hdplay || apiData.data.play || apiData.data.wmplay;
+    if (!mediaUrl) throw new Error("لینک مستقیم ویدئو پیدا نشد؛ شاید این پست اسلایدی باشد.");
+    const media = new URL(mediaUrl, "https://www.tikwm.com");
+    const host = media.hostname.toLowerCase();
+    const allowedHost = host === "tikwm.com" || host.endsWith(".tikwm.com") ||
+      host === "tiktok.com" || host.endsWith(".tiktok.com") ||
+      host.endsWith(".tiktokcdn.com") || host.endsWith(".byteoversea.com") ||
+      host.endsWith(".ibytedtos.com");
+    if (media.protocol !== "https:" || !allowedHost) throw new Error("میزبان فایل دانلودی معتبر نیست.");
+    const videoResponse = await fetch(media.toString(), {
+      headers: { "user-agent": "Mozilla/5.0", "accept": "video/*,application/octet-stream;q=0.9,*/*;q=0.8" }
+    });
+    if (!videoResponse.ok) throw new Error("دریافت فایل ویدئو ناموفق بود.");
+    const declaredSize = Number(videoResponse.headers.get("content-length") || 0);
+    if (declaredSize > 45 * 1024 * 1024) throw new Error("حجم ویدئو بیشتر از محدودیت ۴۵ مگابایت است.");
+    const bytes = await videoResponse.arrayBuffer();
+    if (!bytes.byteLength || bytes.byteLength > 45 * 1024 * 1024) throw new Error("حجم فایل خالی یا بیشتر از ۴۵ مگابایت است.");
+    const upload = new FormData();
+    upload.set("chat_id", String(chatId));
+    upload.set("video", new Blob([bytes], { type: "video/mp4" }), "tiktok-video.mp4");
+    upload.set("caption", "🎬 ویدئو از TikTok\nفقط محتوایی را ذخیره یا بازنشر کن که اجازه‌اش را داری.");
+    upload.set("reply_parameters", JSON.stringify({
+      message_id: messageId,
+      allow_sending_without_reply: true
+    }));
+    const sent = await fetch(API(env.BOT_TOKEN, "sendVideo"), { method: "POST", body: upload });
+    const result = await sent.json();
+    if (!result.ok) throw new Error(result.description || "ارسال ویدئو به تلگرام ناموفق بود.");
+    try { await tg(env, "deleteMessage", { chat_id: chatId, message_id: progress.message_id }); } catch {}
+    return result.result;
+  } catch (e) {
+    console.log("TikTok downloader error", e?.message || String(e));
+    try {
+      await tg(env, "editMessageText", {
+        chat_id: chatId,
+        message_id: progress.message_id,
+        text: "دانلود انجام نشد: " + String(e?.message || "خطای نامشخص").slice(0, 250)
+      });
+    } catch {}
+  }
+}
+
 async function moderate(env, ctx, msg) {
   if (!msg.from || msg.sender_chat) return;
   const chatId = msg.chat.id, user = msg.from;
@@ -675,6 +745,8 @@ async function processUpdate(env, ctx, update) {
   if (cmd) return handleCommand(env, ctx, msg, cmd);
   if (msg.new_chat_members) return welcome(env, msg);
   if (!msg.from || msg.sender_chat) return;
+  const tiktokUrl = extractTikTokUrl(msg.text || msg.caption || "");
+  if (tiktokUrl) return downloadTikTok(env, msg.chat.id, msg.message_id, tiktokUrl);
   return moderate(env, ctx, msg);
 }
 
