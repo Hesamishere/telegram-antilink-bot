@@ -208,7 +208,13 @@ async function handleCommand(env, ctx, msg, cmd) {
     reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true },
   });
   const cfg = await config(env, chatId);
-  const args = cmd.args ? cmd.args.split(/\s+/) : [];
+  let cleanArgs = cmd.args || "";
+  const mentionEntity = (msg.entities || []).find(e => e.type === "mention" || e.type === "text_mention");
+  if (mentionEntity) {
+    const mentionedText = msg.text.slice(mentionEntity.offset, mentionEntity.offset + mentionEntity.length);
+    if (cleanArgs.startsWith(mentionedText)) cleanArgs = cleanArgs.slice(mentionedText.length).trim();
+  }
+  const args = cleanArgs ? cleanArgs.split(/\s+/) : [];
   const u = await commandTarget(env, msg);
   const adminCommands = new Set([
     "mute","unmute","lock","unlock","tag","untag","vip","unvip","viplist",
@@ -343,7 +349,7 @@ async function handleCommand(env, ctx, msg, cmd) {
         "شناسه ربات: " + (target.is_bot ? "بله" : "خیر");
       try {
         const photos = await tg(env, "getUserProfilePhotos", { user_id: target.id, limit: 1 });
-        const photo = photos?.photos?.[0]?.[0];
+        const photoSizes = photos?.photos?.[0] || [];\n        const photo = photoSizes[photoSizes.length - 1];
         if (photo?.file_id) {
           return tg(env, "sendPhoto", {
             chat_id: chatId, photo: photo.file_id, caption: details,
