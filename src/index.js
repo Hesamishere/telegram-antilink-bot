@@ -74,32 +74,44 @@ function hasLink(msg) {
   return entities.some(e => ["url", "text_link"].includes(e.type)) ||
     LINK_RE.test(msg.text || msg.caption || "");
 }
-const COMMANDS = new Set(["start","help","mute","unmute","lock","unlock","tag","untag","vip","unvip","viplist","setwelcome","setchannel","antilink","antiswear","welcome","ping","price","dollar","market","warn","warnings","resetwarn"]);
-const MARKET_ALIASES = [
-  { re: /^(?:قیمت\s+)?(?:دلار|تتر)$/u, currency: "usdt" },
-  { re: /^(?:قیمت\s+)?(?:بیت\s*کوین|بیتکوین)$/u, currency: "btc" },
-  { re: /^(?:قیمت\s+)?(?:اتریوم|اتر)$/u, currency: "eth" },
-  { re: /^(?:قیمت\s+)?(?:بایننس\s*کوین|بی\s*ان\s*بی)$/u, currency: "bnb" },
-  { re: /^(?:قیمت\s+)?(?:ریپل|ایکس\s*آر\s*پی)$/u, currency: "xrp" },
-  { re: /^(?:قیمت\s+)?سولانا$/u, currency: "sol" },
-  { re: /^(?:قیمت\s+)?ترون$/u, currency: "trx" },
-  { re: /^(?:قیمت\s+)?(?:دوج\s*کوین|دوج)$/u, currency: "doge" },
-  { re: /^(?:قیمت\s+)?(?:تون|تون\s*کوین)$/u, currency: "ton" },
-  { re: /^(?:قیمت\s+)?(?:کاردانو|آدا|ادا)$/u, currency: "ada" },
-  { re: /^(?:قیمت\s+)?(?:لایت\s*کوین|لایتکوین)$/u, currency: "ltc" },
-];
+const COMMAND_ALIASES = {
+  start: ["شروع"], help: ["راهنما","کمک"],
+  mute: ["سکوت","میوت"], unmute: ["رفع_سکوت","آنمیوت"],
+  lock: ["قفل"], unlock: ["بازکردن_قفل","رفع_قفل"],
+  tag: ["لقب"], untag: ["حذف_لقب"],
+  vip: ["ویژه"], unvip: ["حذف_ویژه"], viplist: ["لیست_ویژه"],
+  setwelcome: ["تنظیم_خوشامد"], setchannel: ["تنظیم_کانال"],
+  antilink: ["ضدلینک"], antiswear: ["ضدفحش"], welcome: ["خوشامد"],
+  ping: ["پینگ"], price: ["قیمت"], dollar: ["دلار"],
+  warn: ["اخطار"], warnings: ["اخطارها"], resetwarn: ["پاک_اخطار"],
+  id: ["شناسه","آیدی","ایدی"]
+};
+const COMMANDS = new Set([
+  "start","help","mute","unmute","lock","unlock","tag","untag","vip","unvip",
+  "viplist","setwelcome","setchannel","antilink","antiswear","welcome",
+  "ping","price","dollar","market","warn","warnings","resetwarn","id"
+]);
+const COMMAND_LOOKUP = new Map();
+for (const name of COMMANDS) COMMAND_LOOKUP.set(name, name);
+for (const [name, aliases] of Object.entries(COMMAND_ALIASES)) {
+  for (const alias of aliases) COMMAND_LOOKUP.set(alias, name);
+}
 function commandOf(text = "") {
   const raw = String(text).trim().replaceAll("ي", "ی").replaceAll("ك", "ک");
   const market = MARKET_ALIASES.find(item => item.re.test(raw));
   if (market) return { name: "market", args: market.currency };
-  const m = raw.match(/^(?:\/)?([a-z0-9_]+)(?:@\w+)?(?:\s+([\s\S]*))?$/i);
+  const m = raw.match(/^(?:\/)?([\p{L}a-z0-9_]+)(?:@\w+)?(?:\s+([\s\S]*))?$/iu);
   if (!m) return null;
-  const name = m[1].toLowerCase();
-  return COMMANDS.has(name) ? { name, args: (m[2] || "").trim() } : null;
+  const token = m[1].toLowerCase();
+  const name = COMMAND_LOOKUP.get(token);
+  if (!name) return null;
+  let args = (m[2] || "").trim();
+  args = args.replace(/^روشن\b/u, "on").replace(/^خاموش\b/u, "off");
+  return { name, args, token };
 }
 function parseDuration(input) {
   if (!input) return 1800;
-  if (/^(forever|permanent|دائمی)$/i.test(input)) return 0;
+  if (/^(forever|permanent|دائمی)$/iu.test(input)) return 0;
   const m = String(input).match(/^(\d+)(m|min|minute|minutes|h|hr|hour|hours|d|day|days)?$/i);
   if (!m) return null;
   const unit = (m[2] || "m").toLowerCase();
@@ -108,6 +120,43 @@ function parseDuration(input) {
 }
 function repliedUser(msg) {
   return msg.reply_to_message?.from || null;
+}
+function mentionedUser(msg) {
+  const entities = msg.entities || [];
+  for (const entity of entities) {
+    if (entity.type === "text_mention" && entity.user) return entity.user;
+  }
+  return null;
+}
+function mentionedUsername(msg) {
+  const text = msg.text || "";
+  const entity = (msg.entities || []).find(e => e.type === "mention");
+  if (!entity) return null;
+  const username = text.slice(entity.offset, entity.offset + entity.length);
+  return username.replace(/^@/, "").toLowerCase() || null;
+}
+async function rememberGroupUser(env, msg) {
+  if (!msg.from || msg.from.is_bot || msg.sender_chat) return;
+  await env.DB.prepare(
+    "CREATE TABLE IF NOT EXISTS group_users (chat_id TEXT NOT NULL, user_id TEXT NOT NULL, username TEXT, first_name TEXT, last_name TEXT, updated_at TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(chat_id, user_id))"
+  ).run();
+  await env.DB.prepare(
+    "INSERT INTO group_users (chat_id,user_id,username,first_name,last_name,updated_at) VALUES (?,?,?,?,?,CURRENT_TIMESTAMP) " +
+    "ON CONFLICT(chat_id,user_id) DO UPDATE SET username=excluded.username, first_name=excluded.first_name, last_name=excluded.last_name, updated_at=CURRENT_TIMESTAMP"
+  ).bind(String(msg.chat.id),String(msg.from.id),msg.from.username ? msg.from.username.toLowerCase() : null,msg.from.first_name || "",msg.from.last_name || "").run();
+}
+async function commandTarget(env, msg) {
+  if (msg.reply_to_message?.from) return msg.reply_to_message.from;
+  const direct = mentionedUser(msg);
+  if (direct) return direct;
+  const username = mentionedUsername(msg);
+  if (username) {
+    const row = await env.DB.prepare(
+      "SELECT user_id, username, first_name, last_name FROM group_users WHERE chat_id=? AND username=? ORDER BY updated_at DESC LIMIT 1"
+    ).bind(String(msg.chat.id),username).first();
+    if (row) return { id:Number(row.user_id), username:row.username, first_name:row.first_name, last_name:row.last_name };
+  }
+  return null;
 }
 async function requireAdmin(env, msg) {
   try {
@@ -160,7 +209,7 @@ async function handleCommand(env, ctx, msg, cmd) {
   });
   const cfg = await config(env, chatId);
   const args = cmd.args ? cmd.args.split(/\s+/) : [];
-  const u = repliedUser(msg);
+  const u = await commandTarget(env, msg);
   const adminCommands = new Set([
     "mute","unmute","lock","unlock","tag","untag","vip","unvip","viplist",
     "warn","warnings","resetwarn","setwelcome","setchannel","antilink","antiswear","welcome"
@@ -171,9 +220,9 @@ async function handleCommand(env, ctx, msg, cmd) {
     case "start":
     case "help":
       return reply(
-        "mute 30m / 2h / 1d / forever · unmute (ریپلای)\nlock · unlock\ntag لقب · untag (ریپلای)\n" +
-        "warn · warnings · resetwarn (همه با ریپلای)\nvip · unvip · viplist\nantilink on|off · antiswear on|off\n" +
-        "welcome on|off · setwelcome متن\nsetchannel @کانال · setchannel off\nدلار · ping\nدستورها بدون / هم کار می‌کنند.");
+        "سکوت 30m / 2h / 1d / دائمی · رفع_سکوت\nقفل · بازکردن_قفل\nلقب @کاربر لقب · حذف_لقب\n" +
+        "اخطار · اخطارها · پاک_اخطار · ویژه · حذف_ویژه · لیست_ویژه\nضدلینک روشن/خاموش · ضدفحش روشن/خاموش\n" +
+        "خوشامد روشن/خاموش · تنظیم_خوشامد متن\nتنظیم_کانال @کانال · تنظیم_کانال off\nشناسه (ریپلای) · دلار · پینگ\nهمه دستورها با نام انگلیسی یا فارسی، با یا بدون / کار می‌کنند. برای هدف‌گیری، ریپلای یا منشن کاربر را بعد از دستور بگذار.");
     case "mute": {
       if (!u) return reply("روی پیام کاربر ریپلای کن. مثال: mute 30m");
       const duration = parseDuration(args[0]);
@@ -281,6 +330,31 @@ async function handleCommand(env, ctx, msg, cmd) {
       await saveConfig(env, chatId, cfg);
       const labels = { antilink: "ضد لینک", antiswear: "ضد فحش", welcome: "پیام خوش‌آمد" };
       return reply( `${labels[cmd.name]}: ${args[0]}`);
+    }
+    case "id": {
+      const target = u || msg.from;
+      if (!target) return reply("کاربر موردنظر پیدا نشد.");
+      const username = target.username ? "@" + target.username : "ندارد";
+      const fullName = [target.first_name, target.last_name].filter(Boolean).join(" ") || "بدون نام";
+      const details = "👤 اطلاعات کاربر\\n\\n" +
+        "نام: " + escapeHtml(fullName) + "\\n" +
+        "آیدی عددی: <code>" + target.id + "</code>\\n" +
+        "آیدی حروفی: " + escapeHtml(username) + "\\n" +
+        "شناسه ربات: " + (target.is_bot ? "بله" : "خیر");
+      try {
+        const photos = await tg(env, "getUserProfilePhotos", { user_id: target.id, limit: 1 });
+        const photo = photos?.photos?.[0]?.[0];
+        if (photo?.file_id) {
+          return tg(env, "sendPhoto", {
+            chat_id: chatId, photo: photo.file_id, caption: details,
+            parse_mode: "HTML",
+            reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true }
+          });
+        }
+      } catch (e) {
+        console.log("id profile photo error", e?.message || String(e));
+      }
+      return reply(details, { parse_mode: "HTML" });
     }
     case "ping": {
       const start = Date.now();
@@ -575,6 +649,8 @@ async function processUpdate(env, ctx, update) {
   }
   const msg = update.message;
   if (!msg || !["group","supergroup"].includes(msg.chat?.type)) return;
+  try { await rememberGroupUser(env, msg); }
+  catch (e) { console.log("remember user error", e?.message || String(e)); }
   const cmd = commandOf(msg.text || "");
   if (cmd) return handleCommand(env, ctx, msg, cmd);
   if (msg.new_chat_members) return welcome(env, msg);
