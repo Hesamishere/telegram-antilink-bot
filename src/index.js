@@ -147,7 +147,7 @@ async function handleCommand(env, ctx, msg, cmd) {
   const u = repliedUser(msg);
   const adminCommands = new Set([
     "mute","unmute","lock","unlock","tag","untag","vip","unvip","viplist",
-    "setwelcome","setchannel","antilink","antiswear","welcome"
+    "warn","warnings","resetwarn","setwelcome","setchannel","antilink","antiswear","welcome"
   ]);
   if (adminCommands.has(cmd.name) && !(await requireAdmin(env, msg))) return;
 
@@ -155,9 +155,9 @@ async function handleCommand(env, ctx, msg, cmd) {
     case "start":
     case "help":
       return reply(
-        "/mute [دقیقه] · /unmute (ریپلای)\n/lock · /unlock\n/tag لقب · /untag (ریپلای)\n" +
-        "/vip · /unvip (ریپلای) · /viplist\n/antilink on|off · /antiswear on|off\n" +
-        "/welcome on|off · /setwelcome متن\n/setchannel @کانال · /setchannel off\n/price · /ping");
+        "mute 30m / 2h / 1d / forever · unmute (ریپلای)\nlock · unlock\ntag لقب · untag (ریپلای)\n" +
+        "warn · warnings · resetwarn (همه با ریپلای)\nvip · unvip · viplist\nantilink on|off · antiswear on|off\n" +
+        "welcome on|off · setwelcome متن\nsetchannel @کانال · setchannel off\nprice · ping\nدستورها بدون / هم کار می‌کنند.");
     case "mute": {
       if (!u) return reply("روی پیام کاربر ریپلای کن. مثال: mute 30m");
       const duration = parseDuration(args[0]);
