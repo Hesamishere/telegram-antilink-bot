@@ -349,7 +349,8 @@ async function handleCommand(env, ctx, msg, cmd) {
         "شناسه ربات: " + (target.is_bot ? "بله" : "خیر");
       try {
         const photos = await tg(env, "getUserProfilePhotos", { user_id: target.id, limit: 1 });
-        const photoSizes = photos?.photos?.[0] || [];\n        const photo = photoSizes[photoSizes.length - 1];
+        const photoSizes = photos?.photos?.[0] || [];
+        const photo = photoSizes[photoSizes.length - 1];
         if (photo?.file_id) {
           return tg(env, "sendPhoto", {
             chat_id: chatId, photo: photo.file_id, caption: details,
