@@ -109,6 +109,10 @@ async function warnAndDelete(env, ctx, chatId, userId, text, markup) {
 
 async function handleCommand(env, ctx, msg, cmd) {
   const chatId = msg.chat.id;
+  const reply = (text, extra = {}) => send(env, chatId, text, {
+    ...extra,
+    reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true },
+  });
   const cfg = await config(env, chatId);
   const args = cmd.args ? cmd.args.split(/\s+/) : [];
   const u = repliedUser(msg);
@@ -121,12 +125,12 @@ async function handleCommand(env, ctx, msg, cmd) {
   switch (cmd.name) {
     case "start":
     case "help":
-      return send(env, chatId,
+      return reply(
         "/mute [دقیقه] · /unmute (ریپلای)\n/lock · /unlock\n/tag لقب · /untag (ریپلای)\n" +
         "/vip · /unvip (ریپلای) · /viplist\n/antilink on|off · /antiswear on|off\n" +
         "/welcome on|off · /setwelcome متن\n/setchannel @کانال · /setchannel off\n/price · /ping");
     case "mute": {
-      if (!u) return send(env, chatId, "روی پیام کاربر ریپلای کن. مثال: /mute 30 (دقیقه)");
+      if (!u) return reply( "روی پیام کاربر ریپلای کن. مثال: /mute 30 (دقیقه)");
       const minutes = /^\d+$/.test(args[0] || "") ? Number(args[0]) : null;
       const until = minutes ? Math.floor(Date.now()/1000) + minutes*60 : 0;
       await tg(env, "restrictChatMember", {
@@ -134,77 +138,89 @@ async function handleCommand(env, ctx, msg, cmd) {
         permissions: { can_send_messages: false },
         ...(until ? { until_date: until } : {}),
       });
-      return send(env, chatId, `${mention(u)} میوت شد.`, { parse_mode: "HTML" });
+      return reply( `${mention(u)} میوت شد.`, { parse_mode: "HTML" });
     }
     case "unmute": {
-      if (!u) return send(env, chatId, "روی پیام کاربر ریپلای کن.");
+      if (!u) return reply( "روی پیام کاربر ریپلای کن.");
       await tg(env, "restrictChatMember", { chat_id: chatId, user_id: u.id, permissions: FULL_PERMISSIONS });
-      return send(env, chatId, `${mention(u)} آنمیوت شد.`, { parse_mode: "HTML" });
+      return reply( `${mention(u)} آنمیوت شد.`, { parse_mode: "HTML" });
     }
     case "lock":
       await tg(env, "setChatPermissions", { chat_id: chatId, permissions: { can_send_messages: false } });
-      return send(env, chatId, "گروه قفل شد.");
+      return reply( "گروه قفل شد.");
     case "unlock":
       await tg(env, "setChatPermissions", { chat_id: chatId, permissions: FULL_PERMISSIONS });
-      return send(env, chatId, "قفل گروه باز شد.");
+      return reply( "قفل گروه باز شد.");
     case "tag": {
-      const title = cmd.args.slice(0,16);
-      if (!u || !title) return send(env, chatId, "ریپلای کن و بنویس: /tag لقب");
-      await tg(env, "promoteChatMember", { chat_id: chatId, user_id: u.id, can_invite_users: true });
-      await tg(env, "setChatAdministratorCustomTitle", { chat_id: chatId, user_id: u.id, custom_title: title });
-      return send(env, chatId, `لقب ${mention(u)}: ${escapeHtml(title)}`, { parse_mode: "HTML" });
+      const title = cmd.args.trim();
+      if (!u || !title) return reply("روی پیام کاربر ریپلای کن و بنویس: /tag لقب");
+      if (msg.chat.type !== "supergroup") return reply("این قابلیت فقط در سوپرگروه‌ها کار می‌کند.");
+      if ([...title].length > 16) return reply("لقب حداکثر باید ۱۶ کاراکتر باشد.");
+      if (/\p{Extended_Pictographic}/u.test(title)) return reply("در لقب نمی‌توان از ایموجی استفاده کرد.");
+      try {
+        const botMember = await tg(env, "getChatMember", { chat_id: chatId, user_id: env.BOT_ID });
+        if (botMember.status !== "administrator" || !botMember.can_promote_members) {
+          return reply("برای اجرای /tag، ربات باید ادمین باشد و دسترسی «افزودن ادمین جدید» داشته باشد.");
+        }
+        await tg(env, "promoteChatMember", { chat_id: chatId, user_id: u.id, can_invite_users: true });
+        await tg(env, "setChatAdministratorCustomTitle", { chat_id: chatId, user_id: u.id, custom_title: title });
+        return reply(`لقب ${mention(u)} تنظیم شد: ${escapeHtml(title)}`, { parse_mode: "HTML" });
+      } catch (e) {
+        console.log("tag command error", e.message);
+        return reply(`تنظیم لقب انجام نشد: ${escapeHtml(e.message)}`);
+      }
     }
     case "untag":
-      if (!u) return send(env, chatId, "روی پیام کاربر ریپلای کن.");
+      if (!u) return reply( "روی پیام کاربر ریپلای کن.");
       await tg(env, "promoteChatMember", { chat_id: chatId, user_id: u.id, can_invite_users: false });
-      return send(env, chatId, `درخواست حذف لقب ${mention(u)} انجام شد.`, { parse_mode: "HTML" });
+      return reply( `درخواست حذف لقب ${mention(u)} انجام شد.`, { parse_mode: "HTML" });
     case "vip": {
-      if (!u) return send(env, chatId, "روی پیام کاربر ریپلای کن.");
+      if (!u) return reply( "روی پیام کاربر ریپلای کن.");
       cfg.vips = [...new Set([...(cfg.vips || []), u.id])];
       await saveConfig(env, chatId, cfg);
-      return send(env, chatId, `${mention(u)} عضو ویژه شد.`, { parse_mode: "HTML" });
+      return reply( `${mention(u)} عضو ویژه شد.`, { parse_mode: "HTML" });
     }
     case "unvip":
-      if (!u) return send(env, chatId, "روی پیام کاربر ریپلای کن.");
+      if (!u) return reply( "روی پیام کاربر ریپلای کن.");
       cfg.vips = (cfg.vips || []).filter(id => id !== u.id);
       await saveConfig(env, chatId, cfg);
-      return send(env, chatId, `${mention(u)} از اعضای ویژه حذف شد.`, { parse_mode: "HTML" });
+      return reply( `${mention(u)} از اعضای ویژه حذف شد.`, { parse_mode: "HTML" });
     case "viplist":
       return (cfg.vips || []).length
-        ? send(env, chatId, cfg.vips.map(id => `<a href="tg://user?id=${id}">${id}</a>`).join("\n"), { parse_mode: "HTML" })
-        : send(env, chatId, "عضو ویژه‌ای نیست.");
+        ? reply( cfg.vips.map(id => `<a href="tg://user?id=${id}">${id}</a>`).join("\n"), { parse_mode: "HTML" })
+        : reply( "عضو ویژه‌ای نیست.");
     case "setwelcome": {
       const text = msg.text.split(/\s+/, 2)[1] ? msg.text.replace(/^\/setwelcome(?:@\w+)?\s*/i, "") : "";
-      if (!text) return send(env, chatId, "استفاده: /setwelcome متن\nمی‌تونی {name} و {group} بذاری.");
+      if (!text) return reply( "استفاده: /setwelcome متن\nمی‌تونی {name} و {group} بذاری.");
       cfg.welcome_text = text;
       await saveConfig(env, chatId, cfg);
-      return send(env, chatId, "پیام خوش‌آمد ذخیره شد.");
+      return reply( "پیام خوش‌آمد ذخیره شد.");
     }
     case "setchannel": {
       const arg = args[0] || "";
       if (arg === "off") cfg.channel = null;
       else if (arg.startsWith("@")) {
         const me = await tg(env, "getChatMember", { chat_id: arg, user_id: env.BOT_ID });
-        if (me.status !== "administrator") return send(env, chatId, "اول ربات رو تو کانال ادمین کن.");
+        if (me.status !== "administrator") return reply( "اول ربات رو تو کانال ادمین کن.");
         cfg.channel = arg;
-      } else return send(env, chatId, "استفاده: /setchannel @اسم_کانال\nخاموش کردن: /setchannel off");
+      } else return reply( "استفاده: /setchannel @اسم_کانال\nخاموش کردن: /setchannel off");
       await saveConfig(env, chatId, cfg);
-      return send(env, chatId, cfg.channel ? `جوین اجباری روشن شد: ${cfg.channel}` : "جوین اجباری خاموش شد.");
+      return reply( cfg.channel ? `جوین اجباری روشن شد: ${cfg.channel}` : "جوین اجباری خاموش شد.");
     }
     case "antilink":
     case "antiswear":
     case "welcome": {
-      if (!["on","off"].includes(args[0])) return send(env, chatId, `استفاده: /${cmd.name} on یا /${cmd.name} off`);
+      if (!["on","off"].includes(args[0])) return reply( `استفاده: /${cmd.name} on یا /${cmd.name} off`);
       cfg[cmd.name] = args[0] === "on";
       await saveConfig(env, chatId, cfg);
       const labels = { antilink: "ضد لینک", antiswear: "ضد فحش", welcome: "پیام خوش‌آمد" };
-      return send(env, chatId, `${labels[cmd.name]}: ${args[0]}`);
+      return reply( `${labels[cmd.name]}: ${args[0]}`);
     }
     case "ping": {
       const start = Date.now();
       await tg(env, "getMe");
       const ms = Date.now() - start;
-      return send(env, chatId, `🏓 پینگ ربات: ${ms} میلی‌ثانیه`, {
+      return reply( `🏓 پینگ ربات: ${ms} میلی‌ثانیه`, {
         reply_markup: { inline_keyboard: [[{ text: "🔄 پینگ دوباره", callback_data: "ping" }]] }
       });
     }
