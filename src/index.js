@@ -626,74 +626,46 @@ function extractTikTokUrl(text = "") {
 }
 
 async function downloadTikTok(env, chatId, messageId, sourceUrl) {
-  const progress = await send(env, chatId, "⏳ لینک تیک‌تاک دریافت شد؛ در حال آماده‌سازی ویدئو...", {
+  const progress = await send(env, chatId, "⏳ لینک تیک‌تاک دریافت شد؛ موتور yt-dlp در حال دانلود و آماده‌سازی ویدئو است...", {
     reply_parameters: { message_id: messageId, allow_sending_without_reply: true }
   });
   try {
-    let mediaUrl = null;
-    const providerErrors = [];
-
-    // Primary provider: TikWM. If its public daily quota is exhausted, use a fallback.
-    try {
-      const form = new URLSearchParams({ url: sourceUrl, hd: "1", web: "1" });
-      const apiResponse = await fetch("https://www.tikwm.com/api/", {
-        method: "POST",
-        headers: {
-          "content-type": "application/x-www-form-urlencoded",
-          "accept": "application/json",
-          "user-agent": "Mozilla/5.0"
-        },
-        body: form.toString()
-      });
-      if (!apiResponse.ok) throw new Error("TikWM HTTP " + apiResponse.status);
-      const apiData = await apiResponse.json();
-      if (apiData?.code !== 0 || !apiData?.data) {
-        throw new Error(apiData?.msg || "TikWM could not resolve this link");
-      }
-      mediaUrl = apiData.data.hdplay || apiData.data.play || apiData.data.wmplay || null;
-      if (!mediaUrl) throw new Error("TikWM returned no video URL");
-    } catch (e) {
-      providerErrors.push("TikWM: " + String(e?.message || e));
-      console.log("TikWM fallback", e?.message || String(e));
+    if (!env.DOWNLOADER_API_URL || !env.DOWNLOADER_API_KEY) {
+      throw new Error("سرویس yt-dlp هنوز پیکربندی نشده است؛ آدرس و کلید سرویس باید در Cloudflare تنظیم شوند.");
     }
 
-    // Secondary community-hosted endpoint; availability and quotas are not guaranteed.
-    if (!mediaUrl) {
-      try {
-        const fallbackUrl = "https://tdownv4.sl-bjs.workers.dev/?down=" + encodeURIComponent(sourceUrl);
-        const fallbackResponse = await fetch(fallbackUrl, {
-          headers: { "accept": "application/json", "user-agent": "Mozilla/5.0" }
-        });
-        if (!fallbackResponse.ok) throw new Error("Fallback HTTP " + fallbackResponse.status);
-        const fallbackData = await fallbackResponse.json();
-        mediaUrl = fallbackData?.download_url || fallbackData?.data?.download_url || null;
-        if (!mediaUrl) throw new Error(fallbackData?.message || fallbackData?.error || "Fallback returned no video URL");
-      } catch (e) {
-        providerErrors.push("Fallback: " + String(e?.message || e));
-        console.log("TikTok fallback error", e?.message || String(e));
-      }
-    }
-
-    if (!mediaUrl) throw new Error("هر دو سرویس دانلود در دسترس نیستند. " + providerErrors.join(" | "));
-    const media = new URL(mediaUrl, "https://www.tikwm.com");
-    const host = media.hostname.toLowerCase();
-    const allowedHost = host === "tikwm.com" || host.endsWith(".tikwm.com") ||
-      host === "tiktok.com" || host.endsWith(".tiktok.com") ||
-      host.endsWith(".tiktokcdn.com") || host.endsWith(".byteoversea.com") ||
-      host.endsWith(".ibytedtos.com");
-    if (media.protocol !== "https:" || !allowedHost) throw new Error("میزبان فایل دانلودی معتبر نیست.");
-    const videoResponse = await fetch(media.toString(), {
-      headers: { "user-agent": "Mozilla/5.0", "accept": "video/*,application/octet-stream;q=0.9,*/*;q=0.8" }
+    const endpoint = env.DOWNLOADER_API_URL.replace(/\/+$/, "") + "/download";
+    const downloadResponse = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "accept": "video/*",
+        "authorization": "Bearer " + env.DOWNLOADER_API_KEY
+      },
+      body: JSON.stringify({ url: sourceUrl })
     });
-    if (!videoResponse.ok) throw new Error("دریافت فایل ویدئو ناموفق بود.");
-    const declaredSize = Number(videoResponse.headers.get("content-length") || 0);
+
+    if (!downloadResponse.ok) {
+      const detail = (await downloadResponse.text()).slice(0, 300);
+      throw new Error("سرویس yt-dlp: HTTP " + downloadResponse.status + (detail ? " — " + detail : ""));
+    }
+
+    const contentType = downloadResponse.headers.get("content-type") || "";
+    if (!contentType.startsWith("video/") && !contentType.includes("octet-stream")) {
+      throw new Error("سرویس yt-dlp فایل ویدئویی معتبر برنگرداند.");
+    }
+
+    const declaredSize = Number(downloadResponse.headers.get("content-length") || 0);
     if (declaredSize > 45 * 1024 * 1024) throw new Error("حجم ویدئو بیشتر از محدودیت ۴۵ مگابایت است.");
-    const bytes = await videoResponse.arrayBuffer();
-    if (!bytes.byteLength || bytes.byteLength > 45 * 1024 * 1024) throw new Error("حجم فایل خالی یا بیشتر از ۴۵ مگابایت است.");
+    const bytes = await downloadResponse.arrayBuffer();
+    if (!bytes.byteLength || bytes.byteLength > 45 * 1024 * 1024) {
+      throw new Error("حجم فایل خالی یا بیشتر از ۴۵ مگابایت است.");
+    }
+
     const upload = new FormData();
     upload.set("chat_id", String(chatId));
-    upload.set("video", new Blob([bytes], { type: "video/mp4" }), "tiktok-video.mp4");
-    upload.set("caption", "🎬 ویدئو از TikTok\nفقط محتوایی را ذخیره یا بازنشر کن که اجازه‌اش را داری.");
+    upload.set("video", new Blob([bytes], { type: contentType.startsWith("video/") ? contentType : "video/mp4" }), "tiktok-video.mp4");
+    upload.set("caption", "🎬 دانلود با yt-dlp\nفقط محتوایی را ذخیره یا بازنشر کن که اجازه‌اش را داری.");
     upload.set("reply_parameters", JSON.stringify({
       message_id: messageId,
       allow_sending_without_reply: true
@@ -701,10 +673,11 @@ async function downloadTikTok(env, chatId, messageId, sourceUrl) {
     const sent = await fetch(API(env.BOT_TOKEN, "sendVideo"), { method: "POST", body: upload });
     const result = await sent.json();
     if (!result.ok) throw new Error(result.description || "ارسال ویدئو به تلگرام ناموفق بود.");
+
     try { await tg(env, "deleteMessage", { chat_id: chatId, message_id: progress.message_id }); } catch {}
     return result.result;
   } catch (e) {
-    console.log("TikTok downloader error", e?.message || String(e));
+    console.log("yt-dlp downloader error", e?.message || String(e));
     try {
       await tg(env, "editMessageText", {
         chat_id: chatId,
