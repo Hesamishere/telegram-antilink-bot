@@ -1,0 +1,17 @@
+services:
+  downloader:
+    build: .
+    container_name: antilink-ytdlp
+    restart: unless-stopped
+    environment:
+      DOWNLOAD_API_KEY: ${DOWNLOAD_API_KEY:?Set DOWNLOAD_API_KEY in .env}
+      MAX_FILE_MB: "45"
+    ports:
+      - "127.0.0.1:8000:8000"
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
