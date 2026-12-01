@@ -413,31 +413,85 @@ async function marketPrice(env, chatId, messageId, currency) {
       });
     }
 
+    const candles = history.t.map((t, i) => ({
+      x: Number(t) * 1000,
+      o: Number(history.o?.[i]) / 10,
+      h: Number(history.h?.[i]) / 10,
+      l: Number(history.l?.[i]) / 10,
+      c: Number(history.c?.[i]) / 10
+    })).filter(x =>
+      Number.isFinite(x.x) &&
+      [x.o, x.h, x.l, x.c].every(v => Number.isFinite(v) && v > 0)
+    ).slice(-24);
+
+    if (candles.length < 2) {
+      return send(env, chatId, caption + "\n\nداده‌ی کافی برای رسم کندل‌ها وجود ندارد.", {
+        reply_parameters: { message_id: messageId, allow_sending_without_reply: true }
+      });
+    }
+
+    const isUp = Number.isFinite(change) && change >= 0;
     const chart = {
-      type: "line",
+      type: "candlestick",
       data: {
-        labels: points.map(x => new Date(x.t * 1000).toLocaleTimeString("en-GB", {
-          timeZone: "Asia/Tehran", hour: "2-digit", minute: "2-digit"
-        })),
         datasets: [{
           label: info.ticker + " / Toman",
-          data: points.map(x => Math.round(x.p)),
-          borderColor: "#16a085",
-          backgroundColor: "rgba(22,160,133,0.12)",
-          borderWidth: 3,
-          fill: true,
-          tension: 0.25,
-          pointRadius: 0
+          data: candles,
+          color: {
+            up: "#16b86a",
+            down: "#ed5757",
+            unchanged: "#9aa0a6"
+          },
+          borderColor: {
+            up: "#16b86a",
+            down: "#ed5757",
+            unchanged: "#9aa0a6"
+          },
+          backgroundColor: {
+            up: "#16b86a",
+            down: "#ed5757",
+            unchanged: "#9aa0a6"
+          }
         }]
       },
       options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        layout: { padding: { top: 18, right: 24, bottom: 12, left: 18 } },
         plugins: {
           legend: { display: false },
-          title: { display: true, text: info.ticker + " / Toman - 24H" }
+          title: {
+            display: true,
+            text: info.ticker + "   " + priceText + " Toman",
+            color: "#171717",
+            font: { size: 31, weight: "bold" },
+            padding: { top: 12, bottom: 5 }
+          },
+          subtitle: {
+            display: true,
+            text: (change > 0 ? "+" : "") + (Number.isFinite(change) ? change.toFixed(2) : "0.00") + "%   |   " + info.name + "   |   24H",
+            color: isUp ? "#16a765" : "#df5555",
+            font: { size: 17, weight: "bold" },
+            padding: { bottom: 22 }
+          }
         },
         scales: {
-          x: { ticks: { maxTicksLimit: 8 } },
-          y: { beginAtZero: false }
+          x: {
+            type: "timeseries",
+            time: { displayFormats: { hour: "HH:mm" } },
+            ticks: { maxTicksLimit: 8, color: "#8a8a8a" },
+            grid: { display: false }
+          },
+          y: {
+            position: "right",
+            ticks: {
+              color: "#888888",
+              callback: function(value) {
+                return Number(value).toLocaleString("en-US");
+              }
+            },
+            grid: { color: "rgba(0,0,0,0.10)" }
+          }
         }
       }
     };
@@ -447,10 +501,12 @@ async function marketPrice(env, chatId, messageId, currency) {
       headers: { "content-type": "application/json", "accept": "image/png" },
       body: JSON.stringify({
         chart,
-        width: 900,
-        height: 500,
+        width: 1000,
+        height: 620,
         format: "png",
-        backgroundColor: "#ffffff"
+        version: "4",
+        backgroundColor: "#fffaf1",
+        chartjsVersion: "4"
       })
     });
     if (!chartResponse.ok) throw new Error("Chart image service HTTP " + chartResponse.status);
