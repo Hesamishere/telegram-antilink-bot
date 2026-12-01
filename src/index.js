@@ -315,8 +315,8 @@ async function price(env, chatId, messageId) {
     if (!lines.length) throw new Error("No market data returned");
 
     return send(env, chatId,
-      "قیمت بازار نوبیتکس (تقریبی):\\n" + lines.join("\\n") +
-      "\\n\\nمنبع: API عمومی نوبیتکس\\nقیمت‌ها بر اساس آخرین معامله بازار تومانی هستند.",
+      "قیمت بازار نوبیتکس (تقریبی):\n" + lines.join("\n") +
+      "\n\nمنبع: API عمومی نوبیتکس\nقیمت‌ها بر اساس آخرین معامله بازار تومانی هستند.",
       { reply_parameters: { message_id: messageId, allow_sending_without_reply: true } }
     );
   } catch (e) {
