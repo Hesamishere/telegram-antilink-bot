@@ -1,0 +1,319 @@
+const API = (token, method) => `https://api.telegram.org/bot${token}/${method}`;
+
+async function tg(env, method, payload = {}) {
+  const res = await fetch(API(env.BOT_TOKEN, method), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!data.ok) throw new Error(data.description || `Telegram API error: ${method}`);
+  return data.result;
+}
+
+const DEFAULT_WELCOME = "سلام {name} 👋\nبه گروه {group} خوش اومدی.";
+const BAD_WORDS = [
+  "کیر", "کیری", "کون", "کونی", "جنده", "کسکش", "کصکش", "کسخل",
+  "مادرجنده", "حرومزاده", "گاییدم", "پدرسگ", "fuck", "shit",
+];
+const LINK_RE = /https?:\/\/|www\.|t\.me\/|telegram\.me\/|\b[\w-]+\.(com|ir|org|net|io|me|xyz|info)\b/i;
+const FULL_PERMISSIONS = {
+  can_send_messages: true, can_send_audios: true, can_send_documents: true,
+  can_send_photos: true, can_send_videos: true, can_send_video_notes: true,
+  can_send_voice_notes: true, can_send_polls: true, can_send_other_messages: true,
+  can_add_web_page_previews: true, can_invite_users: true,
+};
+
+async function config(env, chatId) {
+  const row = await env.DB.prepare(
+    "SELECT config_json FROM group_settings WHERE chat_id = ?"
+  ).bind(String(chatId)).first();
+  if (!row) return {};
+  try { return JSON.parse(row.config_json); } catch { return {}; }
+}
+
+async function saveConfig(env, chatId, cfg) {
+  await env.DB.prepare(
+    "INSERT INTO group_settings (chat_id, config_json) VALUES (?, ?) " +
+    "ON CONFLICT(chat_id) DO UPDATE SET config_json = excluded.config_json"
+  ).bind(String(chatId), JSON.stringify(cfg)).run();
+}
+
+async function send(env, chatId, text, extra = {}) {
+  return tg(env, "sendMessage", { chat_id: chatId, text, ...extra });
+}
+
+async function isAdmin(env, chatId, userId) {
+  const m = await tg(env, "getChatMember", { chat_id: chatId, user_id: userId });
+  return ["administrator", "creator"].includes(m.status);
+}
+
+async function adminOnly(env, msg) {
+  if (msg.sender_chat && String(msg.sender_chat.id) === String(msg.chat.id)) return true;
+  if (!msg.from) return false;
+  return isAdmin(env, msg.chat.id, msg.from.id);
+}
+
+function mention(user) {
+  const name = [user.first_name, user.last_name].filter(Boolean).join(" ") || "کاربر";
+  return `<a href="tg://user?id=${user.id}">${escapeHtml(name)}</a>`;
+}
+function escapeHtml(s) {
+  return String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+}
+function collapse(s) { return s.replace(/(.)\1+/gu, "$1"); }
+const BAD = new Set(BAD_WORDS.map(collapse));
+function hasSwear(text) {
+  const t = String(text || "").replaceAll("ي", "ی").replaceAll("ك", "ک")
+    .replace(/\u200c/g, " ").replace(/[\u064b-\u065f\u0640]/g, "").toLowerCase();
+  return [...t.matchAll(/[\p{L}\p{N}_]+/gu)].some(m => BAD.has(collapse(m[0])));
+}
+function hasLink(msg) {
+  const entities = [...(msg.entities || []), ...(msg.caption_entities || [])];
+  return entities.some(e => ["url", "text_link"].includes(e.type)) ||
+    LINK_RE.test(msg.text || msg.caption || "");
+}
+function commandOf(text = "") {
+  const m = text.match(/^\/([a-z0-9_]+)(?:@\w+)?(?:\s+([\s\S]*))?$/i);
+  return m ? { name: m[1].toLowerCase(), args: (m[2] || "").trim() } : null;
+}
+function repliedUser(msg) {
+  return msg.reply_to_message?.from || null;
+}
+async function requireAdmin(env, msg) {
+  try {
+    if (await adminOnly(env, msg)) return true;
+    await send(env, msg.chat.id, "فقط ادمین‌ها.");
+  } catch {
+    await send(env, msg.chat.id, "نتونستم دسترسی ادمین رو بررسی کنم. دسترسی ربات رو چک کن.");
+  }
+  return false;
+}
+async function warnAndDelete(env, ctx, chatId, userId, text, markup) {
+  const now = Math.floor(Date.now() / 1000);
+  const row = await env.DB.prepare(
+    "SELECT expires_at FROM warning_cooldowns WHERE chat_id=? AND user_id=?"
+  ).bind(String(chatId), String(userId)).first();
+  if (row && row.expires_at > now) return;
+  await env.DB.prepare(
+    "INSERT INTO warning_cooldowns (chat_id,user_id,expires_at) VALUES (?,?,?) " +
+    "ON CONFLICT(chat_id,user_id) DO UPDATE SET expires_at=excluded.expires_at"
+  ).bind(String(chatId), String(userId), now + 20).run();
+  const sent = await send(env, chatId, text, { parse_mode: "HTML", ...(markup ? { reply_markup: markup } : {}) });
+  ctx.waitUntil((async () => {
+    await new Promise(resolve => setTimeout(resolve, 20000));
+    try { await tg(env, "deleteMessage", { chat_id: chatId, message_id: sent.message_id }); } catch {}
+  })());
+}
+
+async function handleCommand(env, ctx, msg, cmd) {
+  const chatId = msg.chat.id;
+  const cfg = await config(env, chatId);
+  const args = cmd.args ? cmd.args.split(/\s+/) : [];
+  const u = repliedUser(msg);
+  const adminCommands = new Set([
+    "mute","unmute","lock","unlock","tag","untag","vip","unvip","viplist",
+    "setwelcome","setchannel","antilink","antiswear","welcome"
+  ]);
+  if (adminCommands.has(cmd.name) && !(await requireAdmin(env, msg))) return;
+
+  switch (cmd.name) {
+    case "start":
+    case "help":
+      return send(env, chatId,
+        "/mute [دقیقه] · /unmute (ریپلای)\n/lock · /unlock\n/tag لقب · /untag (ریپلای)\n" +
+        "/vip · /unvip (ریپلای) · /viplist\n/antilink on|off · /antiswear on|off\n" +
+        "/welcome on|off · /setwelcome متن\n/setchannel @کانال · /setchannel off\n/price · /ping");
+    case "mute": {
+      if (!u) return send(env, chatId, "روی پیام کاربر ریپلای کن. مثال: /mute 30 (دقیقه)");
+      const minutes = /^\d+$/.test(args[0] || "") ? Number(args[0]) : null;
+      const until = minutes ? Math.floor(Date.now()/1000) + minutes*60 : 0;
+      await tg(env, "restrictChatMember", {
+        chat_id: chatId, user_id: u.id,
+        permissions: { can_send_messages: false },
+        ...(until ? { until_date: until } : {}),
+      });
+      return send(env, chatId, `${mention(u)} میوت شد.`, { parse_mode: "HTML" });
+    }
+    case "unmute": {
+      if (!u) return send(env, chatId, "روی پیام کاربر ریپلای کن.");
+      await tg(env, "restrictChatMember", { chat_id: chatId, user_id: u.id, permissions: FULL_PERMISSIONS });
+      return send(env, chatId, `${mention(u)} آنمیوت شد.`, { parse_mode: "HTML" });
+    }
+    case "lock":
+      await tg(env, "setChatPermissions", { chat_id: chatId, permissions: { can_send_messages: false } });
+      return send(env, chatId, "گروه قفل شد.");
+    case "unlock":
+      await tg(env, "setChatPermissions", { chat_id: chatId, permissions: FULL_PERMISSIONS });
+      return send(env, chatId, "قفل گروه باز شد.");
+    case "tag": {
+      const title = cmd.args.slice(0,16);
+      if (!u || !title) return send(env, chatId, "ریپلای کن و بنویس: /tag لقب");
+      await tg(env, "promoteChatMember", { chat_id: chatId, user_id: u.id, can_invite_users: true });
+      await tg(env, "setChatAdministratorCustomTitle", { chat_id: chatId, user_id: u.id, custom_title: title });
+      return send(env, chatId, `لقب ${mention(u)}: ${escapeHtml(title)}`, { parse_mode: "HTML" });
+    }
+    case "untag":
+      if (!u) return send(env, chatId, "روی پیام کاربر ریپلای کن.");
+      await tg(env, "promoteChatMember", { chat_id: chatId, user_id: u.id, can_invite_users: false });
+      return send(env, chatId, `درخواست حذف لقب ${mention(u)} انجام شد.`, { parse_mode: "HTML" });
+    case "vip": {
+      if (!u) return send(env, chatId, "روی پیام کاربر ریپلای کن.");
+      cfg.vips = [...new Set([...(cfg.vips || []), u.id])];
+      await saveConfig(env, chatId, cfg);
+      return send(env, chatId, `${mention(u)} عضو ویژه شد.`, { parse_mode: "HTML" });
+    }
+    case "unvip":
+      if (!u) return send(env, chatId, "روی پیام کاربر ریپلای کن.");
+      cfg.vips = (cfg.vips || []).filter(id => id !== u.id);
+      await saveConfig(env, chatId, cfg);
+      return send(env, chatId, `${mention(u)} از اعضای ویژه حذف شد.`, { parse_mode: "HTML" });
+    case "viplist":
+      return (cfg.vips || []).length
+        ? send(env, chatId, cfg.vips.map(id => `<a href="tg://user?id=${id}">${id}</a>`).join("\n"), { parse_mode: "HTML" })
+        : send(env, chatId, "عضو ویژه‌ای نیست.");
+    case "setwelcome": {
+      const text = msg.text.split(/\s+/, 2)[1] ? msg.text.replace(/^\/setwelcome(?:@\w+)?\s*/i, "") : "";
+      if (!text) return send(env, chatId, "استفاده: /setwelcome متن\nمی‌تونی {name} و {group} بذاری.");
+      cfg.welcome_text = text;
+      await saveConfig(env, chatId, cfg);
+      return send(env, chatId, "پیام خوش‌آمد ذخیره شد.");
+    }
+    case "setchannel": {
+      const arg = args[0] || "";
+      if (arg === "off") cfg.channel = null;
+      else if (arg.startsWith("@")) {
+        const me = await tg(env, "getChatMember", { chat_id: arg, user_id: env.BOT_ID });
+        if (me.status !== "administrator") return send(env, chatId, "اول ربات رو تو کانال ادمین کن.");
+        cfg.channel = arg;
+      } else return send(env, chatId, "استفاده: /setchannel @اسم_کانال\nخاموش کردن: /setchannel off");
+      await saveConfig(env, chatId, cfg);
+      return send(env, chatId, cfg.channel ? `جوین اجباری روشن شد: ${cfg.channel}` : "جوین اجباری خاموش شد.");
+    }
+    case "antilink":
+    case "antiswear":
+    case "welcome": {
+      if (!["on","off"].includes(args[0])) return send(env, chatId, `استفاده: /${cmd.name} on یا /${cmd.name} off`);
+      cfg[cmd.name] = args[0] === "on";
+      await saveConfig(env, chatId, cfg);
+      const labels = { antilink: "ضد لینک", antiswear: "ضد فحش", welcome: "پیام خوش‌آمد" };
+      return send(env, chatId, `${labels[cmd.name]}: ${args[0]}`);
+    }
+    case "ping": {
+      const start = Date.now();
+      await tg(env, "getMe");
+      const ms = Date.now() - start;
+      return send(env, chatId, `🏓 پینگ ربات: ${ms} میلی‌ثانیه`, {
+        reply_markup: { inline_keyboard: [[{ text: "🔄 پینگ دوباره", callback_data: "ping" }]] }
+      });
+    }
+    case "price":
+      return price(env, chatId);
+  }
+}
+
+async function price(env, chatId) {
+  if (!env.ALANCHAND_TOKEN) return send(env, chatId, "توکن Alanchand تنظیم نشده است.");
+  const lines = [];
+  for (const [type, symbols] of [
+    ["currencies", ["usd","eur"]],
+    ["crypto", ["btc","eth","usdt","trx","ton","doge"]],
+  ]) {
+    try {
+      const r = await fetch(`https://api.alanchand.com/?type=${type}&symbols=${symbols.join(",")}`, {
+        headers: { Authorization: `Bearer ${env.ALANCHAND_TOKEN}` },
+      });
+      if (!r.ok) continue;
+      const data = await r.json();
+      for (const s of symbols) {
+        const v = data[s]; if (!v) continue;
+        const toman = v.toman ?? v.sell ?? v.price;
+        const usd = v.dollar ?? v.usd ?? v.price_usd;
+        if (type === "currencies") lines.push(`${s.toUpperCase()}: ${Number(v.sell).toLocaleString("en-US")} تومان`);
+        else lines.push(`${s.toUpperCase()}: ${toman != null ? Number(toman).toLocaleString("en-US")+" تومان" : ""}${usd != null ? " | "+Number(usd).toFixed(2)+"$" : ""}${v.dayChange != null ? " ("+v.dayChange+"٪)" : ""}`);
+      }
+    } catch {}
+  }
+  return send(env, chatId, lines.length ? "قیمت از alanchand:\n" + lines.join("\n") : "قیمت از alanchand نیومد. توکن رو چک کن یا بعداً امتحان کن.");
+}
+
+async function moderate(env, ctx, msg) {
+  if (!msg.from || msg.sender_chat) return;
+  const chatId = msg.chat.id, user = msg.from;
+  const cfg = await config(env, chatId);
+  if ((cfg.vips || []).includes(user.id)) return;
+  try {
+    if (await isAdmin(env, chatId, user.id)) return;
+  } catch { return; }
+
+  let reason = null, markup = null;
+  if (cfg.antilink !== false && hasLink(msg)) reason = "لینک ممنوعه";
+  else if (cfg.antiswear !== false && hasSwear(msg.text || msg.caption || "")) reason = "فحش ممنوعه";
+
+  if (!reason && cfg.channel) {
+    try {
+      const m = await tg(env, "getChatMember", { chat_id: cfg.channel, user_id: user.id });
+      const joined = ["member","administrator","creator"].includes(m.status) || (m.status === "restricted" && m.is_member);
+      if (!joined) {
+        reason = `برای چت باید عضو کانال ${cfg.channel} باشی`;
+        markup = { inline_keyboard: [[{ text: "عضویت در کانال", url: `https://t.me/${cfg.channel.replace("@","")}` }]] };
+      }
+    } catch { return; }
+  }
+  if (!reason) return;
+  try {
+    await tg(env, "deleteMessage", { chat_id: chatId, message_id: msg.message_id });
+    await warnAndDelete(env, ctx, chatId, user.id, `${mention(user)} پیامت حذف شد: ${escapeHtml(reason)}.`, markup);
+  } catch (e) {
+    console.log("moderation error", e.message);
+  }
+}
+
+async function welcome(env, msg) {
+  const cfg = await config(env, msg.chat.id);
+  if (cfg.welcome === false) return;
+  const members = (msg.new_chat_members || []).filter(m => !m.is_bot);
+  if (!members.length) return;
+  let text = escapeHtml(cfg.welcome_text || DEFAULT_WELCOME);
+  text = text.replaceAll("{name}", members.map(mention).join("، "))
+    .replaceAll("{group}", escapeHtml(msg.chat.title || ""));
+  await send(env, msg.chat.id, text, { parse_mode: "HTML" });
+}
+
+async function processUpdate(env, ctx, update) {
+  if (update.callback_query?.data === "ping") {
+    const q = update.callback_query;
+    const start = Date.now();
+    await tg(env, "answerCallbackQuery", { callback_query_id: q.id, text: `${Date.now()-start} ms` });
+    return;
+  }
+  const msg = update.message;
+  if (!msg || !["group","supergroup"].includes(msg.chat?.type)) return;
+  const cmd = commandOf(msg.text || "");
+  if (cmd) return handleCommand(env, ctx, msg, cmd);
+  if (msg.new_chat_members) return welcome(env, msg);
+  if (!msg.from || msg.sender_chat) return;
+  return moderate(env, ctx, msg);
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    if (request.method === "GET" && url.pathname === "/") {
+      return new Response("AntiLink Cloudflare Worker is running.", { status: 200 });
+    }
+    if (request.method !== "POST" || url.pathname !== "/webhook") {
+      return new Response("Not found", { status: 404 });
+    }
+    const secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token");
+    if (!env.WEBHOOK_SECRET || secret !== env.WEBHOOK_SECRET) {
+      return new Response("Unauthorized", { status: 401 });
+    }
+    let update;
+    try { update = await request.json(); }
+    catch { return new Response("Bad request", { status: 400 }); }
+    ctx.waitUntil(processUpdate(env, ctx, update).catch(e => console.log("update error", e.message)));
+    return new Response("OK");
+  },
+};
