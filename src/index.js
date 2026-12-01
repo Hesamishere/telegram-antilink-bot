@@ -74,9 +74,11 @@ function hasLink(msg) {
   return entities.some(e => ["url", "text_link"].includes(e.type)) ||
     LINK_RE.test(msg.text || msg.caption || "");
 }
-const COMMANDS = new Set(["start","help","mute","unmute","lock","unlock","tag","untag","vip","unvip","viplist","setwelcome","setchannel","antilink","antiswear","welcome","ping","price","warn","warnings","resetwarn"]);
+const COMMANDS = new Set(["start","help","mute","unmute","lock","unlock","tag","untag","vip","unvip","viplist","setwelcome","setchannel","antilink","antiswear","welcome","ping","price","dollar","warn","warnings","resetwarn"]);
 function commandOf(text = "") {
-  const m = String(text).trim().match(/^(?:\/)?([a-z0-9_]+)(?:@\w+)?(?:\s+([\s\S]*))?$/i);
+  const raw = String(text).trim().replaceAll("ي", "ی").replaceAll("ك", "ک");
+  if (/^(?:قیمت\s+)?دلار$/u.test(raw)) return { name: "dollar", args: "" };
+  const m = raw.match(/^(?:\/)?([a-z0-9_]+)(?:@\w+)?(?:\s+([\s\S]*))?$/i);
   if (!m) return null;
   const name = m[1].toLowerCase();
   return COMMANDS.has(name) ? { name, args: (m[2] || "").trim() } : null;
@@ -157,7 +159,7 @@ async function handleCommand(env, ctx, msg, cmd) {
       return reply(
         "mute 30m / 2h / 1d / forever · unmute (ریپلای)\nlock · unlock\ntag لقب · untag (ریپلای)\n" +
         "warn · warnings · resetwarn (همه با ریپلای)\nvip · unvip · viplist\nantilink on|off · antiswear on|off\n" +
-        "welcome on|off · setwelcome متن\nsetchannel @کانال · setchannel off\nprice · ping\nدستورها بدون / هم کار می‌کنند.");
+        "welcome on|off · setwelcome متن\nsetchannel @کانال · setchannel off\nدلار · ping\nدستورها بدون / هم کار می‌کنند.");
     case "mute": {
       if (!u) return reply("روی پیام کاربر ریپلای کن. مثال: mute 30m");
       const duration = parseDuration(args[0]);
@@ -275,70 +277,134 @@ async function handleCommand(env, ctx, msg, cmd) {
       });
     }
     case "price":
-      return price(env, chatId, msg.message_id);
+    case "dollar":
+      return dollar(env, chatId, msg.message_id);
   }
 }
 
-async function price(env, chatId, messageId) {
+async function dollar(env, chatId, messageId) {
   try {
-    // Ask for all Rial markets; this avoids failures caused by an unsupported symbol.
     const hosts = ["https://apiv2.nobitex.ir", "https://api.nobitex.ir"];
-    let data = null;
-    let lastError = "No provider response";
+    let stats = null;
+    let history = null;
+    let lastError = "No market data";
 
     for (const host of hosts) {
       try {
-        const response = await fetch(host + "/market/stats?dstCurrency=rls", {
-          method: "GET",
+        const response = await fetch(host + "/market/stats?srcCurrency=usdt&dstCurrency=rls", {
           headers: { "Accept": "application/json" }
         });
         if (!response.ok) {
-          lastError = "Nobitex HTTP " + response.status;
+          lastError = "Nobitex stats HTTP " + response.status;
           continue;
         }
         const body = await response.json();
-        if (body?.status !== "ok" || !body?.stats || typeof body.stats !== "object") {
-          lastError = "Nobitex returned an invalid payload";
-          continue;
+        if (body?.status === "ok" && body?.stats?.["usdt-rls"]) {
+          stats = body.stats["usdt-rls"];
+          break;
         }
-        data = body;
-        break;
+        lastError = "Nobitex stats payload invalid";
       } catch (e) {
-        lastError = e?.message || "Nobitex request failed";
+        lastError = e?.message || "Nobitex stats request failed";
       }
     }
 
-    if (!data) throw new Error(lastError);
+    if (!stats) throw new Error(lastError);
+    const currentToman = Number(stats.latest) / 10;
+    if (!Number.isFinite(currentToman) || currentToman <= 0) {
+      throw new Error("Invalid USDT price");
+    }
 
-    const labels = [
-      ["usdt", "تتر (تقریب قیمت دلار)"],
-      ["btc", "بیت‌کوین"],
-      ["eth", "اتریوم"],
-      ["trx", "ترون"],
-      ["ton", "تون"],
-      ["doge", "دوج‌کوین"]
-    ];
-    const lines = [];
-    for (const [symbol, label] of labels) {
-      const row = data.stats[symbol + "-rls"];
-      const toman = Number(row?.latest) / 10;
-      if (Number.isFinite(toman) && toman > 0) {
-        lines.push(label + ": " + Math.round(toman).toLocaleString("en-US") + " تومان");
+    const now = Math.floor(Date.now() / 1000);
+    const from = now - 24 * 60 * 60;
+    for (const host of hosts) {
+      try {
+        const url = host + "/market/udf/history?symbol=USDTIRT&resolution=60&from=" + from + "&to=" + now;
+        const response = await fetch(url, { headers: { "Accept": "application/json" } });
+        if (!response.ok) continue;
+        const body = await response.json();
+        if (body?.s === "ok" && Array.isArray(body.t) && Array.isArray(body.c) && body.t.length) {
+          history = body;
+          break;
+        }
+      } catch (e) {
+        console.log("dollar chart history error", e?.message || String(e));
       }
     }
-    if (!lines.length) throw new Error("No supported market prices in response");
 
-    return send(env, chatId,
-      "قیمت بازار نوبیتکس (تقریبی):\n" + lines.join("\n") +
-      "\n\nمنبع: API عمومی نوبیتکس\nقیمت‌ها بر اساس آخرین معامله بازار تومانی هستند.",
-      { reply_parameters: { message_id: messageId, allow_sending_without_reply: true } }
-    );
+    const priceText = Math.round(currentToman).toLocaleString("en-US");
+    const change = Number(stats.dayChange);
+    let caption = "💵 قیمت دلار (تتر) در بازار نوبیتکس\n\n" +
+      "قیمت لحظه‌ای: " + priceText + " تومان";
+    if (Number.isFinite(change)) {
+      caption += "\nتغییر ۲۴ ساعت: " + (change > 0 ? "+" : "") + change.toFixed(2) + "%";
+    }
+    caption += "\n\nمنبع: نوبیتکس | بازار تتر به ریال";
+
+    if (!history) {
+      return send(env, chatId, caption + "\n\nنمودار فعلاً در دسترس نیست.", {
+        reply_parameters: { message_id: messageId, allow_sending_without_reply: true }
+      });
+    }
+
+    const points = history.t.map((t, i) => ({
+      t: Number(t),
+      p: Number(history.c[i]) / 10
+    })).filter(x => Number.isFinite(x.t) && Number.isFinite(x.p) && x.p > 0).slice(-24);
+    if (points.length < 2) {
+      return send(env, chatId, caption + "\n\nداده کافی برای رسم نمودار وجود ندارد.", {
+        reply_parameters: { message_id: messageId, allow_sending_without_reply: true }
+      });
+    }
+
+    const chart = {
+      type: "line",
+      data: {
+        labels: points.map(x => new Date(x.t * 1000).toLocaleTimeString("en-GB", {
+          timeZone: "Asia/Tehran", hour: "2-digit", minute: "2-digit"
+        })),
+        datasets: [{
+          label: "USDT / Toman",
+          data: points.map(x => Math.round(x.p)),
+          borderColor: "#16a085",
+          backgroundColor: "rgba(22,160,133,0.12)",
+          borderWidth: 3,
+          fill: true,
+          tension: 0.25,
+          pointRadius: 0
+        }]
+      },
+      options: {
+        plugins: {
+          legend: { display: false },
+          title: { display: true, text: "USDT / Toman - Last 24 Hours" }
+        },
+        scales: {
+          x: { ticks: { maxTicksLimit: 8 } },
+          y: { beginAtZero: false }
+        }
+      }
+    };
+    const chartUrl = "https://quickchart.io/chart?width=900&height=500&format=png&backgroundColor=white&c=" +
+      encodeURIComponent(JSON.stringify(chart));
+    try {
+      return await tg(env, "sendPhoto", {
+        chat_id: chatId,
+        photo: chartUrl,
+        caption,
+        reply_parameters: { message_id: messageId, allow_sending_without_reply: true }
+      });
+    } catch (e) {
+      console.log("dollar chart send error", e?.message || String(e));
+      return send(env, chatId, caption + "\n\nارسال نمودار ناموفق بود.", {
+        reply_parameters: { message_id: messageId, allow_sending_without_reply: true }
+      });
+    }
   } catch (e) {
-    console.log("price provider error", e?.message || String(e));
-    return send(env, chatId,
-      "سرویس قیمت بازار فعلاً پاسخ نمی‌دهد. کمی بعد دوباره امتحان کن.",
-      { reply_parameters: { message_id: messageId, allow_sending_without_reply: true } }
-    );
+    console.log("dollar provider error", e?.message || String(e));
+    return send(env, chatId, "دریافت قیمت دلار فعلاً ناموفق بود. کمی بعد دوباره امتحان کن.", {
+      reply_parameters: { message_id: messageId, allow_sending_without_reply: true }
+    });
   }
 }
 
