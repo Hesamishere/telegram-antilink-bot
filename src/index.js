@@ -275,7 +275,7 @@ async function handleCommand(env, ctx, msg, cmd) {
       });
     }
     case "price":
-      return price(env, chatId);
+      return price(env, chatId, msg.message_id);
   }
 }
 
@@ -298,7 +298,7 @@ async function price(env, chatId, messageId) {
       const usd = Number(crypto[id]?.usd);
       if (usd) lines.push(`${sym}: ${usd.toLocaleString("en-US",{maximumFractionDigits:4})}$ | حدود ${Math.round(usd*tomanPerUsd).toLocaleString("en-US")} تومان`);
     }
-    return send(env, chatId, "قیمت‌های تقریبی با منابع رایگان عمومی:\n"+lines.join("\n")+`\n\nتاریخ نرخ ارز: ${fx.date || "نامشخص"}\nتوجه: نرخ IRR این سرویس نرخ مرجع است، نه قیمت بازار آزاد ایران.`);
+    return send(env, chatId, "قیمت‌های تقریبی با منابع رایگان عمومی:\n"+lines.join("\n")+`\n\nتاریخ نرخ ارز: ${fx.date || "نامشخص"}\nتوجه: نرخ IRR این سرویس نرخ مرجع است، نه قیمت بازار آزاد ایران.`, { reply_parameters: { message_id: messageId, allow_sending_without_reply: true } });
   } catch (e) {
     console.log("price provider error", e.message);
     return send(env, chatId, "دریافت قیمت‌ها موقتاً ناموفق بود. کمی بعد دوباره امتحان کن.");
