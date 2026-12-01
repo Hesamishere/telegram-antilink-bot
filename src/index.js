@@ -279,7 +279,7 @@ async function handleCommand(env, ctx, msg, cmd) {
   }
 }
 
-async function price(env, chatId) {
+async function price(env, chatId, messageId) {
   try {
     const [fxRes, cryptoRes] = await Promise.all([
       fetch("https://api.exchangerate.fun/latest?base=USD"),
