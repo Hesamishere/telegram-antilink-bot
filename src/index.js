@@ -281,38 +281,52 @@ async function handleCommand(env, ctx, msg, cmd) {
 
 async function price(env, chatId, messageId) {
   try {
-    const symbols = ["usdt","btc","eth","trx","ton","doge"];
-    const url = "https://apiv2.nobitex.ir/market/stats?srcCurrency=" +
-      symbols.join(",") + "&dstCurrency=rls";
-    let response;
-    try {
-      response = await fetch(url, { headers: { "Accept": "application/json" } });
-    } catch {
-      response = await fetch(url.replace("apiv2.nobitex.ir", "api.nobitex.ir"), {
-        headers: { "Accept": "application/json" }
-      });
+    // Ask for all Rial markets; this avoids failures caused by an unsupported symbol.
+    const hosts = ["https://apiv2.nobitex.ir", "https://api.nobitex.ir"];
+    let data = null;
+    let lastError = "No provider response";
+
+    for (const host of hosts) {
+      try {
+        const response = await fetch(host + "/market/stats?dstCurrency=rls", {
+          method: "GET",
+          headers: { "Accept": "application/json" }
+        });
+        if (!response.ok) {
+          lastError = "Nobitex HTTP " + response.status;
+          continue;
+        }
+        const body = await response.json();
+        if (body?.status !== "ok" || !body?.stats || typeof body.stats !== "object") {
+          lastError = "Nobitex returned an invalid payload";
+          continue;
+        }
+        data = body;
+        break;
+      } catch (e) {
+        lastError = e?.message || "Nobitex request failed";
+      }
     }
-    if (!response.ok) throw new Error("Nobitex HTTP " + response.status);
-    const data = await response.json();
-    if (data.status !== "ok" || !data.stats) throw new Error("Nobitex invalid response");
+
+    if (!data) throw new Error(lastError);
 
     const labels = [
-      ["USDT","تتر (تقریب قیمت دلار)"],
-      ["BTC","بیت‌کوین"],
-      ["ETH","اتریوم"],
-      ["TRX","ترون"],
-      ["TON","تون"],
-      ["DOGE","دوج‌کوین"]
+      ["usdt", "تتر (تقریب قیمت دلار)"],
+      ["btc", "بیت‌کوین"],
+      ["eth", "اتریوم"],
+      ["trx", "ترون"],
+      ["ton", "تون"],
+      ["doge", "دوج‌کوین"]
     ];
     const lines = [];
     for (const [symbol, label] of labels) {
-      const row = data.stats[symbol.toLowerCase() + "-rls"];
+      const row = data.stats[symbol + "-rls"];
       const toman = Number(row?.latest) / 10;
       if (Number.isFinite(toman) && toman > 0) {
         lines.push(label + ": " + Math.round(toman).toLocaleString("en-US") + " تومان");
       }
     }
-    if (!lines.length) throw new Error("No market data returned");
+    if (!lines.length) throw new Error("No supported market prices in response");
 
     return send(env, chatId,
       "قیمت بازار نوبیتکس (تقریبی):\n" + lines.join("\n") +
@@ -320,7 +334,7 @@ async function price(env, chatId, messageId) {
       { reply_parameters: { message_id: messageId, allow_sending_without_reply: true } }
     );
   } catch (e) {
-    console.log("price provider error", e.message);
+    console.log("price provider error", e?.message || String(e));
     return send(env, chatId,
       "سرویس قیمت بازار فعلاً پاسخ نمی‌دهد. کمی بعد دوباره امتحان کن.",
       { reply_parameters: { message_id: messageId, allow_sending_without_reply: true } }
