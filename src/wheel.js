@@ -83,7 +83,7 @@ async function createWheelSession(env, chatId, creator, apiOrigin, privateChatId
   return { id, link };
 }
 
-async function createWheelPicker(env, msg) {
+export async function createWheelPicker(env, msg) {
   const userId = String(msg.from.id);
   const rows = await env.DB.prepare(
     "SELECT DISTINCT chat_id FROM group_users WHERE user_id=? ORDER BY chat_id DESC LIMIT 50"
