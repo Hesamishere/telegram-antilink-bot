@@ -169,10 +169,11 @@ function jsonResponse(data, status, origin) {
 
 function normalizeWeights(values, target) {
   const total = values.reduce((sum, value) => sum + value, 0);
-  const exact = values.map(value => value * target / total);
-  const result = exact.map(Math.floor);
+  const remaining = Math.max(0, target - values.length);
+  const exact = values.map(value => value * remaining / total);
+  const result = exact.map(value => Math.floor(value) + 1);
   const remainder = target - result.reduce((sum, value) => sum + value, 0);
-  const order = exact.map((value, index) => ({ index, fraction: value - result[index] }))
+  const order = exact.map((value, index) => ({ index, fraction: value - Math.floor(value) }))
     .sort((a, b) => b.fraction - a.fraction);
   for (let i = 0; i < remainder; i++) result[order[i].index]++;
   return result;
