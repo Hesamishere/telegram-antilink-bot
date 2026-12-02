@@ -1611,13 +1611,6 @@ async function processUpdate(env,ctx,update,webhookUrl) {
         .bind(String(msg.from.id),msg.from.first_name||"",msg.from.username||null,now,now).run();
       return showPrivateMenu(env,msg.chat.id,msg.from.id,msg.from.first_name,!prior);
     }
-    if (cmd?.name === "referral") return createReferralLinks(env,msg,webhookUrl);
-    if (cmd?.name === "setreferralchannel") { if(!isSuperuser(msg.from.id)) return send(env,msg.chat.id,"این دستور فقط برای سودوی ربات فعال است."); return sudoReferralChannels(env,msg.chat.id); }
-    if (cmd?.name === "points") return send(env,msg.chat.id,await referralPointsText(env,msg.from.id));
-    if (cmd?.name === "referralstats") {
-      if (!isSuperuser(msg.from.id)) return send(env,msg.chat.id,"این دستور فقط برای سودوی ربات فعال است.");
-      return send(env,msg.chat.id,await sudoReferralStatsText(env),{parse_mode:"HTML"});
-    }
     if (cmd && ["groups","groupinfo"].includes(cmd.name)) {
       if (!isSuperuser(msg.from.id)) return send(env,msg.chat.id,"این دستور فقط برای سودوی ربات فعال است.");
       try {
@@ -1652,7 +1645,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
         if (!buttons.length) return send(env,msg.chat.id,"هنوز گروهی پیدا نکردم که هم در آن پیام داده باشی، هم ادمینش باشی و هم کانال اجباری برایش تنظیم شده باشد.\nاول در گروه دستور /setchannel @ChannelUsername را اجرا کن و مطمئن شو ربات ادمین کانال است.");
         return send(env,msg.chat.id,"کدام کانال را می‌خواهی مدیریت کنی؟",{reply_markup:{inline_keyboard:buttons}});
       }
-      return send(env,msg.chat.id,"سلام! از اینجا می‌تونی برای کانال تنظیم‌شده پست منتشر کنی.\nبرای شروع /post یا /ارسال رو بزن.");
+      if(cmd.name==="help")return send(env,msg.chat.id,fullHelpText(),{parse_mode:"HTML"});\n      return send(env,msg.chat.id,"برای انتشار پست /post یا /ارسال را بزن.");
     }
     const session = await env.DB.prepare("SELECT group_id FROM channel_sessions WHERE user_id=?").bind(String(msg.from.id)).first();
     if (!session) return send(env,msg.chat.id,"برای انتشار پست، دستور /post رو بزن و کانالت رو انتخاب کن.");
