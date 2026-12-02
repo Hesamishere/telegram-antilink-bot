@@ -392,7 +392,7 @@ async function handleCommand(env, ctx, msg, cmd) {
       return reply(
         "سکوت 30m / 2h / 1d / دائمی · رفع_سکوت\nقفل · بازکردن_قفل\nلقب @کاربر لقب · حذف_لقب\n" +
         "اخطار · اخطارها · پاک_اخطار · ویژه · حذف_ویژه · لیست_ویژه\nضدلینک روشن/خاموش · ضدفحش روشن/خاموش\n" +
-        "خوشامد روشن/خاموش · تنظیم_خوشامد متن\nتنظیم_کانال @کانال · تنظیم_کانال off\nشناسه (ریپلای) · دلار · پینگ\nهمه دستورها با نام انگلیسی یا فارسی، با یا بدون / کار می‌کنند. برای هدف‌گیری، ریپلای یا منشن کاربر را بعد از دستور بگذار.");
+        "خوشامد روشن/خاموش · تنظیم_خوشامد متن · تنظیم_عکس_خوشامد\nتنظیم_قوانین URL · تنظیم_کانال @کانال · تنظیم_گزارش @کانال\nضداسپم · ضدریل · کپچا · پنل · قفل‌ها · آمار · زمانبندی · تنظیم_اخطار\nشناسه (ریپلای) · دلار · پینگ\nهمه دستورها با نام انگلیسی یا فارسی، با یا بدون / کار می‌کنند. برای هدف‌گیری، ریپلای یا منشن کاربر را بعد از دستور بگذار.");
     case "mute": {
       if (!u) return reply("روی پیام کاربر ریپلای کن. مثال: mute 30m");
       const duration = parseDuration(args[0]);
@@ -403,18 +403,25 @@ async function handleCommand(env, ctx, msg, cmd) {
         permissions: { can_send_messages: false },
         ...(until ? { until_date: until } : {}),
       });
+      await audit(env,chatId,"کاربر "+u.id+" میوت شد؛ مدت: "+(args[0]||"۳۰ دقیقه"));
       return reply(duration ? `${mention(u)} برای ${args[0] || "۳۰ دقیقه"} میوت شد.` : `${mention(u)} دائمی میوت شد.`, { parse_mode: "HTML" });
     }
     case "unmute": {
       if (!u) return reply( "روی پیام کاربر ریپلای کن.");
       await tg(env, "restrictChatMember", { chat_id: chatId, user_id: u.id, permissions: FULL_PERMISSIONS });
+      await audit(env,chatId,"کاربر "+u.id+" آنمیوت شد.");
       return reply( `${mention(u)} آنمیوت شد.`, { parse_mode: "HTML" });
     }
     case "lock":
-      await tg(env, "setChatPermissions", { chat_id: chatId, permissions: { can_send_messages: false } });
+      cfg.locks={can_send_messages:false,can_send_audios:false,can_send_documents:false,can_send_photos:false,can_send_videos:false,can_send_video_notes:false,can_send_voice_notes:false,can_send_polls:false,can_send_other_messages:false,can_add_web_page_previews:false,can_invite_users:false};
+      await saveConfig(env,chatId,cfg);
+      await tg(env, "setChatPermissions", { chat_id: chatId, permissions: cfg.locks });
+      await audit(env,chatId,"همه ارسال‌ها در گروه قفل شد.");
       return reply( "گروه قفل شد.");
     case "unlock":
+      cfg.locks={...FULL_PERMISSIONS}; await saveConfig(env,chatId,cfg);
       await tg(env, "setChatPermissions", { chat_id: chatId, permissions: FULL_PERMISSIONS });
+      await audit(env,chatId,"قفل کلی گروه باز شد.");
       return reply( "قفل گروه باز شد.");
     case "tag": {
       const title = cleanArgs.trim();
@@ -430,6 +437,7 @@ async function handleCommand(env, ctx, msg, cmd) {
       cfg.tags ||= {};
       cfg.tags[String(u.id)] = title;
       await saveConfig(env, chatId, cfg);
+      await audit(env,chatId,"تگ "+title+" برای کاربر "+u.id+" ثبت شد.");
       return reply(`تگ رسمی تلگرام برای ${mention(u)} ثبت شد: ${escapeHtml(title)}`, { parse_mode: "HTML" });
     }
     case "untag": {
@@ -443,6 +451,7 @@ async function handleCommand(env, ctx, msg, cmd) {
       cfg.tags ||= {};
       delete cfg.tags[String(u.id)];
       await saveConfig(env, chatId, cfg);
+      await audit(env,chatId,"تگ کاربر "+u.id+" حذف شد.");
       return reply(`تگ تلگرام ${mention(u)} حذف شد.`, { parse_mode: "HTML" });
     }
     case "warn": {
@@ -454,23 +463,26 @@ async function handleCommand(env, ctx, msg, cmd) {
     }
     case "warnings": {
       if (!u) return reply("برای دیدن اخطارها روی پیام کاربر ریپلای کن.");
-      return reply(`${mention(u)}: ${await getWarnings(env, chatId, u.id)}/3 اخطار.`, { parse_mode: "HTML" });
+      const policy=await config(env,chatId); return reply(`${mention(u)}: ${await getWarnings(env, chatId, u.id)}/${Number(policy.warnLongAt||5)} اخطار.`, { parse_mode: "HTML" });
     }
     case "resetwarn": {
       if (!u) return reply("برای پاک کردن اخطارها روی پیام کاربر ریپلای کن.");
       await clearWarnings(env, chatId, u.id);
+      await audit(env,chatId,"اخطارهای کاربر "+u.id+" پاک شد.");
       return reply(`اخطارهای ${mention(u)} پاک شد.`, { parse_mode: "HTML" });
     }
     case "vip": {
       if (!u) return reply( "روی پیام کاربر ریپلای کن.");
       cfg.vips = [...new Set([...(cfg.vips || []), u.id])];
       await saveConfig(env, chatId, cfg);
+      await audit(env,chatId,"کاربر "+u.id+" به فهرست ویژه اضافه شد.");
       return reply( `${mention(u)} عضو ویژه شد.`, { parse_mode: "HTML" });
     }
     case "unvip":
       if (!u) return reply( "روی پیام کاربر ریپلای کن.");
       cfg.vips = (cfg.vips || []).filter(id => id !== u.id);
       await saveConfig(env, chatId, cfg);
+      await audit(env,chatId,"کاربر "+u.id+" از فهرست ویژه حذف شد.");
       return reply( `${mention(u)} از اعضای ویژه حذف شد.`, { parse_mode: "HTML" });
     case "viplist":
       return (cfg.vips || []).length
@@ -481,6 +493,7 @@ async function handleCommand(env, ctx, msg, cmd) {
       if (!text) return reply( "استفاده: /setwelcome متن\nمی‌تونی {name} و {group} بذاری.");
       cfg.welcome_text = text;
       await saveConfig(env, chatId, cfg);
+      await audit(env,chatId,"متن خوش‌آمدگویی تغییر کرد.");
       return reply( "پیام خوش‌آمد ذخیره شد.");
     }
     case "setchannel": {
@@ -575,6 +588,7 @@ async function handleCommand(env, ctx, msg, cmd) {
       const at=Math.floor(Date.parse(match[1])/1000);
       if(!Number.isFinite(at)||at<=Math.floor(Date.now()/1000)||at>Math.floor(Date.now()/1000)+90*86400) return reply("زمان باید در آینده و حداکثر تا ۹۰ روز دیگر باشد.");
       await env.DB.prepare("INSERT INTO scheduled_messages(chat_id,text,send_at,created_by) VALUES(?,?,?,?)").bind(String(chatId),match[2],at,String(msg.from.id)).run();
+      await audit(env,chatId,"یک پیام برای "+match[1]+" زمان‌بندی شد.");
       return reply("پیام زمان‌بندی شد و در زمان تعیین‌شده ارسال می‌شود.");
     }
     case "warnsettings": {
