@@ -117,7 +117,8 @@ async function verifyInitData(initData, botToken) {
   const params = new URLSearchParams(initData);
   const receivedHash = params.get("hash");
   const authDate = Number(params.get("auth_date") || 0);
-  if (!receivedHash || !authDate || Math.floor(Date.now() / 1000) - authDate > 86400) {
+  const now = Math.floor(Date.now() / 1000);
+  if (!receivedHash || !authDate || authDate > now + 60 || now - authDate > 86400) {
     throw new Error("اطلاعات ورود تلگرام نامعتبر یا منقضی شده است.");
   }
   const checkString = [...params.entries()]
@@ -223,9 +224,10 @@ export async function handleWheelApi(request, env) {
       })).filter(item => item.name);
       if (participants.length !== raw.length) return jsonResponse({ error: "نام شرکت‌کننده‌ها نباید خالی باشد." }, 400, origin);
       const equalPoints = body.equalPoints !== false;
-      await env.DB.prepare(
+      const saved = await env.DB.prepare(
         "UPDATE wheel_sessions SET participants_json=?,equal_points=? WHERE id=? AND creator_id=? AND status='open'"
       ).bind(JSON.stringify(participants), equalPoints ? 1 : 0, id, String(user.id)).run();
+      if (!saved.meta || saved.meta.changes !== 1) return jsonResponse({ error: "وضعیت گردونه تغییر کرده؛ صفحه را تازه‌سازی کن." }, 409, origin);
       return jsonResponse({ ok: true }, 200, origin);
     }
 
