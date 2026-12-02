@@ -1615,7 +1615,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
       console.log("slot handler error", error?.stack || error?.message || String(error));
       if (/^\/bar(?:@\w+)?(?:\s|$)/i.test(msg.text || "")) {
         try {
-          await send(env, msg.chat.id, "اجرای دستور /bar با خطا مواجه شد: " + escapeHtml(error?.message || "خطای نامشخص"), {
+          await send(env, msg.chat.id, "اجرای دستور /casino با خطا مواجه شد: " + escapeHtml(error?.message || "خطای نامشخص"), {
             reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true }
           });
         } catch {}
