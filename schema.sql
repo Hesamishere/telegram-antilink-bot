@@ -17,3 +17,18 @@ CREATE TABLE IF NOT EXISTS raid_joins (chat_id TEXT NOT NULL,user_id TEXT NOT NU
 CREATE INDEX IF NOT EXISTS raid_joins_recent ON raid_joins(chat_id,created_at);
 CREATE TABLE IF NOT EXISTS captcha_pending (token TEXT PRIMARY KEY,chat_id TEXT NOT NULL,user_id TEXT NOT NULL,expires_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS scheduled_messages (id INTEGER PRIMARY KEY AUTOINCREMENT,chat_id TEXT NOT NULL,text TEXT NOT NULL,send_at INTEGER NOT NULL,created_by TEXT NOT NULL);
+
+
+CREATE TABLE IF NOT EXISTS wheel_sessions (
+  id TEXT PRIMARY KEY,
+  chat_id TEXT NOT NULL,
+  creator_id TEXT NOT NULL,
+  creator_name TEXT NOT NULL,
+  participants_json TEXT NOT NULL DEFAULT '[]',
+  equal_points INTEGER NOT NULL DEFAULT 1,
+  status TEXT NOT NULL DEFAULT 'open',
+  winner_index INTEGER,
+  winner_name TEXT,
+  created_at INTEGER NOT NULL,
+  spun_at INTEGER
+);
