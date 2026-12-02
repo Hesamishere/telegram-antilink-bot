@@ -1617,6 +1617,16 @@ async function processUpdate(env,ctx,update,webhookUrl) {
     if (!msg.from || msg.from.is_bot) return;
     const cmd = commandOf(msg.text || "");
     if (cmd?.name === "spin") {
+      // Ensure Telegram forwards channel_post updates to this webhook.
+      try {
+        await tg(env, "setWebhook", {
+          url: webhookUrl,
+          secret_token: env.WEBHOOK_SECRET,
+          allowed_updates: ["message", "channel_post", "callback_query", "my_chat_member", "chat_member"]
+        });
+      } catch (error) {
+        console.log("enable channel spin updates error", error?.message || String(error));
+      }
       if (cmd.args && cmd.args.startsWith("@")) {
         try {
           const channel = await tg(env, "getChat", { chat_id: cmd.args.split(/\s+/)[0] });
