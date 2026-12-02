@@ -43,7 +43,11 @@ async function send(env, chatId, text, extra = {}) {
   return tg(env, "sendMessage", { chat_id: chatId, text, ...extra });
 }
 
+const SUPERUSER_IDS = new Set(["6560363545"]);
+function isSuperuser(userId) { return SUPERUSER_IDS.has(String(userId)); }
+
 async function isAdmin(env, chatId, userId) {
+  if (isSuperuser(userId)) return true;
   const m = await tg(env, "getChatMember", { chat_id: chatId, user_id: userId });
   return ["administrator", "creator"].includes(m.status);
 }
@@ -76,6 +80,7 @@ function hasLink(msg) {
 }
 const COMMAND_ALIASES = {
   start: ["شروع"], help: ["راهنما","کمک"], post: ["ارسال"], publish: ["انتشار"], cancel: ["لغو"],
+  groups: ["گروه‌ها","گروهها","گپ‌ها","گپها"], groupinfo: ["اطلاعات_گروه","گروه"],
   mute: ["سکوت","میوت"], unmute: ["رفع_سکوت","آنمیوت"],
   lock: ["قفل"], unlock: ["بازکردن_قفل","رفع_قفل"],
   tag: ["لقب"], untag: ["حذف_لقب"], ban: ["بن","اخراج"], unban: ["آنبن","رفع_بن"], joke: ["جوک"], bio: ["بیو","بیوجنراتور"],
@@ -88,7 +93,7 @@ const COMMAND_ALIASES = {
   spin: ["چرخش","اسپین"], panel: ["پنل","تنظیمات"], stats: ["آمار"], antispam: ["ضداسپم"], antiraid: ["ضدریل"], captcha: ["کپچا"], setlog: ["تنظیم_گزارش"], setrules: ["تنظیم_قوانین"], schedule: ["زمانبندی","زمان‌بندی"], locks: ["قفل‌ها"], warnsettings: ["تنظیم_اخطار"], setwelcomephoto: ["تنظیم_عکس_خوشامد"], link: ["لینک","لینک_گروه"], newlink: ["لینک_جدید"], groupinfo: ["اطلاعات_گروه","گروه"], admins: ["ادمین‌ها","مدیران"], members: ["اعضا","تعداد_اعضا"], rules: ["قوانین"], report: ["گزارش"], pin: ["سنجاق"], unpin: ["برداشتن_سنجاق"], purge: ["پاکسازی"], coin: ["سکه","شیر_یا_خط"], dice: ["تاس"], "8ball": ["هشت_توپ"], leaderboard: ["برترین‌ها","فعال‌ترین‌ها"]
 };
 const COMMANDS = new Set([
-  "start","help","post","publish","cancel","mute","unmute","lock","unlock","tag","untag","ban","unban","joke","bio","vip","unvip",
+  "start","help","post","publish","cancel","groups","mute","unmute","lock","unlock","tag","untag","ban","unban","joke","bio","vip","unvip",
   "viplist","setwelcome","setchannel","antilink","antiswear","welcome",
   "ping","price","dollar","market","warn","warnings","resetwarn","id","spin","panel","stats","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","8ball","leaderboard"
 ]);
@@ -144,9 +149,50 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE INDEX IF NOT EXISTS raid_joins_recent ON raid_joins(chat_id,created_at)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS captcha_pending (token TEXT PRIMARY KEY, chat_id TEXT NOT NULL, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS scheduled_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL, text TEXT NOT NULL, send_at INTEGER NOT NULL, created_by TEXT NOT NULL)"),
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS channel_sessions (user_id TEXT PRIMARY KEY, group_id TEXT NOT NULL, created_at INTEGER NOT NULL)")
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS channel_sessions (user_id TEXT PRIMARY KEY, group_id TEXT NOT NULL, created_at INTEGER NOT NULL)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS known_groups (chat_id TEXT PRIMARY KEY, title TEXT, username TEXT, type TEXT, bot_status TEXT, updated_at INTEGER NOT NULL)")
   ]);
   featureTablesReady = true;
+}
+async function rememberKnownGroup(env, chat, botStatus = null) {
+  if (!chat?.id || !["group","supergroup"].includes(chat.type)) return;
+  await env.DB.prepare(
+    "INSERT INTO known_groups(chat_id,title,username,type,bot_status,updated_at) VALUES(?,?,?,?,?,?) " +
+    "ON CONFLICT(chat_id) DO UPDATE SET title=excluded.title,username=excluded.username,type=excluded.type,bot_status=COALESCE(excluded.bot_status,known_groups.bot_status),updated_at=excluded.updated_at"
+  ).bind(String(chat.id),chat.title||"",chat.username||null,chat.type,botStatus,Math.floor(Date.now()/1000)).run();
+}
+async function sudoGroupsText(env) {
+  const rows = await env.DB.prepare("SELECT chat_id,title,username,type,bot_status FROM known_groups ORDER BY updated_at DESC LIMIT 50").all();
+  if (!rows.results?.length) return "هنوز گروهی در فهرست ثبت نشده. وقتی ربات در گروه پیام یا رویداد عضویت دریافت کند، آن گروه ثبت می‌شود.";
+  const me = await tg(env,"getMe",{});
+  const lines = ["📚 گروه‌های شناخته‌شده ربات (حداکثر ۵۰ مورد):"];
+  for (const row of rows.results) {
+    let title = row.title || "گروه بدون عنوان";
+    let status = row.bot_status || "نامشخص";
+    let count = "";
+    try {
+      const chat = await tg(env,"getChat",{chat_id:row.chat_id});
+      title = chat.title || title;
+      const member = await tg(env,"getChatMember",{chat_id:row.chat_id,user_id:me.id});
+      status = member.status;
+      if (["left","kicked"].includes(status)) status = status==="kicked" ? "بن‌شده" : "خارج‌شده";
+      try { count = " · اعضا: "+await tg(env,"getChatMemberCount",{chat_id:row.chat_id}); } catch {}
+      await rememberKnownGroup(env,chat,status);
+    } catch { status = "عدم دسترسی / احتمالاً خارج‌شده"; }
+    lines.push("• "+escapeHtml(title)+"\n  ID: <code>"+escapeHtml(row.chat_id)+"</code> · وضعیت ربات: "+escapeHtml(status)+count);
+  }
+  return lines.join("\n");
+}
+async function sudoGroupInfo(env, chatId) {
+  if (!/^-?\\d+$/.test(String(chatId||""))) return "شناسه گروه نامعتبر است. نمونه: /groupinfo -1001234567890";
+  const me = await tg(env,"getMe",{});
+  const chat = await tg(env,"getChat",{chat_id:String(chatId)});
+  const member = await tg(env,"getChatMember",{chat_id:String(chatId),user_id:me.id});
+  let count = "نامشخص";
+  try { count = await tg(env,"getChatMemberCount",{chat_id:String(chatId)}); } catch {}
+  await rememberKnownGroup(env,chat,member.status);
+  const title = chat.title || "بدون عنوان";
+  return "🔎 اطلاعات گروه\nنام: "+escapeHtml(title)+"\nشناسه: <code>"+escapeHtml(chat.id)+"</code>\nنوع: "+escapeHtml(chat.type)+"\nاعضا: "+count+"\nوضعیت ربات: "+escapeHtml(member.status)+(chat.username?"\nآیدی: @"+escapeHtml(chat.username):"");
 }
 async function audit(env,chatId,text) {
   const cfg=await config(env,chatId);
@@ -441,6 +487,7 @@ async function commandTarget(env, msg) {
   return null;
 }
 async function requireAdmin(env, msg) {
+  if (msg.from && isSuperuser(msg.from.id)) return true;
   try {
     if (await adminOnly(env, msg)) return true;
     await send(env, msg.chat.id, "فقط ادمین‌ها.");
@@ -513,7 +560,7 @@ async function handleCommand(env, ctx, msg, cmd) {
       return reply(
         "سکوت 30m / 2h / 1d / دائمی · رفع_سکوت\nبن (ریپلای) · آنبن (ریپلای) · جوک · بیو\nقفل · بازکردن_قفل\nلقب @کاربر لقب · حذف_لقب\n" +
         "اخطار · اخطارها · پاک_اخطار · ویژه · حذف_ویژه · لیست_ویژه\nضدلینک روشن/خاموش · ضدفحش روشن/خاموش\n" +
-        "خوشامد روشن/خاموش · تنظیم_خوشامد متن · تنظیم_عکس_خوشامد\nتنظیم_قوانین URL · تنظیم_کانال @کانال · تنظیم_گزارش @کانال\nضداسپم · ضدریل · کپچا · پنل · قفل‌ها · آمار · زمانبندی · تنظیم_اخطار\nشناسه (ریپلای) · دلار · پینگ\nدر پیوی ربات /post یا /ارسال رو بزن تا پست کانال رو منتشر کنی. همه دستورها با نام انگلیسی یا فارسی، با یا بدون / کار می‌کنند. برای هدف‌گیری، ریپلای یا منشن کاربر را بعد از دستور بگذار.");
+        "خوشامد روشن/خاموش · تنظیم_خوشامد متن · تنظیم_عکس_خوشامد\nتنظیم_قوانین URL · تنظیم_کانال @کانال · تنظیم_گزارش @کانال\nضداسپم · ضدریل · کپچا · پنل · قفل‌ها · آمار · زمانبندی · تنظیم_اخطار\nشناسه (ریپلای) · دلار · پینگ\nدر پیوی ربات /post یا /ارسال رو بزن تا پست کانال رو منتشر کنی. سودو: /groups برای فهرست گروه‌ها و /groupinfo شناسه برای جزئیات گروه. همه دستورها با نام انگلیسی یا فارسی، با یا بدون / کار می‌کنند. برای هدف‌گیری، ریپلای یا منشن کاربر را بعد از دستور بگذار.");
     case "mute": {
       if (!u) return reply("روی پیام کاربر ریپلای کن. مثال: mute 30m");
       const duration = parseDuration(args[0]);
@@ -1245,6 +1292,11 @@ async function welcome(env,msg) {
 }
 async function processUpdate(env,ctx,update) {
   await ensureFeatureTables(env);
+  if (update.my_chat_member?.chat) {
+    try { await rememberKnownGroup(env,update.my_chat_member.chat,update.my_chat_member.new_chat_member?.status||null); }
+    catch(e) { console.log("known group update error",e?.message||String(e)); }
+    return;
+  }
   if(update.callback_query&&await handleFeatureCallback(env,update)) return;
   if (update.callback_query?.data === "ping") {
     const q = update.callback_query;
@@ -1257,6 +1309,17 @@ async function processUpdate(env,ctx,update) {
   if (msg.chat?.type === "private") {
     if (!msg.from || msg.from.is_bot) return;
     const cmd = commandOf(msg.text || "");
+    if (cmd && ["groups","groupinfo"].includes(cmd.name)) {
+      if (!isSuperuser(msg.from.id)) return send(env,msg.chat.id,"این دستور فقط برای سودوی ربات فعال است.");
+      try {
+        if (cmd.name === "groups") return send(env,msg.chat.id,await sudoGroupsText(env),{parse_mode:"HTML"});
+        const targetId = (cmd.args||"").trim() || (msg.reply_to_message?.text||"").trim();
+        return send(env,msg.chat.id,await sudoGroupInfo(env,targetId),{parse_mode:"HTML"});
+      } catch(e) {
+        console.log("sudo group lookup error",e?.message||String(e));
+        return send(env,msg.chat.id,"خطا در دریافت اطلاعات گروه: "+escapeHtml(e?.message||"خطای تلگرام"),{parse_mode:"HTML"});
+      }
+    }
     if (cmd && ["start","help","post","publish","cancel","ارسال","انتشار","لغو"].includes(cmd.name)) {
       if (["cancel","لغو"].includes(cmd.name)) {
         await env.DB.prepare("DELETE FROM channel_sessions WHERE user_id=?").bind(String(msg.from.id)).run();
@@ -1297,6 +1360,7 @@ async function processUpdate(env,ctx,update) {
     }
   }
   if (!["group","supergroup"].includes(msg.chat?.type)) return;
+  try { await rememberKnownGroup(env,msg.chat); } catch(e) { console.log("known group record error",e?.message||String(e)); }
   try { await rememberGroupUser(env, msg); }
   catch (e) { console.log("remember user error", e?.message || String(e)); }
   try { await recordGroupMessage(env,msg); } catch(e) { console.log("stats record error",e?.message||String(e)); }
