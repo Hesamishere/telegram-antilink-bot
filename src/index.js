@@ -1,4 +1,5 @@
 import { handleWheelApi, handleWheelCallback, createWheelPicker, createWheelChannelPicker, createWheelSession, createChannelWheelSession } from "./wheel.js";
+import { handleSlotUpdate } from "./slot.js";
 const API = (token, method) => `https://api.telegram.org/bot${token}/${method}`;
 
 async function tg(env, method, payload = {}) {
@@ -1605,6 +1606,22 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if(update.callback_query&&await handleFeatureCallback(env,update,webhookUrl)) return;
   const msg = update.message;
   if (!msg) return;
+  if (["group", "supergroup"].includes(msg.chat?.type)) {
+    try {
+      const handled = await handleSlotUpdate(env, msg);
+      if (handled) return;
+    } catch (error) {
+      console.log("slot handler error", error?.stack || error?.message || String(error));
+      if (/^\/bar(?:@\w+)?(?:\s|$)/i.test(msg.text || "")) {
+        try {
+          await send(env, msg.chat.id, "اجرای دستور /bar با خطا مواجه شد: " + escapeHtml(error?.message || "خطای نامشخص"), {
+            reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true }
+          });
+        } catch {}
+        return;
+      }
+    }
+  }
   if (msg.chat?.type === "private") {
     if (!msg.from || msg.from.is_bot) return;
     const cmd = commandOf(msg.text || "");
