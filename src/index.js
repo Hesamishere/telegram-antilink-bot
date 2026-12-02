@@ -85,12 +85,12 @@ const COMMAND_ALIASES = {
   ping: ["پینگ"], price: ["قیمت"], dollar: ["دلار"],
   warn: ["اخطار"], warnings: ["اخطارها"], resetwarn: ["پاک_اخطار"],
   id: ["شناسه","آیدی","ایدی"],
-  spin: ["چرخش","اسپین"], panel: ["پنل","تنظیمات"], stats: ["آمار"], antispam: ["ضداسپم"], antiraid: ["ضدریل"], captcha: ["کپچا"], setlog: ["تنظیم_گزارش"], setrules: ["تنظیم_قوانین"], schedule: ["زمانبندی","زمان‌بندی"], locks: ["قفل‌ها"], warnsettings: ["تنظیم_اخطار"], setwelcomephoto: ["تنظیم_عکس_خوشامد"]
+  spin: ["چرخش","اسپین"], panel: ["پنل","تنظیمات"], stats: ["آمار"], antispam: ["ضداسپم"], antiraid: ["ضدریل"], captcha: ["کپچا"], setlog: ["تنظیم_گزارش"], setrules: ["تنظیم_قوانین"], schedule: ["زمانبندی","زمان‌بندی"], locks: ["قفل‌ها"], warnsettings: ["تنظیم_اخطار"], setwelcomephoto: ["تنظیم_عکس_خوشامد"], link: ["لینک","لینک_گروه"], newlink: ["لینک_جدید"], groupinfo: ["اطلاعات_گروه","گروه"], admins: ["ادمین‌ها","مدیران"], members: ["اعضا","تعداد_اعضا"], rules: ["قوانین"], report: ["گزارش"], pin: ["سنجاق"], unpin: ["برداشتن_سنجاق"], purge: ["پاکسازی"], coin: ["سکه","شیر_یا_خط"], dice: ["تاس"], "8ball": ["هشت_توپ"], leaderboard: ["برترین‌ها","فعال‌ترین‌ها"]
 };
 const COMMANDS = new Set([
   "start","help","mute","unmute","lock","unlock","tag","untag","vip","unvip",
   "viplist","setwelcome","setchannel","antilink","antiswear","welcome",
-  "ping","price","dollar","market","warn","warnings","resetwarn","id","spin","panel","stats","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto"
+  "ping","price","dollar","market","warn","warnings","resetwarn","id","spin","panel","stats","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","8ball","leaderboard"
 ]);
 const COMMAND_LOOKUP = new Map();
 for (const name of COMMANDS) COMMAND_LOOKUP.set(name, name);
@@ -277,6 +277,64 @@ async function runScheduled(env) {
     try { await tg(env,"banChatMember",{chat_id:item.chat_id,user_id:item.user_id,until_date:now+60}); await tg(env,"unbanChatMember",{chat_id:item.chat_id,user_id:item.user_id,only_if_banned:true}); } catch {}
     await env.DB.prepare("DELETE FROM captcha_pending WHERE token=?").bind(item.token).run();
   }
+}
+
+
+async function makeGroupInvite(env,chatId,cfg,rotate=false) {
+  if(cfg.invite_link&&!rotate) return cfg.invite_link;
+  const created=await tg(env,"createChatInviteLink",{chat_id:chatId,name:"AntiLink Manager"+(rotate?" renewed":"")});
+  if(!created?.invite_link) throw new Error("Telegram did not return an invite link");
+  const old=cfg.invite_link;
+  cfg.invite_link=created.invite_link;
+  await saveConfig(env,chatId,cfg);
+  if(rotate&&old) { try { await tg(env,"revokeChatInviteLink",{chat_id:chatId,invite_link:old}); } catch(e) { console.log("old invite revoke error",e?.message||String(e)); } }
+  return created.invite_link;
+}
+async function groupInfoText(env,chatId,cfg) {
+  const [chat,count,admins]=await Promise.all([
+    tg(env,"getChat",{chat_id:chatId}),
+    tg(env,"getChatMemberCount",{chat_id:chatId}),
+    tg(env,"getChatAdministrators",{chat_id:chatId})
+  ]);
+  const adminLines=(admins||[]).filter(a=>a.user&&!a.user.is_bot).slice(0,8).map(a=>"• "+mention(a.user)+(a.custom_title?" — "+escapeHtml(a.custom_title):""));
+  const publicLink=chat.username?"https://t.me/"+chat.username:cfg.invite_link;
+  return "📋 <b>اطلاعات گروه</b>\n"+
+    "نام: "+escapeHtml(chat.title||"بدون نام")+"\n"+
+    "شناسه: <code>"+chat.id+"</code>\n"+
+    "نوع: "+(chat.type==="supergroup"?"سوپرگروه":"گروه")+"\n"+
+    "تعداد اعضا: "+count+"\n"+
+    (chat.username?"آیدی عمومی: @"+escapeHtml(chat.username)+"\n":"")+
+    (chat.description?"توضیحات: "+escapeHtml(chat.description.slice(0,400))+"\n":"")+
+    (publicLink?"لینک: "+escapeHtml(publicLink)+"\n":"")+
+    "\n<b>ادمین‌ها</b>\n"+(adminLines.join("\n")||"فهرست ادمین‌ها در دسترس نیست.")+
+    (!publicLink?"\n\nبرای ساخت لینک دعوت، دستور /link را بزن.":"");
+}
+async function groupAdminsText(env,chatId) {
+  const admins=await tg(env,"getChatAdministrators",{chat_id:chatId});
+  const lines=(admins||[]).map((a,i)=>{
+    const who=a.user?mention(a.user):"مدیر ناشناس";
+    const role=a.status==="creator"?"مالک":(a.custom_title||"ادمین");
+    return (i+1)+". "+who+" — "+escapeHtml(role);
+  });
+  return "👮 <b>مدیران گروه</b>\n"+(lines.join("\n")||"ادمینی پیدا نشد.");
+}
+async function groupRules(env,chatId,cfg,reply) {
+  if(!cfg.rules_url) return reply("هنوز لینک قوانین تنظیم نشده است. ادمین می‌تواند با /setrules https://example.com/rules تنظیمش کند.");
+  return reply("📜 برای مشاهده قوانین گروه روی دکمه زیر بزن.",{reply_markup:{inline_keyboard:[[{text:"مشاهده قوانین",url:cfg.rules_url}]]}});
+}
+async function reportToAdmins(env,msg,target,reason) {
+  const admins=await tg(env,"getChatAdministrators",{chat_id:msg.chat.id});
+  const mentions=(admins||[]).filter(a=>a.user&&!a.user.is_bot).slice(0,8).map(a=>mention(a.user));
+  const text="🚨 <b>گزارش عضو</b>\nگزارش‌شده: "+mention(target)+"\nگزارش‌دهنده: "+mention(msg.from)+"\nدلیل: "+escapeHtml(reason||"بدون توضیح")+
+    (mentions.length?"\n\nتوجه مدیران: "+mentions.join(" "):"");
+  return send(env,msg.chat.id,text,{parse_mode:"HTML",reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
+}
+function randomIndex(max) {
+  const bytes=new Uint32Array(1);
+  const range=0x100000000,limit=Math.floor(range/max)*max;
+  let value;
+  do { crypto.getRandomValues(bytes); value=bytes[0]; } while(value>=limit);
+  return value%max;
 }
 
 function repliedUser(msg) {
@@ -522,11 +580,11 @@ async function handleCommand(env, ctx, msg, cmd) {
       const username = target.username ? "@" + target.username : "ندارد";
       const fullName = [target.first_name, target.last_name].filter(Boolean).join(" ") || "بدون نام";
       const groupTag = cfg.tags?.[String(target.id)];
-      const details = "👤 اطلاعات کاربر\\n\\n" +
-        "نام: " + escapeHtml(fullName) + "\\n" +
-        "آیدی عددی: <code>" + target.id + "</code>\\n" +
-        "آیدی حروفی: " + escapeHtml(username) + "\\n" +
-        (groupTag ? "برچسب گروه: " + escapeHtml(groupTag) + "\\n" : "") +
+      const details = "👤 اطلاعات کاربر\n\n" +
+        "نام: " + escapeHtml(fullName) + "\n" +
+        "آیدی عددی: <code>" + target.id + "</code>\n" +
+        "آیدی حروفی: " + escapeHtml(username) + "\n" +
+        (groupTag ? "برچسب گروه: " + escapeHtml(groupTag) + "\n" : "") +
         "شناسه ربات: " + (target.is_bot ? "بله" : "خیر");
       try {
         const photos = await tg(env, "getUserProfilePhotos", { user_id: target.id, limit: 1 });
@@ -543,6 +601,69 @@ async function handleCommand(env, ctx, msg, cmd) {
         console.log("id profile photo error", e?.message || String(e));
       }
       return reply(details, { parse_mode: "HTML" });
+    }
+
+    case "link":
+    case "newlink": {
+      try {
+        const link=await makeGroupInvite(env,chatId,cfg,cmd.name==="newlink");
+        await audit(env,chatId,cmd.name==="newlink"?"لینک دعوت گروه تعویض شد.":"لینک دعوت گروه دریافت شد.");
+        return reply("🔗 لینک دعوت گروه:\n"+link);
+      } catch(e) {
+        return reply("ساخت لینک ناموفق بود. مطمئن شو ربات دسترسی دعوت اعضا دارد. "+String(e?.message||"").slice(0,140));
+      }
+    }
+    case "groupinfo":
+      try { return reply(await groupInfoText(env,chatId,cfg),{parse_mode:"HTML",disable_web_page_preview:true}); }
+      catch(e) { return reply("دریافت اطلاعات گروه ناموفق بود: "+String(e?.message||"").slice(0,160)); }
+    case "admins":
+      try { return reply(await groupAdminsText(env,chatId),{parse_mode:"HTML"}); }
+      catch(e) { return reply("دریافت فهرست ادمین‌ها ناموفق بود."); }
+    case "members":
+      try { const count=await tg(env,"getChatMemberCount",{chat_id:chatId}); return reply("👥 تعداد اعضای گروه: "+count); }
+      catch(e) { return reply("دریافت تعداد اعضا ناموفق بود."); }
+    case "rules":
+      return groupRules(env,chatId,cfg,reply);
+    case "report": {
+      if(!msg.reply_to_message?.from) return reply("برای گزارش، روی پیام کاربر ریپلای کن و بنویس /report دلیل گزارش.");
+      if(msg.reply_to_message.from.is_bot) return reply("امکان گزارش ربات‌ها وجود ندارد.");
+      try { return await reportToAdmins(env,msg,msg.reply_to_message.from,cleanArgs); }
+      catch(e) { return reply("ارسال گزارش ناموفق بود؛ دوباره تلاش کن."); }
+    }
+    case "pin": {
+      if(!msg.reply_to_message) return reply("برای سنجاق‌کردن، روی پیام موردنظر ریپلای کن و /pin بزن.");
+      try { await tg(env,"pinChatMessage",{chat_id:chatId,message_id:msg.reply_to_message.message_id,disable_notification:true}); await audit(env,chatId,"پیام "+msg.reply_to_message.message_id+" سنجاق شد."); return reply("پیام سنجاق شد."); }
+      catch(e) { return reply("سنجاق پیام ناموفق بود؛ دسترسی Pin Messages ربات را بررسی کن."); }
+    }
+    case "unpin": {
+      if(!msg.reply_to_message) return reply("برای برداشتن سنجاق، روی پیام موردنظر ریپلای کن و /unpin بزن.");
+      try { await tg(env,"unpinChatMessage",{chat_id:chatId,message_id:msg.reply_to_message.message_id}); await audit(env,chatId,"سنجاق پیام "+msg.reply_to_message.message_id+" برداشته شد."); return reply("سنجاق پیام برداشته شد."); }
+      catch(e) { return reply("برداشتن سنجاق ناموفق بود."); }
+    }
+    case "purge": {
+      if(!msg.reply_to_message) return reply("روی اولین پیام بازه ریپلای کن و /purge یا /purge 20 بزن. حداکثر ۵۰ پیام.");
+      const requested=args[0]?Number(args[0]):50;
+      if(!Number.isInteger(requested)||requested<1||requested>50) return reply("تعداد باید بین ۱ تا ۵۰ باشد.");
+      const first=Math.max(msg.reply_to_message.message_id,msg.message_id-requested+1);
+      let deleted=0;
+      for(let id=first;id<=msg.message_id;id++) {
+        try { await tg(env,"deleteMessage",{chat_id:chatId,message_id:id}); deleted++; } catch {}
+      }
+      await audit(env,chatId,"پاکسازی پیام‌ها؛ "+deleted+" پیام حذف شد.");
+      return reply("🧹 تعداد "+deleted+" پیام حذف شد.");
+    }
+    case "coin":
+      return reply(randomIndex(2)===0?"🪙 شیر":"🪙 خط");
+    case "dice":
+      return tg(env,"sendDice",{chat_id:chatId,emoji:"🎲",reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
+    case "8ball": {
+      const answers=["قطعاً بله.","احتمالش زیاده.","فعلاً معلوم نیست.","بهتره دوباره فکر کنی.","نه، بعید به نظر می‌رسه.","نشانه‌ها مثبت‌اند.","فعلاً جواب مشخصی ندارم."];
+      return reply("🎱 "+answers[randomIndex(answers.length)]);
+    }
+    case "leaderboard": {
+      const top=await env.DB.prepare("SELECT user_id,messages FROM group_stats WHERE chat_id=? ORDER BY messages DESC LIMIT 10").bind(String(chatId)).all();
+      const lines=(top.results||[]).map((r,i)=>(i+1)+". <a href=\"tg://user?id="+r.user_id+"\">"+r.user_id+"</a> — "+r.messages+" پیام");
+      return reply("🏆 <b>اعضای فعال گروه</b>\n"+(lines.join("\n")||"هنوز آماری ثبت نشده است."),{parse_mode:"HTML"});
     }
 
     case "panel":
