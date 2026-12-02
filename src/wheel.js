@@ -48,7 +48,7 @@ async function makeLaunchLink(env, sessionId, apiOrigin) {
   return `https://t.me/${me.username}?startapp=${payload}`;
 }
 
-async function createWheelSession(env, chatId, creator, apiOrigin, privateChatId = null) {
+export async function createWheelSession(env, chatId, creator, apiOrigin, privateChatId = null) {
   await ensureWheelTable(env);
   if (!creator?.id) throw new Error("شناسه سازنده گردونه مشخص نیست.");
   const id = crypto.randomUUID().replaceAll("-", "");
