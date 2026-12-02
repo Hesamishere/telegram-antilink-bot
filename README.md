@@ -130,3 +130,22 @@ curl "https://api.telegram.org/bot<BOT_TOKEN>/setWebhook" \
 
 - Jokes API format and endpoint: [15Dkatz/official_joke_api](https://github.com/15Dkatz/official_joke_api) — the bot calls its public random-joke endpoint and keeps a Persian fallback.
 - Bio generator concept: [codebucks27/AI-Powered-Twitter-Bio-Generator](https://github.com/codebucks27/AI-Powered-Twitter-Bio-Generator) — its AI/Groq web stack requires a separate API key, so this Worker uses a lightweight, local, no-key template generator instead of copying that app or requiring a paid service.
+
+
+## Telegram Mini App — Spin Wheel
+
+گردونه تعاملی از پروژه [spean-wheel](https://github.com/Hesamishere/spean-wheel) استفاده می‌کند و API آن داخل همین Cloudflare Worker اجرا می‌شود.
+
+### راه‌اندازی یک‌باره Mini App
+1. مطمئن شو GitHub Pages مخزن `Hesamishere/spean-wheel` فعال است و آدرس `https://hesamishere.github.io/spean-wheel/` باز می‌شود.
+2. در `@BotFather`، ربات را انتخاب کن و از بخش تنظیمات Mini App، همین آدرس GitHub Pages را به‌عنوان Main Mini App ثبت کن.
+3. Worker را با نسخه جدید Deploy کن.
+
+### استفاده
+- در گروه دستور `/spin` را بزن تا گردونه‌ای برای همان گروه ساخته شود.
+- در پیوی دستور `/spin` را بزن و گروه مقصد را انتخاب کن؛ نتیجه در گروه اعلام می‌شود.
+- سازنده گردونه می‌تواند شرکت‌کننده‌ها و Pointها را تنظیم و فقط یک بار آن گردونه را بچرخاند.
+- سایر اعضا می‌توانند گردونه را مشاهده کنند، اما امکان ویرایش یا چرخاندن ندارند.
+- برنده با انتخاب تصادفی سمت Worker مشخص می‌شود؛ مرورگر فقط انیمیشن را نمایش می‌دهد.
+
+اعتبارسنجی `Telegram.WebApp.initData` در Worker انجام می‌شود. هیچ توکن رباتی داخل صفحه GitHub Pages قرار نمی‌گیرد.
