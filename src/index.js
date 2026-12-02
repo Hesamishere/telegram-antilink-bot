@@ -519,11 +519,13 @@ async function handleFeatureCallback(env,update,webhookUrl) {
         const m=await tg(env,"getChatMember",{chat_id:chatId,user_id:userId});
         if(["administrator","creator"].includes(m.status)){await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"ادمین قابل بن نیست.",show_alert:true});return true;}
         await tg(env,"banChatMember",{chat_id:chatId,user_id:userId});
+        await trackModeration(env,chatId,{id:userId},"ban",true,"بن از طریق دکمه",null);
         await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"کاربر بن شد."});
         await tg(env,"editMessageReplyMarkup",{chat_id:chatId,message_id:q.message.message_id,reply_markup:{inline_keyboard:[[{text:"↩️ آنبن کاربر",callback_data:"b:unban:"+userId}]]}});
         await audit(env,chatId,"کاربر "+userId+" با دکمه بن شد.");
       }else if(action==="unban"){
         await tg(env,"unbanChatMember",{chat_id:chatId,user_id:userId,only_if_banned:true});
+        await trackModeration(env,chatId,{id:userId},"ban",false,"رفع بن",null);
         await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"کاربر آنبن شد."});
         await tg(env,"editMessageReplyMarkup",{chat_id:chatId,message_id:q.message.message_id,reply_markup:{inline_keyboard:[]}});
         await audit(env,chatId,"کاربر "+userId+" با دکمه آنبن شد.");
@@ -835,10 +837,7 @@ async function handleCommand(env, ctx, msg, cmd) {
   switch (cmd.name) {
     case "start":
     case "help":
-      return reply(
-        "سکوت 30m / 2h / 1d / دائمی · رفع_سکوت\nبن (ریپلای) · آنبن (ریپلای) · جوک · بیو\nقفل · بازکردن_قفل\nلقب @کاربر لقب · حذف_لقب\n" +
-        "اخطار · اخطارها · پاک_اخطار · ویژه · حذف_ویژه · لیست_ویژه\nضدلینک روشن/خاموش · ضدفحش روشن/خاموش\n" +
-        "خوشامد روشن/خاموش · تنظیم_خوشامد متن · تنظیم_عکس_خوشامد\nتنظیم_قوانین URL · تنظیم_کانال @کانال · تنظیم_گزارش @کانال\nضداسپم · ضدریل · کپچا · پنل · قفل‌ها · آمار · زمانبندی · تنظیم_اخطار\nشناسه (ریپلای) · دلار · پینگ\nدر پیوی ربات /post یا /ارسال برای انتشار پست، /referral برای لینک دعوت و /points برای امتیازها را بزن. سودو: /groups، /groupinfo، /referralstats و /setreferralchannel. همه دستورها با نام انگلیسی یا فارسی، با یا بدون / کار می‌کنند. برای هدف‌گیری، ریپلای یا منشن کاربر را بعد از دستور بگذار.");
+      return reply(fullHelpText(),{parse_mode:"HTML"});
     case "mute": {
       if (!u) return reply("روی پیام کاربر ریپلای کن. مثال: mute 30m");
       const duration = parseDuration(args[0]);
@@ -849,7 +848,8 @@ async function handleCommand(env, ctx, msg, cmd) {
         permissions: { can_send_messages: false },
         ...(until ? { until_date: until } : {}),
       });
-      await trackModeration(env,chatId,u,"mute",true,"سکوت دستی",until||null);\n      await audit(env,chatId,"کاربر "+u.id+" میوت شد؛ مدت: "+(args[0]||"۳۰ دقیقه"));
+      await trackModeration(env,chatId,u,"mute",true,"سکوت دستی",until||null);
+      await audit(env,chatId,"کاربر "+u.id+" میوت شد؛ مدت: "+(args[0]||"۳۰ دقیقه"));
       return reply(duration ? `${mention(u)} برای ${args[0] || "۳۰ دقیقه"} میوت شد.` : `${mention(u)} دائمی میوت شد.`, { parse_mode: "HTML" });
     }
     case "ban": {
@@ -859,6 +859,7 @@ async function handleCommand(env, ctx, msg, cmd) {
         const member = await tg(env,"getChatMember",{chat_id:chatId,user_id:u.id});
         if (["administrator","creator"].includes(member.status)) return reply("ادمین گروه قابل بن نیست.");
         await tg(env,"banChatMember",{chat_id:chatId,user_id:u.id});
+        await trackModeration(env,chatId,u,"ban",true,"بن دستی",null);
         await audit(env,chatId,"کاربر "+u.id+" بن شد.");
         return reply("⛔ "+mention(u)+" بن شد.",{parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"↩️ آنبن",callback_data:"b:unban:"+u.id}]]}});
       } catch(e) { return reply("بن ناموفق بود؛ دسترسی Ban Users را بررسی کن. "+String(e?.message||"").slice(0,140)); }
@@ -866,7 +867,9 @@ async function handleCommand(env, ctx, msg, cmd) {
         case "unmute": {
       if (!u) return reply( "روی پیام کاربر ریپلای کن.");
       await tg(env, "restrictChatMember", { chat_id: chatId, user_id: u.id, permissions: FULL_PERMISSIONS });
-      await trackModeration(env,chatId,u,"mute",false,"رفع سکوت",null);\n      await trackModeration(env,chatId,u,"restriction",false,"رفع محدودیت",null);\n      await audit(env,chatId,"کاربر "+u.id+" آنمیوت شد.");
+      await trackModeration(env,chatId,u,"mute",false,"رفع سکوت",null);
+      await trackModeration(env,chatId,u,"restriction",false,"رفع محدودیت",null);
+      await audit(env,chatId,"کاربر "+u.id+" آنمیوت شد.");
       return reply( `${mention(u)} آنمیوت شد.`, { parse_mode: "HTML" });
     }
     case "lock":
