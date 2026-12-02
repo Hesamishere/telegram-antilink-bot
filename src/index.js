@@ -216,7 +216,7 @@ async function handleFeatureCallback(env,update) {
         return true;
       }
       const groupId = data.slice(4);
-      if (!/^-?\\d+$/.test(groupId)) {
+      if (!Number.isFinite(Number(groupId)) || String(Number(groupId)) !== groupId) {
         await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"گروه نامعتبر است.",show_alert:true});
         return true;
       }
@@ -599,9 +599,14 @@ async function handleCommand(env, ctx, msg, cmd) {
         await saveConfig(env,chatId,cfg);
         return reply("تنظیم کانال اجباری خاموش شد.");
       }
-      const target = arg.match(/(?:https?:\\/\\/)?t\\.me\\/([A-Za-z0-9_]{5,})/i);
-      const channelRef = target ? "@"+target[1] : arg;
-      if (!channelRef || (!/^@?[A-Za-z0-9_]{5,}$/.test(channelRef) && !/^-100\\d+$/.test(channelRef))) {
+      let channelRef = arg;
+      if (arg.startsWith("https://t.me/") || arg.startsWith("http://t.me/")) {
+        const slug = arg.slice(arg.indexOf("t.me/")+5).split(/[/?#]/)[0];
+        channelRef = "@"+slug;
+      }
+      const publicName = channelRef.startsWith("@") && channelRef.slice(1).length >= 5 && /^[A-Za-z0-9_]+$/.test(channelRef.slice(1));
+      const privateId = channelRef.startsWith("-100") && Number.isFinite(Number(channelRef));
+      if (!publicName && !privateId) {
         return reply("روش استفاده:\\n/setchannel @ChannelUsername\\nبرای خاموش کردن: /setchannel off\\nربات باید در کانال ادمین باشد.");
       }
       try {
