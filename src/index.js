@@ -325,7 +325,8 @@ async function groupRules(env,chatId,cfg,reply) {
 async function reportToAdmins(env,msg,target,reason) {
   const admins=await tg(env,"getChatAdministrators",{chat_id:msg.chat.id});
   const mentions=(admins||[]).filter(a=>a.user&&!a.user.is_bot).slice(0,8).map(a=>mention(a.user));
-  const text="🚨 <b>گزارش عضو</b>\nگزارش‌شده: "+mention(target)+"\nگزارش‌دهنده: "+mention(msg.from)+"\nدلیل: "+escapeHtml(reason||"بدون توضیح")+
+  const reporter=msg.from?mention(msg.from):"مدیر ناشناس";
+  const text="🚨 <b>گزارش عضو</b>\nگزارش‌شده: "+mention(target)+"\nگزارش‌دهنده: "+reporter+"\nدلیل: "+escapeHtml(reason||"بدون توضیح")+
     (mentions.length?"\n\nتوجه مدیران: "+mentions.join(" "):"");
   return send(env,msg.chat.id,text,{parse_mode:"HTML",reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
 }
@@ -440,7 +441,7 @@ async function handleCommand(env, ctx, msg, cmd) {
   const u = await commandTarget(env, msg);
   const adminCommands = new Set([
     "mute","unmute","lock","unlock","tag","untag","vip","unvip","viplist",
-    "warn","warnings","resetwarn","setwelcome","setchannel","antilink","antiswear","welcome","panel","stats","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings", "setwelcomephoto"
+    "warn","warnings","resetwarn","setwelcome","setchannel","antilink","antiswear","welcome","panel","stats","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings", "setwelcomephoto","link","newlink","pin","unpin","purge"
   ]);
   if (adminCommands.has(cmd.name) && !(await requireAdmin(env, msg))) return;
 
