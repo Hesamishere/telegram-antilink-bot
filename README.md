@@ -117,3 +117,16 @@ curl "https://api.telegram.org/bot<BOT_TOKEN>/setWebhook" \
 - `/leaderboard` جدول ۱۰ عضو فعال بر اساس پیام‌هایی که از زمان فعال‌بودن آمار ثبت شده‌اند
 
 دستورات مدیریتی به دسترسی مناسب ربات نیاز دارند. برای ساخت لینک دعوت، دسترسی Invite Users و برای سنجاق‌کردن، دسترسی Pin Messages لازم است. حذف پیام‌های قدیمی‌تر از محدودیت زمانی تلگرام ممکن است ناموفق باشد.
+
+
+## Extra group commands
+
+- `/ban` or `/بن` by replying to a member; `/unban` or `/آنبن` to lift a ban.
+- `/id` in a group shows a **Ban member** button with a confirmation step and an Unban button after the action.
+- `/joke` fetches an English joke from the community-maintained Official Joke API; `/joke fa` uses the built-in Persian fallback set.
+- `/bio` generates a short profile bio locally; choose `chill`, `dark`, `cool`, or `simple` (Persian aliases are supported).
+
+### Community references
+
+- Jokes API format and endpoint: [15Dkatz/official_joke_api](https://github.com/15Dkatz/official_joke_api) — the bot calls its public random-joke endpoint and keeps a Persian fallback.
+- Bio generator concept: [codebucks27/AI-Powered-Twitter-Bio-Generator](https://github.com/codebucks27/AI-Powered-Twitter-Bio-Generator) — its AI/Groq web stack requires a separate API key, so this Worker uses a lightweight, local, no-key template generator instead of copying that app or requiring a paid service.
