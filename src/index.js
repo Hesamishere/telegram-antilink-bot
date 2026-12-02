@@ -273,16 +273,45 @@ async function sudoReferralStatsText(env) {
   return lines.join("\n");
 }
 async function sudoReferralReviewText(env) {
-  const rows=await env.DB.prepare("SELECT channel_id,joined_user_id,referrer_id,joined_first_name,joined_last_name,joined_username FROM referral_events WHERE status='pending' ORDER BY joined_at ASC LIMIT 20").all();
-  if(!rows.results?.length) return {text:"🧾 بررسی رفرال‌ها\n\nهیچ درخواست در انتظار بررسی وجود ندارد.",keyboard:[]};
-  const lines=["🧾 درخواست‌های رفرال در انتظار بررسی:"],keyboard=[];
+  const rows=await env.DB.prepare(
+    "SELECT e.referrer_id,MAX(l.referrer_name) AS referrer_name,MAX(l.referrer_username) AS referrer_username,COUNT(*) AS pending_count "+
+    "FROM referral_events e LEFT JOIN referral_links l ON l.referrer_id=e.referrer_id WHERE e.status='pending' GROUP BY e.referrer_id ORDER BY pending_count DESC LIMIT 50"
+  ).all();
+  if(!rows.results?.length) return {text:"🧾 بررسی رفرال‌ها\\n\\nهیچ درخواست در انتظار بررسی وجود ندارد.",keyboard:[]};
+  const keyboard=[],lines=["🧾 انتخاب معرف برای بررسی رفرال‌ها","روی نام هر معرف بزن تا فهرست دعوت‌شده‌هایش باز شود:"];
   for(const r of rows.results) {
-    const name=[r.joined_first_name,r.joined_last_name].filter(Boolean).join(" ")||"کاربر بدون نام";
-    const uname=r.joined_username?" (@"+r.joined_username+")":"";
-    lines.push("\n👤 <a href=\"tg://user?id="+escapeHtml(r.joined_user_id)+"\">"+escapeHtml(name)+"</a>"+uname+"\nشناسه عددی: <a href=\"tg://user?id="+escapeHtml(r.joined_user_id)+"\">"+escapeHtml(r.joined_user_id)+"</a>\nمعرف: <a href=\"tg://user?id="+escapeHtml(r.referrer_id)+"\">"+escapeHtml(r.referrer_id)+"</a> · کانال: <code>"+escapeHtml(r.channel_id)+"</code>");
-    keyboard.push([{text:"✅ تأیید +۲",callback_data:"r:approve:"+r.joined_user_id+":"+r.channel_id},{text:"❌ رد",callback_data:"r:reject:"+r.joined_user_id+":"+r.channel_id}]);
+    const name=r.referrer_name||("کاربر "+r.referrer_id),username=r.referrer_username?" @"+r.referrer_username:"";
+    lines.push("• "+escapeHtml(name)+username+" — "+Number(r.pending_count||0)+" درخواست در انتظار");
+    keyboard.push([{text:"👤 "+String(name).slice(0,35)+" · "+Number(r.pending_count||0),callback_data:"rv:"+r.referrer_id}]);
   }
-  return {text:lines.join("\n"),keyboard};
+  return {text:lines.join("\\n"),keyboard};
+}
+async function sudoReferralDetail(env,referrerId) {
+  const summary=await env.DB.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN status='approved' THEN 1 ELSE 0 END) AS approved,SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END) AS pending,SUM(CASE WHEN status='rejected' THEN 1 ELSE 0 END) AS rejected FROM referral_events WHERE referrer_id=?").bind(String(referrerId)).first();
+  const ref=await env.DB.prepare("SELECT MAX(referrer_name) AS name,MAX(referrer_username) AS username FROM referral_links WHERE referrer_id=?").bind(String(referrerId)).first();
+  const events=await env.DB.prepare("SELECT channel_id,joined_user_id,joined_first_name,joined_last_name,joined_username,status FROM referral_events WHERE referrer_id=? ORDER BY joined_at DESC LIMIT 25").bind(String(referrerId)).all();
+  const total=Number(summary?.total||0),approved=Number(summary?.approved||0),pending=Number(summary?.pending||0),rejected=Number(summary?.rejected||0);
+  const bar=n=>n?("▰".repeat(Math.min(20,Math.ceil(n/Math.max(1,total)*20)))):"—";
+  const label=ref?.name||("کاربر "+referrerId);
+  const lines=["📊 گزارش رفرال‌های "+escapeHtml(label),
+    "معرف: <a href=\"tg://user?id="+escapeHtml(referrerId)+"\">"+escapeHtml(label)+"</a>"+(ref?.username?" (@"+escapeHtml(ref.username)+")":""),
+    "شناسه: <a href=\"tg://user?id="+escapeHtml(referrerId)+"\">"+escapeHtml(referrerId)+"</a>",
+    "کل دعوت‌ها: "+total,"تأییدشده: "+approved+"  "+bar(approved),"در انتظار: "+pending+"  "+bar(pending),"ردشده: "+rejected+"  "+bar(rejected),"","👥 فهرست دعوت‌شده‌ها:"];
+  const keyboard=[];
+  for(const m of events.results||[]) {
+    const name=[m.joined_first_name,m.joined_last_name].filter(Boolean).join(" ")||("کاربر "+m.joined_user_id);
+    const username=m.joined_username?" (@"+m.joined_username+")":"";
+    const state=m.status==="approved"?"✅ تأییدشده":m.status==="rejected"?"❌ ردشده":"🕓 در انتظار بررسی";
+    lines.push("\\n👤 <a href=\"tg://user?id="+escapeHtml(m.joined_user_id)+"\">"+escapeHtml(name)+"</a>"+username+
+      "\\nپروفایل: <a href=\"tg://user?id="+escapeHtml(m.joined_user_id)+"\">"+escapeHtml(m.joined_user_id)+"</a> · "+state+
+      "\\nکانال: <code>"+escapeHtml(m.channel_id)+"</code>");
+    if(m.status==="pending") keyboard.push([
+      {text:"✅ تأیید +۲ · "+String(name).slice(0,18),callback_data:"r:approve:"+m.joined_user_id+":"+m.channel_id},
+      {text:"❌ رد · "+String(name).slice(0,18),callback_data:"r:reject:"+m.joined_user_id+":"+m.channel_id}
+    ]);
+  }
+  keyboard.push([{text:"⬅️ بازگشت به فهرست معرف‌ها",callback_data:"rv:list"}]);
+  return {text:lines.join("\\n"),keyboard};
 }
 async function recordReferralJoin(env,update) {
   const member=update.chat_member;
@@ -406,6 +435,12 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     if(action==="post") return send(env,chatId,"برای انتشار پست، دستور /post را بزن؛ سپس کانال موردنظر را انتخاب کن.");
     return true;
   }
+  if(data.startsWith("rv:")) {
+    if(!isSuperuser(q.from.id)){await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط سودو اجازه دسترسی دارد.",show_alert:true});return true;}
+    await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
+    const id=data.slice(3),view=id==="list"?await sudoReferralReviewText(env):await sudoReferralDetail(env,id);
+    return tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:view.text,parse_mode:"HTML",reply_markup:{inline_keyboard:view.keyboard}});
+  }
   if(data.startsWith("rc:")) {
     if(!isSuperuser(q.from.id)){await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط سودو اجازه تغییر این تنظیم را دارد.",show_alert:true});return true;}
     const channelId=data.slice(3);
@@ -428,7 +463,8 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       const row=await env.DB.prepare("SELECT referrer_id FROM referral_events WHERE channel_id=? AND joined_user_id=?").bind(String(channelId),String(joinedId)).first();
       try{await send(env,row.referrer_id,action==="approve"?"✅ رفرال تأیید شد و ۲ امتیاز به حسابت اضافه شد.":"❌ درخواست رفرال توسط سودو رد شد.");}catch{}
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:action==="approve"?"تأیید شد؛ ۲ امتیاز ثبت شد.":"رفرال رد شد."});
-      await tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:(action==="approve"?"✅ رفرال تأیید شد":"❌ رفرال رد شد")+"\nشناسه عددی عضو: "+joinedId,reply_markup:{inline_keyboard:[]}});
+      const refreshed=await sudoReferralDetail(env,row.referrer_id);
+      await tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:refreshed.text,parse_mode:"HTML",reply_markup:{inline_keyboard:refreshed.keyboard}});
     }else await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این درخواست قبلاً بررسی شده است.",show_alert:true});
     return true;
   }
