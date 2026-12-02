@@ -270,7 +270,7 @@ export async function handleWheelApi(request, env) {
 
       const safeName = escapeHtml(winnerName);
       const appLink = await makeLaunchLink(env, id, new URL(request.url).origin);
-      const resultText = "🏆 <b>نتیجه گردونه</b>\\n\\nبرنده: <b>" + safeName + "</b>\\n\\n🎡 برای مشاهده نتیجه:";
+      const resultText = "🏆 <b>نتیجه گردونه</b>\n\nبرنده: <b>" + safeName + "</b>\n\n🎡 برای مشاهده نتیجه:";
       const keyboard = { inline_keyboard: [[{ text: "مشاهده گردونه", url: appLink }]] };
       await telegram(env, "sendMessage", {
         chat_id: row.chat_id, text: resultText, parse_mode: "HTML", reply_markup: keyboard
