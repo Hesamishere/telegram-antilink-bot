@@ -1584,7 +1584,8 @@ async function processUpdate(env,ctx,update,webhookUrl) {
     catch(e) { console.log("known group update error",e?.message||String(e)); }
     return;
   }
-  if(update.callback_query&&await handleWheelCallback(env,update,new URL(webhookUrl).origin)) return;\n  if(update.callback_query&&await handleFeatureCallback(env,update,webhookUrl)) return;
+  if(update.callback_query&&await handleWheelCallback(env,update,new URL(webhookUrl).origin)) return;
+  if(update.callback_query&&await handleFeatureCallback(env,update,webhookUrl)) return;
   if (update.callback_query?.data === "ping") {
     const q = update.callback_query;
     const start = Date.now();
@@ -1596,6 +1597,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if (msg.chat?.type === "private") {
     if (!msg.from || msg.from.is_bot) return;
     const cmd = commandOf(msg.text || "");
+    if (cmd?.name === "spin") return createWheelPicker(env, msg);
     if (cmd?.name === "start") {
       const now=Math.floor(Date.now()/1000);
       const prior=await env.DB.prepare("SELECT user_id FROM bot_users WHERE user_id=?").bind(String(msg.from.id)).first();
@@ -1675,7 +1677,9 @@ export default {
   async scheduled(event,env,ctx) { ctx.waitUntil(runScheduled(env).catch(e=>console.log("scheduled task error",e?.message||String(e)))); },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    if (url.pathname.startsWith("/api/wheel")) {\n      return handleWheelApi(request, env);\n    }\n    if (request.method === "GET" && url.pathname === "/") {
+    if (url.pathname.startsWith("/api/wheel")) {
+      return handleWheelApi(request, env);
+    }\n    if (request.method === "GET" && url.pathname === "/") {
       return new Response("AntiLink Cloudflare Worker is running.", { status: 200 });
     }
     if (request.method !== "POST" || url.pathname !== "/webhook") {
