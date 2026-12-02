@@ -39,6 +39,7 @@ async function ensureTables(env) {
   await env.DB.batch([
     env.DB.prepare("CREATE TABLE IF NOT EXISTS slot_games (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL, target TEXT NOT NULL, max_winners INTEGER NOT NULL, creator_id TEXT NOT NULL, creator_name TEXT NOT NULL, start_date INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'open')"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS slot_games_open ON slot_games(chat_id,status)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS slot_processed_updates (update_id TEXT PRIMARY KEY, processed_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS slot_winners (game_id INTEGER NOT NULL, user_id TEXT NOT NULL, user_name TEXT NOT NULL, hit TEXT NOT NULL, place INTEGER NOT NULL, won_at INTEGER NOT NULL, PRIMARY KEY(game_id,user_id))"),
   ]);
   tablesReady = true;
@@ -158,17 +159,24 @@ async function handleDice(env, msg) {
   );
 }
 
-export async function handleSlotUpdate(env, msg) {
+export async function handleSlotUpdate(env, msg, updateId) {
   if (!["group", "supergroup"].includes(msg.chat?.type)) return false;
   if (!msg.from || msg.from.is_bot) return false;
   const m = (msg.text || "").match(/^\/bar(?:@\w+)?(?:\s+([\s\S]*))?$/i);
-  if (m) {
+  const isSlotDice = msg.dice?.emoji === "🎰";
+  if (m || isSlotDice) {
     await ensureTables(env);
+    if (updateId !== undefined && updateId !== null) {
+      const claimed = await env.DB.prepare("INSERT OR IGNORE INTO slot_processed_updates(update_id,processed_at) VALUES(?,?)")
+        .bind(String(updateId), Math.floor(Date.now() / 1000)).run();
+      if (Number(claimed.meta?.changes || 0) === 0) return true;
+    }
+  }
+  if (m) {
     await startGame(env, msg, m[1]);
     return true;
   }
-  if (msg.dice?.emoji === "🎰") {
-    await ensureTables(env);
+  if (isSlotDice) {
     await handleDice(env, msg);
     return true;
   }
