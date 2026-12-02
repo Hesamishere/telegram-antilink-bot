@@ -166,12 +166,18 @@ function jsonResponse(data, status, origin) {
 }
 
 function randomBelow(max) {
-  const range = 0x100000000;
-  const limit = Math.floor(range / max) * max;
-  const buffer = new Uint32Array(1);
+  const bits = max.toString(2).length;
+  const byteLength = Math.ceil(bits / 8);
+  const buffer = new Uint8Array(byteLength);
+  const excessBits = byteLength * 8 - bits;
   let value;
-  do { crypto.getRandomValues(buffer); value = buffer[0]; } while (value >= limit);
-  return value % max;
+  do {
+    crypto.getRandomValues(buffer);
+    if (excessBits) buffer[0] &= 0xff >>> excessBits;
+    value = 0n;
+    for (const byte of buffer) value = (value << 8n) | BigInt(byte);
+  } while (value >= max);
+  return value;
 }
 
 async function getWheel(env, id, user) {
@@ -221,12 +227,13 @@ export async function handleWheelApi(request, env) {
       if (row.status !== "open") return jsonResponse({ error: "این گردونه قبلاً چرخانده شده است." }, 409, origin);
 
       const raw = Array.isArray(body.participants) ? body.participants : [];
-      if (raw.length > 50) return jsonResponse({ error: "حداکثر ۵۰ شرکت‌کننده مجاز است." }, 400, origin);
-      const participants = raw.map(item => ({
-        name: String(item?.name || "").trim().slice(0, 28),
-        weight: Math.max(1, Math.min(10, Math.round(Number(item?.weight) || 1)))
-      })).filter(item => item.name);
-      if (participants.length !== raw.length) return jsonResponse({ error: "نام شرکت‌کننده‌ها نباید خالی باشد." }, 400, origin);
+      const participants = raw.map(item => {
+        const name = String(item?.name || "").trim();
+        const weight = Number(item?.weight);
+        if (!name) throw new Error("نام شرکت‌کننده‌ها نباید خالی باشد.");
+        if (!Number.isSafeInteger(weight) || weight < 1) throw new Error("پوینت هر نفر باید عدد صحیح مثبت باشد.");
+        return { name, weight };
+      });
       const equalPoints = body.equalPoints !== false;
       const saved = await env.DB.prepare(
         "UPDATE wheel_sessions SET participants_json=?,equal_points=? WHERE id=? AND creator_id=? AND status='open'"
@@ -247,13 +254,13 @@ export async function handleWheelApi(request, env) {
       try { participants = JSON.parse(row.participants_json || "[]"); } catch {}
       if (participants.length < 2) return jsonResponse({ error: "برای چرخاندن گردونه حداقل دو نفر لازم است." }, 400, origin);
       const equalPoints = Number(row.equal_points) !== 0;
-      const weights = participants.map(p => equalPoints ? 1 : Math.max(1, Number(p.weight) || 1));
-      const total = weights.reduce((sum, weight) => sum + weight, 0);
+      const weights = participants.map(p => BigInt(equalPoints ? 1 : p.weight));
+      const total = weights.reduce((sum, weight) => sum + weight, 0n);
       let pick = randomBelow(total);
       let winnerIndex = 0;
       for (let i = 0; i < participants.length; i++) {
         pick -= weights[i];
-        if (pick < 0) { winnerIndex = i; break; }
+        if (pick < 0n) { winnerIndex = i; break; }
       }
       const winnerName = participants[winnerIndex].name;
       const update = await env.DB.prepare(
