@@ -1606,6 +1606,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if(update.callback_query&&await handleFeatureCallback(env,update,webhookUrl)) return;
   const msg = update.message;
   if (!msg) return;
+  // Slot updates are idempotent by Telegram update_id.
   if (["group", "supergroup"].includes(msg.chat?.type)) {
     try {
       const handled = await handleSlotUpdate(env, msg, update.update_id);
