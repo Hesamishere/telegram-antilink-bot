@@ -1187,10 +1187,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
     case "spin": {
       if (!msg.from) return reply("برای ساخت گردونه باید با حساب شخصی دستور را اجرا کنی.");
       try {
-        const created = await createWheelSession(env, chatId, msg.from, apiOrigin);
-        return reply("🎡 گردونه ساخته شد. برای تنظیم شرکت‌کننده‌ها و چرخاندن آن از دکمه زیر استفاده کن.", {
-          reply_markup: { inline_keyboard: [[{ text: "باز کردن گردونه", url: created.link }]] }
-        });
+        return await createWheelSession(env, chatId, msg.from, apiOrigin);
       } catch (error) {
         return reply("ساخت گردونه انجام نشد: " + String(error?.message || "خطای نامشخص").slice(0, 180));
       }
