@@ -162,6 +162,11 @@ async function rememberKnownGroup(env, chat, botStatus = null) {
   ).bind(String(chat.id),chat.title||"",chat.username||null,chat.type,botStatus,Math.floor(Date.now()/1000)).run();
 }
 async function sudoGroupsText(env) {
+  const now = Math.floor(Date.now()/1000);
+  await env.DB.batch([
+    env.DB.prepare("INSERT OR IGNORE INTO known_groups(chat_id,title,username,type,bot_status,updated_at) SELECT DISTINCT chat_id,'',NULL,'supergroup',NULL,? FROM group_users").bind(now),
+    env.DB.prepare("INSERT OR IGNORE INTO known_groups(chat_id,title,username,type,bot_status,updated_at) SELECT chat_id,'',NULL,'supergroup',NULL,? FROM group_settings").bind(now)
+  ]);
   const rows = await env.DB.prepare("SELECT chat_id,title,username,type,bot_status FROM known_groups ORDER BY updated_at DESC LIMIT 50").all();
   if (!rows.results?.length) return "هنوز گروهی در فهرست ثبت نشده. وقتی ربات در گروه پیام یا رویداد عضویت دریافت کند، آن گروه ثبت می‌شود.";
   const me = await tg(env,"getMe",{});
