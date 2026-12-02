@@ -26,7 +26,6 @@ CREATE TABLE IF NOT EXISTS wheel_sessions (
   creator_name TEXT NOT NULL,
   participants_json TEXT NOT NULL DEFAULT '[]',
   equal_points INTEGER NOT NULL DEFAULT 1,
-  scale_total INTEGER NOT NULL DEFAULT 100,
   status TEXT NOT NULL DEFAULT 'open',
   winner_index INTEGER,
   winner_name TEXT,
