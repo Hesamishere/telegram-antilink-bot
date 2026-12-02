@@ -94,9 +94,32 @@ async function startGame(env, msg, rest) {
   const parts = String(rest || "").trim().split(/\s+/).filter(Boolean);
   const arg = (parts[0] || "all").toLowerCase();
   if (arg === "stop" || arg === "توقف") {
-    const r = await env.DB.prepare("UPDATE slot_games SET status='cancelled' WHERE chat_id=? AND status='open'")
-      .bind(String(chatId)).run();
-    return send(env, chatId, r.meta?.changes ? "🛑 مسابقه متوقف شد. تا دور بعد! 👋" : "الان مسابقه‌ی فعالی نداریم 🤷‍♂️", msg.message_id);
+    const game = await env.DB.prepare(
+      "SELECT * FROM slot_games WHERE chat_id=? AND status='open' ORDER BY id DESC LIMIT 1"
+    ).bind(String(chatId)).first();
+    if (!game) return send(env, chatId, "الان مسابقه‌ی فعالی نداریم 🤷‍♂️", msg.message_id);
+
+    const stopped = await env.DB.prepare(
+      "UPDATE slot_games SET status='cancelled' WHERE id=? AND status='open'"
+    ).bind(game.id).run();
+    if (!Number(stopped.meta?.changes || 0)) {
+      return send(env, chatId, "این مسابقه قبلاً متوقف شده.", msg.message_id);
+    }
+
+    const winners = await env.DB.prepare(
+      "SELECT user_id,user_name,hit FROM slot_winner_entries WHERE game_id=? ORDER BY place"
+    ).bind(game.id).all();
+    const entries = winners.results || [];
+    const list = entries.length
+      ? entries.map((w, i) =>
+          `${MEDALS[i] || "🏅"} ${mentionById(w.user_id, w.user_name)} — ${NAMES[w.hit] || esc(w.hit)}`
+        ).join("\\n")
+      : "هنوز کسی برنده نشده است.";
+
+    return send(env, chatId,
+      `🛑 <b>مسابقه متوقف شد!</b>\n\n🏆 <b>برنده‌های ثبت‌شده (${faNum(entries.length)} نفر):</b>\n${list}\n\n👑 <b>میزبان:</b> ${mentionById(game.creator_id, game.creator_name)}`,
+      msg.message_id
+    );
   }
   let target = arg;
   let countStr = parts[1];
