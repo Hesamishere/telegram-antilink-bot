@@ -218,9 +218,9 @@ async function referralPointsText(env,userId) {
 async function sudoReferralStatsText(env) {
   const rows=await env.DB.prepare(
     "SELECT l.referrer_id,MAX(l.referrer_name) AS referrer_name,MAX(l.referrer_username) AS referrer_username,"+
-    "COUNT(e.joined_user_id) AS referrals,COALESCE(SUM(e.points),0) AS points "+
-    "FROM referral_links l LEFT JOIN referral_events e ON e.referrer_id=l.referrer_id "+
-    "GROUP BY l.referrer_id ORDER BY points DESC,referrals DESC LIMIT 100"
+    "COALESCE(MAX(e.referrals),0) AS referrals,COALESCE(MAX(e.points),0) AS points "+
+    "FROM referral_links l LEFT JOIN (SELECT referrer_id,COUNT(*) AS referrals,SUM(points) AS points FROM referral_events GROUP BY referrer_id) e "+
+    "ON e.referrer_id=l.referrer_id GROUP BY l.referrer_id ORDER BY points DESC,referrals DESC LIMIT 100"
   ).all();
   if(!rows.results?.length) return "هنوز هیچ کاربری لینک رفرال نساخته است.";
   const total=await env.DB.prepare("SELECT COUNT(*) AS referrals,COALESCE(SUM(points),0) AS points FROM referral_events").first();
