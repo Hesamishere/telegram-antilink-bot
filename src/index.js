@@ -85,12 +85,12 @@ const COMMAND_ALIASES = {
   ping: ["پینگ"], price: ["قیمت"], dollar: ["دلار"],
   warn: ["اخطار"], warnings: ["اخطارها"], resetwarn: ["پاک_اخطار"],
   id: ["شناسه","آیدی","ایدی"],
-  spin: ["چرخش","اسپین"], panel: ["پنل","تنظیمات"], stats: ["آمار"], antispam: ["ضداسپم"], antiraid: ["ضدریل"], captcha: ["کپچا"], setlog: ["تنظیم_گزارش"], setrules: ["تنظیم_قوانین"], schedule: ["زمانبندی","زمان‌بندی"], locks: ["قفل‌ها"], warnsettings: ["تنظیم_اخطار"]
+  spin: ["چرخش","اسپین"], panel: ["پنل","تنظیمات"], stats: ["آمار"], antispam: ["ضداسپم"], antiraid: ["ضدریل"], captcha: ["کپچا"], setlog: ["تنظیم_گزارش"], setrules: ["تنظیم_قوانین"], schedule: ["زمانبندی","زمان‌بندی"], locks: ["قفل‌ها"], warnsettings: ["تنظیم_اخطار"], setwelcomephoto: ["تنظیم_عکس_خوشامد"]
 };
 const COMMANDS = new Set([
   "start","help","mute","unmute","lock","unlock","tag","untag","vip","unvip",
   "viplist","setwelcome","setchannel","antilink","antiswear","welcome",
-  "ping","price","dollar","market","warn","warnings","resetwarn","id","spin","panel","stats","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings"
+  "ping","price","dollar","market","warn","warnings","resetwarn","id","spin","panel","stats","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto"
 ]);
 const COMMAND_LOOKUP = new Map();
 for (const name of COMMANDS) COMMAND_LOOKUP.set(name, name);
@@ -133,7 +133,9 @@ function parseDuration(input) {
   return seconds >= 30 && seconds <= 366*86400 ? seconds : null;
 }
 
+let featureTablesReady = false;
 async function ensureFeatureTables(env) {
+  if (featureTablesReady) return;
   await env.DB.batch([
     env.DB.prepare("CREATE TABLE IF NOT EXISTS group_stats (chat_id TEXT NOT NULL, user_id TEXT NOT NULL, messages INTEGER NOT NULL DEFAULT 0, last_message INTEGER NOT NULL, PRIMARY KEY(chat_id,user_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS spam_events (chat_id TEXT NOT NULL, user_id TEXT NOT NULL, body_hash TEXT, created_at INTEGER NOT NULL)"),
@@ -143,11 +145,12 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS captcha_pending (token TEXT PRIMARY KEY, chat_id TEXT NOT NULL, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS scheduled_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL, text TEXT NOT NULL, send_at INTEGER NOT NULL, created_by TEXT NOT NULL)")
   ]);
+  featureTablesReady = true;
 }
 async function audit(env,chatId,text) {
   const cfg=await config(env,chatId);
   if (!cfg.audit_channel) return;
-  try { await send(env,cfg.audit_channel,"🧾 گزارش مدیریتی\\n"+text); }
+  try { await send(env,cfg.audit_channel,"🧾 گزارش مدیریتی\n"+text); }
   catch(e) { console.log("audit error",e?.message||String(e)); }
 }
 async function recordGroupMessage(env,msg) {
@@ -174,8 +177,8 @@ async function applyConfiguredLocks(env,chatId,cfg) {
 async function showStats(env,chatId,reply) {
   const totals=await env.DB.prepare("SELECT COALESCE(SUM(messages),0) AS messages,COUNT(*) AS users FROM group_stats WHERE chat_id=?").bind(String(chatId)).first();
   const top=await env.DB.prepare("SELECT user_id,messages FROM group_stats WHERE chat_id=? ORDER BY messages DESC LIMIT 5").bind(String(chatId)).all();
-  const lines=(top.results||[]).map((r,i)=>(i+1)+". <a href=\\"tg://user?id="+r.user_id+"\\">"+r.user_id+"</a> — "+r.messages+" پیام");
-  return reply("📊 آمار گروه\\n\\nتعداد پیام‌های ثبت‌شده: "+(totals?.messages||0)+"\\nکاربران فعال ثبت‌شده: "+(totals?.users||0)+(lines.length?"\\n\\nفعال‌ترین اعضا:\\n"+lines.join("\\n"):"\\n\\nهنوز آماری ثبت نشده است."),{parse_mode:"HTML"});
+  const lines=(top.results||[]).map((r,i)=>(i+1)+". <a href=\"tg://user?id="+r.user_id+"\">"+r.user_id+"</a> — "+r.messages+" پیام");
+  return reply("📊 آمار گروه\n\nتعداد پیام‌های ثبت‌شده: "+(totals?.messages||0)+"\nکاربران فعال ثبت‌شده: "+(totals?.users||0)+(lines.length?"\n\nفعال‌ترین اعضا:\n"+lines.join("\n"):"\n\nهنوز آماری ثبت نشده است."),{parse_mode:"HTML"});
 }
 async function handleFeatureCallback(env,update) {
   const q=update.callback_query;
@@ -198,7 +201,7 @@ async function handleFeatureCallback(env,update) {
       text=text.replaceAll("{name}",mention(member.user)).replaceAll("{group}",escapeHtml(q.message.chat.title||""));
       const extra={parse_mode:"HTML"};
       if(cfg.rules_url) extra.reply_markup={inline_keyboard:[[{text:"📜 قوانین گروه",url:cfg.rules_url}]]};
-      await send(env,row.chat_id,text,extra);
+      if(cfg.welcome_photo) await tg(env,"sendPhoto",{chat_id:row.chat_id,photo:cfg.welcome_photo,caption:text.slice(0,1024),...extra}); else await send(env,row.chat_id,text,extra);
     }
     await audit(env,row.chat_id,"عضو "+row.user_id+" کپچا را تکمیل کرد.");
     return true;
@@ -214,7 +217,7 @@ async function handleFeatureCallback(env,update) {
     if(data==="p:home") {
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"⚙️ پنل مدیریت گروه",reply_markup:panelKeyboard(cfg)});
     } else if(data==="p:locks") {
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🔐 تنظیم قفل انواع پیام\\nروی هر مورد بزن تا مجوز ارسال تغییر کند.",reply_markup:locksKeyboard(cfg)});
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🔐 تنظیم قفل انواع پیام\nروی هر مورد بزن تا مجوز ارسال تغییر کند.",reply_markup:locksKeyboard(cfg)});
     } else if(data==="p:stats") {
       const totals=await env.DB.prepare("SELECT COALESCE(SUM(messages),0) AS messages,COUNT(*) AS users FROM group_stats WHERE chat_id=?").bind(String(chatId)).first();
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:(totals?.messages||0)+" پیام | "+(totals?.users||0)+" کاربر",show_alert:true}); return true;
@@ -229,7 +232,7 @@ async function handleFeatureCallback(env,update) {
     } else if(data.startsWith("l:")) {
       const key=data.slice(2), allowed=["can_send_messages","can_send_photos","can_send_videos","can_send_audios","can_send_documents","can_send_polls","can_send_other_messages","can_add_web_page_previews","can_invite_users"];
       if(!allowed.includes(key)) return true;
-      cfg.locks||={}; cfg.locks[key]=cfg.locks[key]===false;
+      cfg.locks||={}; cfg.locks[key]=cfg.locks[key]===undefined?false:!cfg.locks[key];
       await saveConfig(env,chatId,cfg); await applyConfiguredLocks(env,chatId,cfg);
       await tg(env,"editMessageReplyMarkup",{chat_id:chatId,message_id:q.message.message_id,reply_markup:locksKeyboard(cfg)});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"قفل تنظیم شد."});
@@ -244,7 +247,7 @@ async function handleFeatureCallback(env,update) {
 }
 async function detectSpam(env,msg,cfg) {
   if(cfg.antispam===false) return false;
-  const body=String(msg.text||msg.caption||"").trim().toLowerCase().replace(/\\s+/g," ").slice(0,500);
+  const body=String(msg.text||msg.caption||"").trim().toLowerCase().replace(/\s+/g," ").slice(0,500);
   if(!body) return false;
   const now=Math.floor(Date.now()/1000);
   const recent=await env.DB.prepare("SELECT COUNT(*) AS n,SUM(CASE WHEN body_hash=? THEN 1 ELSE 0 END) AS duplicates FROM spam_events WHERE chat_id=? AND user_id=? AND created_at>=?")
@@ -379,7 +382,7 @@ async function handleCommand(env, ctx, msg, cmd) {
   const u = await commandTarget(env, msg);
   const adminCommands = new Set([
     "mute","unmute","lock","unlock","tag","untag","vip","unvip","viplist",
-    "warn","warnings","resetwarn","setwelcome","setchannel","antilink","antiswear","welcome","panel","stats","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings"
+    "warn","warnings","resetwarn","setwelcome","setchannel","antilink","antiswear","welcome","panel","stats","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings", "setwelcomephoto"
   ]);
   if (adminCommands.has(cmd.name) && !(await requireAdmin(env, msg))) return;
 
@@ -530,7 +533,7 @@ async function handleCommand(env, ctx, msg, cmd) {
     }
 
     case "panel":
-      return reply("⚙️ پنل مدیریت گروه\\nبرای تغییر قابلیت‌ها روی دکمه آن بزن.",{reply_markup:panelKeyboard(cfg)});
+      return reply("⚙️ پنل مدیریت گروه\nبرای تغییر قابلیت‌ها روی دکمه آن بزن.",{reply_markup:panelKeyboard(cfg)});
     case "stats":
       return showStats(env,chatId,reply);
     case "locks":
@@ -546,28 +549,36 @@ async function handleCommand(env, ctx, msg, cmd) {
     case "setlog": {
       const target=args[0]||"";
       if(target==="off") cfg.audit_channel=null;
-      else if(target.startsWith("@")||/^-?\\d+$/.test(target)) {
+      else if(target.startsWith("@")||/^-?\d+$/.test(target)) {
         try { const member=await tg(env,"getChatMember",{chat_id:target,user_id:env.BOT_ID}); if(member.status!=="administrator"&&member.status!=="creator") return reply("ربات باید در کانال گزارش ادمین باشد."); }
         catch { return reply("کانال پیدا نشد یا ربات به آن دسترسی ندارد."); }
         cfg.audit_channel=target;
       } else return reply("استفاده: تنظیم_گزارش @channel یا تنظیم_گزارش off");
       await saveConfig(env,chatId,cfg); return reply(cfg.audit_channel?"گزارش مدیریتی فعال شد.":"گزارش مدیریتی خاموش شد.");
     }
+    case "setwelcomephoto": {
+      if ((args[0]||"")==="off") { delete cfg.welcome_photo; await saveConfig(env,chatId,cfg); return reply("عکس خوش‌آمد حذف شد."); }
+      const photos=msg.reply_to_message?.photo;
+      if (!photos?.length) return reply("روی یک عکس ریپلای کن و دستور تنظیم_عکس_خوشامد را بفرست؛ برای حذف: تنظیم_عکس_خوشامد off");
+      cfg.welcome_photo=photos[photos.length-1].file_id;
+      await saveConfig(env,chatId,cfg);
+      return reply("عکس خوش‌آمد ذخیره شد.");
+    }
     case "setrules": {
       const url=args[0]||"";
-      if(!/^https:\\/\\//i.test(url)) return reply("استفاده: تنظیم_قوانین https://example.com/rules");
+      if(!/^https:\/\//i.test(url)) return reply("استفاده: تنظیم_قوانین https://example.com/rules");
       cfg.rules_url=url; await saveConfig(env,chatId,cfg); return reply("لینک قوانین ذخیره شد.");
     }
     case "schedule": {
-      const match=cleanArgs.match(/^(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2})?Z)\\s+([\\s\\S]+)$/);
-      if(!match) return reply("استفاده: زمانبندی 2026-12-03T18:30Z متن پیام\\nزمان باید UTC و با Z باشد.");
+      const match=cleanArgs.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?Z)\s+([\s\S]+)$/);
+      if(!match) return reply("استفاده: زمانبندی 2026-12-03T18:30Z متن پیام\nزمان باید UTC و با Z باشد.");
       const at=Math.floor(Date.parse(match[1])/1000);
       if(!Number.isFinite(at)||at<=Math.floor(Date.now()/1000)||at>Math.floor(Date.now()/1000)+90*86400) return reply("زمان باید در آینده و حداکثر تا ۹۰ روز دیگر باشد.");
       await env.DB.prepare("INSERT INTO scheduled_messages(chat_id,text,send_at,created_by) VALUES(?,?,?,?)").bind(String(chatId),match[2],at,String(msg.from.id)).run();
       return reply("پیام زمان‌بندی شد و در زمان تعیین‌شده ارسال می‌شود.");
     }
     case "warnsettings": {
-      if(args.length<4||args.slice(0,4).some(x=>!/^[0-9]+$/.test(x))) return reply("استفاده: تنظیم_اخطار 3 10 5 60\\n۳ اخطار = ۱۰ دقیقه سکوت، ۵ اخطار = ۶۰ دقیقه سکوت.");
+      if(args.length<4||args.slice(0,4).some(x=>!/^[0-9]+$/.test(x))) return reply("استفاده: تنظیم_اخطار 3 10 5 60\n۳ اخطار = ۱۰ دقیقه سکوت، ۵ اخطار = ۶۰ دقیقه سکوت.");
       const vals=args.slice(0,4).map(Number), muteAt=vals[0],muteMinutes=vals[1],longAt=vals[2],longMinutes=vals[3];
       if(muteAt<1||longAt<=muteAt||longAt>20||muteMinutes<1||muteMinutes>1440||longMinutes<1||longMinutes>10080) return reply("مقادیر نامعتبر است.");
       cfg.warnMuteAt=muteAt;cfg.warnMuteMinutes=muteMinutes;cfg.warnLongAt=longAt;cfg.warnLongMinutes=longMinutes;
@@ -959,7 +970,7 @@ async function welcome(env,msg) {
     text=text.replaceAll("{name}",mention(member)).replaceAll("{group}",escapeHtml(msg.chat.title||""));
     const extra={parse_mode:"HTML"};
     if(cfg.rules_url) extra.reply_markup={inline_keyboard:[[{text:"📜 قوانین گروه",url:cfg.rules_url}]]};
-    await send(env,msg.chat.id,text,extra);
+    if(cfg.welcome_photo) await tg(env,"sendPhoto",{chat_id:msg.chat.id,photo:cfg.welcome_photo,caption:text.slice(0,1024),...extra}); else await send(env,msg.chat.id,text,extra);
   }
 }
 async function processUpdate(env,ctx,update) {
