@@ -78,7 +78,7 @@ const COMMAND_ALIASES = {
   start: ["شروع"], help: ["راهنما","کمک"], post: ["ارسال"], publish: ["انتشار"], cancel: ["لغو"],
   mute: ["سکوت","میوت"], unmute: ["رفع_سکوت","آنمیوت"],
   lock: ["قفل"], unlock: ["بازکردن_قفل","رفع_قفل"],
-  tag: ["لقب"], untag: ["حذف_لقب"],
+  tag: ["لقب"], untag: ["حذف_لقب"], ban: ["بن","اخراج"], unban: ["آنبن","رفع_بن"], joke: ["جوک"], bio: ["بیو","بیوجنراتور"],
   vip: ["ویژه"], unvip: ["حذف_ویژه"], viplist: ["لیست_ویژه"],
   setwelcome: ["تنظیم_خوشامد"], setchannel: ["تنظیم_کانال"],
   antilink: ["ضدلینک"], antiswear: ["ضدفحش"], welcome: ["خوشامد"],
@@ -88,7 +88,7 @@ const COMMAND_ALIASES = {
   spin: ["چرخش","اسپین"], panel: ["پنل","تنظیمات"], stats: ["آمار"], antispam: ["ضداسپم"], antiraid: ["ضدریل"], captcha: ["کپچا"], setlog: ["تنظیم_گزارش"], setrules: ["تنظیم_قوانین"], schedule: ["زمانبندی","زمان‌بندی"], locks: ["قفل‌ها"], warnsettings: ["تنظیم_اخطار"], setwelcomephoto: ["تنظیم_عکس_خوشامد"], link: ["لینک","لینک_گروه"], newlink: ["لینک_جدید"], groupinfo: ["اطلاعات_گروه","گروه"], admins: ["ادمین‌ها","مدیران"], members: ["اعضا","تعداد_اعضا"], rules: ["قوانین"], report: ["گزارش"], pin: ["سنجاق"], unpin: ["برداشتن_سنجاق"], purge: ["پاکسازی"], coin: ["سکه","شیر_یا_خط"], dice: ["تاس"], "8ball": ["هشت_توپ"], leaderboard: ["برترین‌ها","فعال‌ترین‌ها"]
 };
 const COMMANDS = new Set([
-  "start","help","post","publish","cancel","mute","unmute","lock","unlock","tag","untag","vip","unvip",
+  "start","help","post","publish","cancel","mute","unmute","lock","unlock","tag","untag","ban","unban","joke","bio","vip","unvip",
   "viplist","setwelcome","setchannel","antilink","antiswear","welcome",
   "ping","price","dollar","market","warn","warnings","resetwarn","id","spin","panel","stats","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","8ball","leaderboard"
 ]);
@@ -185,6 +185,15 @@ async function handleFeatureCallback(env,update) {
   const q=update.callback_query;
   if (!q?.data) return false;
   const data=q.data;
+  if(data.startsWith("b:")){
+    const chatId=q.message?.chat?.id,parts=data.split(":"),action=parts[1],userId=Number(parts[2]);
+    try{
+      if(!(await isAdmin(env,chatId,q.from.id))){await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط ادمین‌ها.",show_alert:true});return true;}
+      if(action==="unban"){await tg(env,"unbanChatMember",{chat_id:chatId,user_id:userId,only_if_banned:true});await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"آنبن شد."});await tg(env,"editMessageReplyMarkup",{chat_id:chatId,message_id:q.message.message_id,reply_markup:{inline_keyboard:[]}});}
+      else {await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"درخواست نامعتبر است.",show_alert:true});}
+    }catch(e){try{await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"عملیات ناموفق بود؛ دسترسی Ban Users را بررسی کن.",show_alert:true});}catch{}}
+    return true;
+  }
   if (data.startsWith("c:")) {
     const token=data.slice(2);
     const row=await env.DB.prepare("SELECT chat_id,user_id,expires_at FROM captcha_pending WHERE token=?").bind(token).first();
@@ -475,7 +484,7 @@ async function handleCommand(env, ctx, msg, cmd) {
   const args = cleanArgs ? cleanArgs.split(/\s+/) : [];
   const u = await commandTarget(env, msg);
   const adminCommands = new Set([
-    "mute","unmute","lock","unlock","tag","untag","vip","unvip","viplist",
+    "mute","unmute","lock","unlock","tag","untag","ban","unban","vip","unvip","viplist",
     "warn","warnings","resetwarn","setwelcome","setchannel","antilink","antiswear","welcome","panel","stats","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings", "setwelcomephoto","link","newlink","pin","unpin","purge"
   ]);
   if (adminCommands.has(cmd.name) && !(await requireAdmin(env, msg))) return;
@@ -500,7 +509,7 @@ async function handleCommand(env, ctx, msg, cmd) {
       await audit(env,chatId,"کاربر "+u.id+" میوت شد؛ مدت: "+(args[0]||"۳۰ دقیقه"));
       return reply(duration ? `${mention(u)} برای ${args[0] || "۳۰ دقیقه"} میوت شد.` : `${mention(u)} دائمی میوت شد.`, { parse_mode: "HTML" });
     }
-    case "unmute": {
+    case "ban": {\n      if(!u) return reply("روی پیام کاربر ریپلای کن.");\n      if(u.is_bot) return reply("ربات را نمی‌توان بن کرد.");\n      try { const m=await tg(env,"getChatMember",{chat_id:chatId,user_id:u.id}); if(["administrator","creator"].includes(m.status)) return reply("ادمین گروه قابل بن نیست."); await tg(env,"banChatMember",{chat_id:chatId,user_id:u.id}); await audit(env,chatId,"کاربر "+u.id+" بن شد."); return reply("⛔ "+mention(u)+" بن شد.",{parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"↩️ آنبن",callback_data:"b:unban:"+u.id}]]}}); } catch(e) { return reply("بن ناموفق بود؛ دسترسی Ban Users را بررسی کن. "+String(e?.message||"").slice(0,140)); }\n    }\n    case "unban": {\n      if(!u) return reply("روی پیام کاربر ریپلای کن.");\n      try { await tg(env,"unbanChatMember",{chat_id:chatId,user_id:u.id,only_if_banned:true}); await audit(env,chatId,"کاربر "+u.id+" آنبن شد."); return reply("✅ "+mention(u)+" آنبن شد.",{parse_mode:"HTML"}); } catch(e) { return reply("آنبن ناموفق بود: "+String(e?.message||"").slice(0,140)); }\n    }\n    case "unmute": {
       if (!u) return reply( "روی پیام کاربر ریپلای کن.");
       await tg(env, "restrictChatMember", { chat_id: chatId, user_id: u.id, permissions: FULL_PERMISSIONS });
       await audit(env,chatId,"کاربر "+u.id+" آنمیوت شد.");
@@ -653,21 +662,21 @@ async function handleCommand(env, ctx, msg, cmd) {
         "آیدی حروفی: " + escapeHtml(username) + "\n" +
         (groupTag ? "برچسب گروه: " + escapeHtml(groupTag) + "\n" : "") +
         "شناسه ربات: " + (target.is_bot ? "بله" : "خیر");
-      try {
+      const banMarkup = ["group","supergroup"].includes(msg.chat.type) && !target.is_bot ? {inline_keyboard:[[{text:"⛔ بن کردن کاربر",callback_data:"b:ask:"+target.id}]]} : undefined;\n      try {
         const photos = await tg(env, "getUserProfilePhotos", { user_id: target.id, limit: 1 });
         const photoSizes = photos?.photos?.[0] || [];
         const photo = photoSizes[photoSizes.length - 1];
         if (photo?.file_id) {
           return tg(env, "sendPhoto", {
             chat_id: chatId, photo: photo.file_id, caption: details,
-            parse_mode: "HTML",
+            parse_mode: "HTML",\n            ...(banMarkup ? {reply_markup:banMarkup} : {}),
             reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true }
           });
         }
       } catch (e) {
         console.log("id profile photo error", e?.message || String(e));
       }
-      return reply(details, { parse_mode: "HTML" });
+      return reply(details, { parse_mode: "HTML", ...(banMarkup ? {reply_markup:banMarkup} : {}) });
     }
 
     case "link":
@@ -719,7 +728,7 @@ async function handleCommand(env, ctx, msg, cmd) {
       await audit(env,chatId,"پاکسازی پیام‌ها؛ "+deleted+" پیام حذف شد.");
       return reply("🧹 تعداد "+deleted+" پیام حذف شد.");
     }
-    case "coin":
+    case "joke": {\n      const fa=["برنامه‌نویس چرا طبیعت رو دوست داره؟ چون پر از باگه! 🐛","به کامپیوتر گفتم استراحت کن؛ گفت من از اول هم Sleep بودم! 😴","چرا برنامه‌نویس‌ها دیر می‌خوابن؟ چون هنوز دارن دیباگ می‌کنن! 💻"];\n      if(["fa","فارسی"].includes((args[0]||"").toLowerCase())) return reply("😂 "+fa[randomIndex(fa.length)]);\n      try { const r=await fetch("https://official-joke-api.appspot.com/random_joke"); if(!r.ok) throw new Error("API"); const j=await r.json(); if(!j?.setup||!j?.punchline) throw new Error("Invalid"); return reply("😂 "+j.setup+"\\n"+j.punchline); } catch { return reply("😂 "+fa[randomIndex(fa.length)]); }\n    }\n    case "bio": {\n      const styles={chill:["کم‌حرف، پر از فکر.","Less noise, more meaning.","در مسیر خودم؛ بدون عجله."],dark:["Not lost, just off the map.","سکوت من، داستان‌های زیادی دارد."],cool:["قانون خودم، مسیر خودم.","No rush. Just progress."],simple:["زندگی ادامه دارد.","One day at a time."]};\n      const aliases={آروم:"chill",تاریک:"dark",دارک:"dark",خفن:"cool",ساده:"simple"}; const arg=(args[0]||"").toLowerCase(); const key=aliases[arg]||(styles[arg]?arg:["chill","dark","cool","simple"][randomIndex(4)]); const list=styles[key]; return reply("✍️ بیو پیشنهادی ("+key+")\\n\\n"+list[randomIndex(list.length)]+"\\n\\n/bio chill | dark | cool | simple");\n    }\n    case "coin":
       return reply(randomIndex(2)===0?"🪙 شیر":"🪙 خط");
     case "dice":
       return tg(env,"sendDice",{chat_id:chatId,emoji:"🎲",reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
