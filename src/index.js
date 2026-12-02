@@ -75,7 +75,7 @@ function hasLink(msg) {
     LINK_RE.test(msg.text || msg.caption || "");
 }
 const COMMAND_ALIASES = {
-  start: ["شروع"], help: ["راهنما","کمک"],
+  start: ["شروع"], help: ["راهنما","کمک"], post: ["ارسال"], publish: ["انتشار"], cancel: ["لغو"],
   mute: ["سکوت","میوت"], unmute: ["رفع_سکوت","آنمیوت"],
   lock: ["قفل"], unlock: ["بازکردن_قفل","رفع_قفل"],
   tag: ["لقب"], untag: ["حذف_لقب"],
@@ -88,7 +88,7 @@ const COMMAND_ALIASES = {
   spin: ["چرخش","اسپین"], panel: ["پنل","تنظیمات"], stats: ["آمار"], antispam: ["ضداسپم"], antiraid: ["ضدریل"], captcha: ["کپچا"], setlog: ["تنظیم_گزارش"], setrules: ["تنظیم_قوانین"], schedule: ["زمانبندی","زمان‌بندی"], locks: ["قفل‌ها"], warnsettings: ["تنظیم_اخطار"], setwelcomephoto: ["تنظیم_عکس_خوشامد"], link: ["لینک","لینک_گروه"], newlink: ["لینک_جدید"], groupinfo: ["اطلاعات_گروه","گروه"], admins: ["ادمین‌ها","مدیران"], members: ["اعضا","تعداد_اعضا"], rules: ["قوانین"], report: ["گزارش"], pin: ["سنجاق"], unpin: ["برداشتن_سنجاق"], purge: ["پاکسازی"], coin: ["سکه","شیر_یا_خط"], dice: ["تاس"], "8ball": ["هشت_توپ"], leaderboard: ["برترین‌ها","فعال‌ترین‌ها"]
 };
 const COMMANDS = new Set([
-  "start","help","mute","unmute","lock","unlock","tag","untag","vip","unvip",
+  "start","help","post","publish","cancel","mute","unmute","lock","unlock","tag","untag","vip","unvip",
   "viplist","setwelcome","setchannel","antilink","antiswear","welcome",
   "ping","price","dollar","market","warn","warnings","resetwarn","id","spin","panel","stats","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","8ball","leaderboard"
 ]);
