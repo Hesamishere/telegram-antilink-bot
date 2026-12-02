@@ -24,10 +24,12 @@ async function ensureWheelTable(env) {
       status TEXT NOT NULL DEFAULT 'open',
       winner_index INTEGER,
       winner_name TEXT,
+      announcement_message_id INTEGER,
       created_at INTEGER NOT NULL,
       spun_at INTEGER
     )
   `).run();
+  try { await env.DB.prepare("ALTER TABLE wheel_sessions ADD COLUMN announcement_message_id INTEGER").run(); } catch {}
 }
 
 function escapeHtml(value) {
@@ -63,9 +65,11 @@ export async function createWheelSession(env, chatId, creator, apiOrigin, privat
   const keyboard = { inline_keyboard: [[{ text: "🎡 باز کردن گردونه", url: link }]] };
   const groupText = "🎡 <b>گردونه جدید ساخته شد!</b>\n\nسازنده: " +
     escapeHtml(creatorName) + "\nشرکت‌کننده‌ها و Pointها را در گردونه تنظیم کنید.\n\nفقط سازنده این گردونه می‌تواند آن را ویرایش یا بچرخاند.";
-  await telegram(env, "sendMessage", {
+  const announcement = await telegram(env, "sendMessage", {
     chat_id: chatId, text: groupText, parse_mode: "HTML", reply_markup: keyboard
   });
+  await env.DB.prepare("UPDATE wheel_sessions SET announcement_message_id=? WHERE id=?")
+    .bind(announcement.message_id, id).run();
 
   if (privateChatId && String(privateChatId) !== String(chatId)) {
     await telegram(env, "sendMessage", {
@@ -220,7 +224,7 @@ export async function handleWheelApi(request, env) {
       if (raw.length > 50) return jsonResponse({ error: "حداکثر ۵۰ شرکت‌کننده مجاز است." }, 400, origin);
       const participants = raw.map(item => ({
         name: String(item?.name || "").trim().slice(0, 28),
-        weight: Math.max(1, Math.min(10, Math.round(Number(item?.weight) || 1)))
+        weight: Math.max(1, Math.min(1000000000, Math.round(Number(item?.weight) || 1)))
       })).filter(item => item.name);
       if (participants.length !== raw.length) return jsonResponse({ error: "نام شرکت‌کننده‌ها نباید خالی باشد." }, 400, origin);
       const equalPoints = body.equalPoints !== false;
