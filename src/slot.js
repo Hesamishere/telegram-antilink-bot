@@ -159,15 +159,18 @@ async function handleDice(env, msg) {
 }
 
 export async function handleSlotUpdate(env, msg) {
-  if (!["group", "supergroup"].includes(msg.chat?.type)) return;
-  if (!msg.from || msg.from.is_bot) return;
+  if (!["group", "supergroup"].includes(msg.chat?.type)) return false;
+  if (!msg.from || msg.from.is_bot) return false;
   const m = (msg.text || "").match(/^\/bar(?:@\w+)?(?:\s+([\s\S]*))?$/i);
   if (m) {
     await ensureTables(env);
-    return startGame(env, msg, m[1]);
+    await startGame(env, msg, m[1]);
+    return true;
   }
   if (msg.dice?.emoji === "🎰") {
     await ensureTables(env);
-    return handleDice(env, msg);
+    await handleDice(env, msg);
+    return true;
   }
+  return false;
 }
