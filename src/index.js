@@ -1600,7 +1600,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
     if (cmd?.name === "spin") {
       if (cmd.args && cmd.args.startsWith("@")) {
         try {
-          const channel = await tg(env, "getChat", { chat_id: cmd.args.split(/\\s+/)[0] });
+          const channel = await tg(env, "getChat", { chat_id: cmd.args.split(/\s+/)[0] });
           if (channel.type !== "channel") return send(env,msg.chat.id,"این شناسه مربوط به کانال نیست.");
           const member = await tg(env, "getChatMember", { chat_id: channel.id, user_id: msg.from.id });
           if (!["administrator","creator"].includes(member.status)) return send(env,msg.chat.id,"برای ساخت گردونه در این کانال باید ادمین باشی.");
