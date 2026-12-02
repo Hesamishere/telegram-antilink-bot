@@ -153,10 +153,11 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS channel_sessions (user_id TEXT PRIMARY KEY, group_id TEXT NOT NULL, created_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS known_groups (chat_id TEXT PRIMARY KEY, title TEXT, username TEXT, type TEXT, bot_status TEXT, updated_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS referral_links (invite_link TEXT PRIMARY KEY, channel_id TEXT NOT NULL, referrer_id TEXT NOT NULL, referrer_name TEXT, referrer_username TEXT, created_at INTEGER NOT NULL, UNIQUE(channel_id,referrer_id))"),
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS referral_events (channel_id TEXT NOT NULL, joined_user_id TEXT NOT NULL, referrer_id TEXT NOT NULL, invite_link TEXT NOT NULL, points INTEGER NOT NULL DEFAULT 2, joined_at INTEGER NOT NULL, PRIMARY KEY(channel_id,joined_user_id))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS referral_events (channel_id TEXT NOT NULL, joined_user_id TEXT NOT NULL, referrer_id TEXT NOT NULL, invite_link TEXT NOT NULL, points INTEGER NOT NULL DEFAULT 2, joined_at INTEGER NOT NULL, joined_first_name TEXT, joined_last_name TEXT, joined_username TEXT, PRIMARY KEY(channel_id,joined_user_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS bot_users (user_id TEXT PRIMARY KEY, first_name TEXT, username TEXT, first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS referral_events_referrer ON referral_events(referrer_id,joined_at)")
   ]);
+  for (const column of ["joined_first_name TEXT","joined_last_name TEXT","joined_username TEXT"]) { try { await env.DB.prepare("ALTER TABLE referral_events ADD COLUMN "+column).run(); } catch {} }
   featureTablesReady = true;
 }
 
@@ -203,7 +204,7 @@ async function createReferralLinks(env,msg,webhookUrl) {
           .bind(inviteLink,channelId,String(msg.from.id),[msg.from.first_name,msg.from.last_name].filter(Boolean).join(" "),msg.from.username||null,Math.floor(Date.now()/1000)).run();
       }
       buttons.push([{text:"📣 "+title,url:inviteLink}]);
-      lines.push("• "+escapeHtml(title)+": لینک اختصاصی در دکمه زیر");
+      lines.push("• "+escapeHtml(title)+":\n"+inviteLink);
     } catch(e) {
       console.log("referral link error",channelId,e?.message||String(e));
       lines.push("⚠️ "+escapeHtml(title)+": ساخت لینک ناموفق بود؛ دسترسی Invite Users ربات را بررسی کن.");
@@ -230,7 +231,13 @@ async function sudoReferralStatsText(env) {
     const r=rows.results[i];
     const label=r.referrer_name||"کاربر";
     const username=r.referrer_username?" (@"+r.referrer_username+")":"";
-    lines.push((i+1)+". "+escapeHtml(label)+username+" — "+Number(r.referrals||0)+" دعوت / "+Number(r.points||0)+" امتیاز · ID: "+r.referrer_id);
+    lines.push((i+1)+". <a href=\"tg://user?id="+escapeHtml(r.referrer_id)+"\">"+escapeHtml(label)+"</a>"+username+" — "+Number(r.referrals||0)+" دعوت / "+Number(r.points||0)+" امتیاز");
+    const invited=await env.DB.prepare("SELECT joined_user_id,joined_first_name,joined_last_name,joined_username,points,joined_at FROM referral_events WHERE referrer_id=? ORDER BY joined_at DESC LIMIT 100").bind(String(r.referrer_id)).all();
+    for(const member of invited.results||[]) {
+      const memberName=[member.joined_first_name,member.joined_last_name].filter(Boolean).join(" ")||"کاربر بدون نام";
+      const memberUsername=member.joined_username?" (@"+member.joined_username+")":"";
+      lines.push("   ↳ <a href=\"tg://user?id="+escapeHtml(member.joined_user_id)+"\">"+escapeHtml(memberName)+"</a>"+memberUsername+" — +"+Number(member.points||2)+" امتیاز · ID: <code>"+escapeHtml(member.joined_user_id)+"</code>");
+    }
   }
   return lines.join("\n");
 }
@@ -248,8 +255,8 @@ async function recordReferralJoin(env,update) {
   const referral=await env.DB.prepare("SELECT referrer_id FROM referral_links WHERE channel_id=? AND invite_link=?").bind(String(member.chat.id),link).first();
   if(!referral||String(referral.referrer_id)===String(joined.id)) return;
   const inserted=await env.DB.prepare(
-    "INSERT OR IGNORE INTO referral_events(channel_id,joined_user_id,referrer_id,invite_link,points,joined_at) VALUES(?,?,?,?,2,?)"
-  ).bind(String(member.chat.id),String(joined.id),String(referral.referrer_id),link,Math.floor(Date.now()/1000)).run();
+    "INSERT OR IGNORE INTO referral_events(channel_id,joined_user_id,referrer_id,invite_link,points,joined_at,joined_first_name,joined_last_name,joined_username) VALUES(?,?,?,?,2,?,?,?,?)"
+  ).bind(String(member.chat.id),String(joined.id),String(referral.referrer_id),link,Math.floor(Date.now()/1000),joined.first_name||"",joined.last_name||null,joined.username||null).run();
   if(Number(inserted?.meta?.changes||0)>0) {
     try { await send(env,referral.referrer_id,"🎉 یک عضو جدید با لینک تو وارد کانال شد!\n+۲ امتیاز به حسابت اضافه شد."); } catch {}
   }
