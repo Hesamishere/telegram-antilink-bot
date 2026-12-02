@@ -163,14 +163,14 @@ async function ensureFeatureTables(env) {
 }
 
 async function sudoReferralChannels(env,chatId) {
-  const rows=await env.DB.prepare("SELECT DISTINCT channel FROM group_settings WHERE channel IS NOT NULL AND channel!=''").all();
-  if(!(rows.results||[]).length) return send(env,chatId,"هنوز هیچ کانالی با /setchannel تنظیم نشده است.");
+  const rows=await env.DB.prepare("SELECT chat_id,config_json FROM group_settings").all();
+  const configuredChannels=[...new Set((rows.results||[]).map(r=>{try{return JSON.parse(r.config_json||"{}").channel||null;}catch{return null;}}).filter(Boolean).map(String))];
+  if(!configuredChannels.length) return send(env,chatId,"هنوز هیچ کانالی با /setchannel تنظیم نشده است.");
   const settings=await env.DB.prepare("SELECT channel_id,enabled FROM referral_channel_settings").all();
   const states=new Map((settings.results||[]).map(r=>[String(r.channel_id),Number(r.enabled)!==0]));
   const keyboard=[];
   const lines=["🎯 مدیریت کانال‌های رفرال","با دکمه‌های زیر مشخص کن کدام کانال‌ها لینک دعوت اختصاصی داشته باشند."];
-  for(const row of rows.results||[]) {
-    const id=String(row.channel);
+  for(const id of configuredChannels) {
     let title=id;
     try { const chat=await tg(env,"getChat",{chat_id:id}); title=chat.title||chat.username||id; } catch {}
     const enabled=states.has(id)?states.get(id):true;
@@ -244,7 +244,7 @@ async function referralPointsText(env,userId) {
     const name=[m.joined_first_name,m.joined_last_name].filter(Boolean).join(" ")||"کاربر بدون نام";
     const username=m.joined_username?" (@"+m.joined_username+")":"";
     const state=m.status==="approved"?"تأیید شد":m.status==="rejected"?"رد شد":"در انتظار بررسی";
-    lines.push("• <a href=\"tg://user?id="+escapeHtml(m.joined_user_id)+"\">"+escapeHtml(name)+"</a>"+username+" — "+state+" · ID: <code>"+escapeHtml(m.joined_user_id)+"</code>");
+    lines.push("• <a href=\"tg://user?id="+escapeHtml(m.joined_user_id)+"\">"+escapeHtml(name)+"</a>"+username+" — "+state+" · ID: <a href=\"tg://user?id="+escapeHtml(m.joined_user_id)+"\">"+escapeHtml(m.joined_user_id)+"</a>");
   }
   return lines.join("\n");
 }
@@ -267,7 +267,7 @@ async function sudoReferralStatsText(env) {
       const name=[m.joined_first_name,m.joined_last_name].filter(Boolean).join(" ")||"کاربر بدون نام";
       const uname=m.joined_username?" (@"+m.joined_username+")":"";
       const state=m.status==="approved"?"تأیید شد":m.status==="rejected"?"رد شد":"در انتظار بررسی";
-      lines.push("   ↳ <a href=\"tg://user?id="+escapeHtml(m.joined_user_id)+"\">"+escapeHtml(name)+"</a>"+uname+" — "+state+" · ID: <code>"+escapeHtml(m.joined_user_id)+"</code>");
+      lines.push("   ↳ <a href=\"tg://user?id="+escapeHtml(m.joined_user_id)+"\">"+escapeHtml(name)+"</a>"+uname+" — "+state+" · ID: <a href=\"tg://user?id="+escapeHtml(m.joined_user_id)+"\">"+escapeHtml(m.joined_user_id)+"</a>");
     }
   }
   return lines.join("\n");
@@ -279,7 +279,7 @@ async function sudoReferralReviewText(env) {
   for(const r of rows.results) {
     const name=[r.joined_first_name,r.joined_last_name].filter(Boolean).join(" ")||"کاربر بدون نام";
     const uname=r.joined_username?" (@"+r.joined_username+")":"";
-    lines.push("\n👤 <a href=\"tg://user?id="+escapeHtml(r.joined_user_id)+"\">"+escapeHtml(name)+"</a>"+uname+"\nشناسه عددی: <code>"+escapeHtml(r.joined_user_id)+"</code>\nمعرف: <a href=\"tg://user?id="+escapeHtml(r.referrer_id)+"\">"+escapeHtml(r.referrer_id)+"</a> · کانال: <code>"+escapeHtml(r.channel_id)+"</code>");
+    lines.push("\n👤 <a href=\"tg://user?id="+escapeHtml(r.joined_user_id)+"\">"+escapeHtml(name)+"</a>"+uname+"\nشناسه عددی: <a href=\"tg://user?id="+escapeHtml(r.joined_user_id)+"\">"+escapeHtml(r.joined_user_id)+"</a>\nمعرف: <a href=\"tg://user?id="+escapeHtml(r.referrer_id)+"\">"+escapeHtml(r.referrer_id)+"</a> · کانال: <code>"+escapeHtml(r.channel_id)+"</code>");
     keyboard.push([{text:"✅ تأیید +۲",callback_data:"r:approve:"+r.joined_user_id+":"+r.channel_id},{text:"❌ رد",callback_data:"r:reject:"+r.joined_user_id+":"+r.channel_id}]);
   }
   return {text:lines.join("\n"),keyboard};
@@ -414,7 +414,8 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     const enabled=current?Number(current.enabled)===0:true;
     await env.DB.prepare("INSERT INTO referral_channel_settings(channel_id,enabled,updated_at) VALUES(?,?,?) ON CONFLICT(channel_id) DO UPDATE SET enabled=excluded.enabled,updated_at=excluded.updated_at").bind(channelId,enabled?1:0,Math.floor(Date.now()/1000)).run();
     await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:enabled?"کانال برای رفرال فعال شد.":"کانال از رفرال غیرفعال شد."});
-    await sudoReferralChannels(env,q.message.chat.id);
+    try { await sudoReferralChannels(env,q.message.chat.id); }
+    catch(e) { console.log("referral channel panel error",e?.message||String(e)); await send(env,q.message.chat.id,"خطا در بارگذاری کانال‌های رفرال: "+escapeHtml(e?.message||"خطای نامشخص")); }
     return true;
   }
   if(data.startsWith("r:")){
