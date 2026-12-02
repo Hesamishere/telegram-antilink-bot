@@ -40,7 +40,7 @@ async function ensureTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS slot_games (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL, target TEXT NOT NULL, max_winners INTEGER NOT NULL, creator_id TEXT NOT NULL, creator_name TEXT NOT NULL, start_date INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'open')"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS slot_games_open ON slot_games(chat_id,status)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS slot_processed_updates (update_id TEXT PRIMARY KEY, processed_at INTEGER NOT NULL)"),
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS slot_winners (game_id INTEGER NOT NULL, user_id TEXT NOT NULL, user_name TEXT NOT NULL, hit TEXT NOT NULL, place INTEGER NOT NULL, won_at INTEGER NOT NULL, PRIMARY KEY(game_id,user_id))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS slot_winner_entries (id INTEGER PRIMARY KEY AUTOINCREMENT, game_id INTEGER NOT NULL, user_id TEXT NOT NULL, user_name TEXT NOT NULL, hit TEXT NOT NULL, place INTEGER NOT NULL, won_at INTEGER NOT NULL)"),
   ]);
   tablesReady = true;
 }
@@ -128,13 +128,13 @@ async function handleDice(env, msg) {
   );
   if (!hit || !(await eligible(env, msg))) return;
   const ins = await env.DB.prepare(
-    "INSERT OR IGNORE INTO slot_winners(game_id,user_id,user_name,hit,place,won_at) " +
-    "SELECT ?1,?2,?3,?4,(SELECT COUNT(*) FROM slot_winners WHERE game_id=?1)+1,?5 " +
-    "WHERE (SELECT COUNT(*) FROM slot_winners WHERE game_id=?1) < " +
+    "INSERT INTO slot_winner_entries(game_id,user_id,user_name,hit,place,won_at) " +
+    "SELECT ?1,?2,?3,?4,(SELECT COUNT(*) FROM slot_winner_entries WHERE game_id=?1)+1,?5 " +
+    "WHERE (SELECT COUNT(*) FROM slot_winner_entries WHERE game_id=?1) < " +
     "(SELECT max_winners FROM slot_games WHERE id=?1 AND status='open')"
   ).bind(game.id, String(msg.from.id), fullName(msg.from), hit, Math.floor(Date.now() / 1000)).run();
   if (!ins.meta?.changes) return;
-  const row = await env.DB.prepare("SELECT place FROM slot_winners WHERE game_id=? AND user_id=?")
+  const row = await env.DB.prepare("SELECT place FROM slot_winner_entries WHERE game_id=? AND user_id=?")
     .bind(game.id, String(msg.from.id)).first();
   const place = Number(row?.place || 1);
   const max = Number(game.max_winners);
@@ -151,7 +151,7 @@ async function handleDice(env, msg) {
   );
   if (!finished) return;
   await wait(1000);
-  const winners = await env.DB.prepare("SELECT user_id,user_name FROM slot_winners WHERE game_id=? ORDER BY place")
+  const winners = await env.DB.prepare("SELECT user_id,user_name FROM slot_winner_entries WHERE game_id=? ORDER BY place")
     .bind(game.id).all();
   const list = (winners.results || []).map((w, i) => `${MEDALS[i] || "🏅"} ${mentionById(w.user_id, w.user_name)}`).join("\n");
   await send(env, msg.chat.id,
