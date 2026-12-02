@@ -409,7 +409,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
   if(data.startsWith("rc:")) {
     if(!isSuperuser(q.from.id)){await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط سودو اجازه تغییر این تنظیم را دارد.",show_alert:true});return true;}
     const channelId=data.slice(3);
-    if(!/^-?\\d+$/.test(channelId)){await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"شناسه کانال نامعتبر است.",show_alert:true});return true;}
+    if(!/^-?\d+$/.test(channelId)){await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"شناسه کانال نامعتبر است.",show_alert:true});return true;}
     const current=await env.DB.prepare("SELECT enabled FROM referral_channel_settings WHERE channel_id=?").bind(channelId).first();
     const enabled=current?Number(current.enabled)===0:true;
     await env.DB.prepare("INSERT INTO referral_channel_settings(channel_id,enabled,updated_at) VALUES(?,?,?) ON CONFLICT(channel_id) DO UPDATE SET enabled=excluded.enabled,updated_at=excluded.updated_at").bind(channelId,enabled?1:0,Math.floor(Date.now()/1000)).run();
