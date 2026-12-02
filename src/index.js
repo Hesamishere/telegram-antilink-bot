@@ -1679,7 +1679,8 @@ export default {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/api/wheel")) {
       return handleWheelApi(request, env);
-    }\n    if (request.method === "GET" && url.pathname === "/") {
+    }
+    if (request.method === "GET" && url.pathname === "/") {
       return new Response("AntiLink Cloudflare Worker is running.", { status: 200 });
     }
     if (request.method !== "POST" || url.pathname !== "/webhook") {
