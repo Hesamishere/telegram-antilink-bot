@@ -79,11 +79,11 @@ async function eligible(env, msg) {
 
 const HELP =
   "📖 <b>راهنمای مسابقه اسلات</b>\n\n" +
-  "<code>/bar 777 3</code> ← ست ۷۷۷، سه برنده\n" +
-  "<code>/bar lemon 5</code> ← ست لیمو، پنج برنده\n" +
-  "<code>/bar grape</code> | <code>/bar bar</code> | <code>/bar all</code>\n" +
-  "<code>/bar 4</code> ← هر ست کامل، چهار برنده\n" +
-  "<code>/bar stop</code> ← توقف بازی\n\n" +
+  "<code>/casino 777 3</code> ← ست ۷۷۷، سه برنده\n" +
+  "<code>/casino lemon 5</code> ← ست لیمو، پنج برنده\n" +
+  "<code>/casino grape</code> | <code>/casino bar</code> | <code>/casino all</code>\n" +
+  "<code>/casino 4</code> ← هر ست کامل، چهار برنده\n" +
+  "<code>/casino stop</code> ← توقف بازی\n\n" +
   "اگه عدد ننویسی، فقط یک برنده داریم.";
 
 async function startGame(env, msg, rest) {
@@ -162,7 +162,7 @@ async function handleDice(env, msg) {
 export async function handleSlotUpdate(env, msg, updateId) {
   if (!["group", "supergroup"].includes(msg.chat?.type)) return false;
   if (!msg.from || msg.from.is_bot) return false;
-  const m = (msg.text || "").match(/^\/bar(?:@\w+)?(?:\s+([\s\S]*))?$/i);
+  const m = (msg.text || "").match(/^\/casino(?:@\w+)?(?:\s+([\s\S]*))?$/i);
   const isSlotDice = msg.dice?.emoji === "🎰";
   if (m || isSlotDice) {
     await ensureTables(env);
