@@ -289,6 +289,21 @@ export async function handleWheelCallback(env, update, apiOrigin) {
   const data = String(query?.data || "");
   if (!data.startsWith("wheel:")) return false;
   await telegram(env, "answerCallbackQuery", { callback_query_id: query.id });
+  if (data === "wheel:target:group") {
+    await telegram(env, "editMessageText", {
+      chat_id: query.message.chat.id, message_id: query.message.message_id,
+      text: "🎡 گروه موردنظر را انتخاب کن:"
+    });
+    await createWheelPicker(env, { chat: query.message.chat, from: query.from });
+    return true;
+  }
+  if (data === "wheel:target:channel") {
+    await telegram(env, "editMessageText", {
+      chat_id: query.message.chat.id, message_id: query.message.message_id,
+      text: "📣 برای ساخت گردونه در کانال، نام کاربری کانال را به این شکل بفرست:\n/spin @ChannelUsername\n\nباید ادمین کانال باشی و ربات هم دسترسی انتشار پیام داشته باشد."
+    });
+    return true;
+  }
   if (data === "wheel:cancel") {
     await telegram(env, "editMessageText", {
       chat_id: query.message.chat.id, message_id: query.message.message_id, text: "ساخت گردونه لغو شد."
