@@ -60,7 +60,7 @@ async function adminOnly(env, msg) {
 
 function mention(user) {
   const name = [user.first_name, user.last_name].filter(Boolean).join(" ") || "کاربر";
-  return `<a href="tg://user?id=${user.id}">${escapeHtml(name)}</a>`;
+  return `<a href="tg://openmessage?user_id=${user.id}">${escapeHtml(name)}</a>`;
 }
 function escapeHtml(s) {
   return String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;")
@@ -244,7 +244,7 @@ async function referralPointsText(env,userId) {
     const name=[m.joined_first_name,m.joined_last_name].filter(Boolean).join(" ")||"کاربر بدون نام";
     const username=m.joined_username?" (@"+m.joined_username+")":"";
     const state=m.status==="approved"?"تأیید شد":m.status==="rejected"?"رد شد":"در انتظار بررسی";
-    lines.push("• <a href=\"tg://user?id="+escapeHtml(m.joined_user_id)+"\">"+escapeHtml(name)+"</a>"+username+" — "+state+" · ID: <a href=\"tg://user?id="+escapeHtml(m.joined_user_id)+"\">"+escapeHtml(m.joined_user_id)+"</a>");
+    lines.push("• <a href=\"tg://openmessage?user_id="+escapeHtml(m.joined_user_id)+"\">"+escapeHtml(name)+"</a>"+username+" — "+state+" · ID: <a href=\"tg://openmessage?user_id="+escapeHtml(m.joined_user_id)+"\">"+escapeHtml(m.joined_user_id)+"</a>");
   }
   return lines.join("\n");
 }
@@ -261,13 +261,13 @@ async function sudoReferralStatsText(env) {
   const lines=["🏆 آمار کلی رفرال","کل دعوت‌های ثبت‌شده: "+Number(total?.referrals||0),"کل امتیازهای تأییدشده: "+Number(total?.points||0),"در انتظار بررسی: "+Number(pending?.total||0),"","رتبه‌بندی کاربران:"];
   for(let i=0;i<rows.results.length;i++){
     const r=rows.results[i],label=r.referrer_name||"کاربر",username=r.referrer_username?" (@"+r.referrer_username+")":"";
-    lines.push((i+1)+". <a href=\"tg://user?id="+escapeHtml(r.referrer_id)+"\">"+escapeHtml(label)+"</a>"+username+" — "+Number(r.referrals||0)+" دعوت / "+Number(r.points||0)+" امتیاز");
+    lines.push((i+1)+". <a href=\"tg://openmessage?user_id="+escapeHtml(r.referrer_id)+"\">"+escapeHtml(label)+"</a>"+username+" — "+Number(r.referrals||0)+" دعوت / "+Number(r.points||0)+" امتیاز");
     const invited=await env.DB.prepare("SELECT joined_user_id,joined_first_name,joined_last_name,joined_username,status FROM referral_events WHERE referrer_id=? ORDER BY joined_at DESC LIMIT 100").bind(String(r.referrer_id)).all();
     for(const m of invited.results||[]) {
       const name=[m.joined_first_name,m.joined_last_name].filter(Boolean).join(" ")||"کاربر بدون نام";
       const uname=m.joined_username?" (@"+m.joined_username+")":"";
       const state=m.status==="approved"?"تأیید شد":m.status==="rejected"?"رد شد":"در انتظار بررسی";
-      lines.push("   ↳ <a href=\"tg://user?id="+escapeHtml(m.joined_user_id)+"\">"+escapeHtml(name)+"</a>"+uname+" — "+state+" · ID: <a href=\"tg://user?id="+escapeHtml(m.joined_user_id)+"\">"+escapeHtml(m.joined_user_id)+"</a>");
+      lines.push("   ↳ <a href=\"tg://openmessage?user_id="+escapeHtml(m.joined_user_id)+"\">"+escapeHtml(name)+"</a>"+uname+" — "+state+" · ID: <a href=\"tg://openmessage?user_id="+escapeHtml(m.joined_user_id)+"\">"+escapeHtml(m.joined_user_id)+"</a>");
     }
   }
   return lines.join("\n");
@@ -281,7 +281,7 @@ async function sudoReferralReviewText(env) {
   const keyboard=[],lines=["🧾 انتخاب معرف برای بررسی رفرال‌ها","روی نام هر معرف بزن تا فهرست دعوت‌شده‌هایش باز شود:"];
   for(const r of rows.results) {
     const name=r.referrer_name||("کاربر "+r.referrer_id),username=r.referrer_username?" @"+r.referrer_username:"";
-    lines.push("• <a href=\"tg://user?id="+escapeHtml(r.referrer_id)+"\">"+escapeHtml(name)+"</a>"+username+" · شناسه: <a href=\"tg://user?id="+escapeHtml(r.referrer_id)+"\">"+escapeHtml(r.referrer_id)+"</a> — "+Number(r.pending_count||0)+" درخواست در انتظار");
+    lines.push("• <a href=\"tg://openmessage?user_id="+escapeHtml(r.referrer_id)+"\">"+escapeHtml(name)+"</a>"+username+" · شناسه: <a href=\"tg://openmessage?user_id="+escapeHtml(r.referrer_id)+"\">"+escapeHtml(r.referrer_id)+"</a> — "+Number(r.pending_count||0)+" درخواست در انتظار");
     keyboard.push([{text:"👤 "+String(name).slice(0,35)+" · "+Number(r.pending_count||0),callback_data:"rv:"+r.referrer_id}]);
   }
   return {text:lines.join("\\n"),keyboard};
@@ -294,16 +294,16 @@ async function sudoReferralDetail(env,referrerId) {
   const bar=n=>n?("▰".repeat(Math.min(20,Math.ceil(n/Math.max(1,total)*20)))):"—";
   const label=ref?.name||("کاربر "+referrerId);
   const lines=["📊 گزارش رفرال‌های "+escapeHtml(label),
-    "معرف: <a href=\"tg://user?id="+escapeHtml(referrerId)+"\">"+escapeHtml(label)+"</a>"+(ref?.username?" (@"+escapeHtml(ref.username)+")":""),
-    "شناسه: <a href=\"tg://user?id="+escapeHtml(referrerId)+"\">"+escapeHtml(referrerId)+"</a>",
+    "معرف: <a href=\"tg://openmessage?user_id="+escapeHtml(referrerId)+"\">"+escapeHtml(label)+"</a>"+(ref?.username?" (@"+escapeHtml(ref.username)+")":""),
+    "شناسه: <a href=\"tg://openmessage?user_id="+escapeHtml(referrerId)+"\">"+escapeHtml(referrerId)+"</a>",
     "کل دعوت‌ها: "+total,"تأییدشده: "+approved+"  "+bar(approved),"در انتظار: "+pending+"  "+bar(pending),"ردشده: "+rejected+"  "+bar(rejected),"","👥 فهرست دعوت‌شده‌ها:"];
   const keyboard=[];
   for(const m of events.results||[]) {
     const name=[m.joined_first_name,m.joined_last_name].filter(Boolean).join(" ")||("کاربر "+m.joined_user_id);
     const username=m.joined_username?" (@"+m.joined_username+")":"";
     const state=m.status==="approved"?"✅ تأییدشده":m.status==="rejected"?"❌ ردشده":"🕓 در انتظار بررسی";
-    lines.push("\\n👤 <a href=\"tg://user?id="+escapeHtml(m.joined_user_id)+"\">"+escapeHtml(name)+"</a>"+username+
-      "\\nپروفایل: <a href=\"tg://user?id="+escapeHtml(m.joined_user_id)+"\">"+escapeHtml(m.joined_user_id)+"</a> · "+state+
+    lines.push("\\n👤 <a href=\"tg://openmessage?user_id="+escapeHtml(m.joined_user_id)+"\">"+escapeHtml(name)+"</a>"+username+
+      "\\nپروفایل: <a href=\"tg://openmessage?user_id="+escapeHtml(m.joined_user_id)+"\">"+escapeHtml(m.joined_user_id)+"</a> · "+state+
       "\\nکانال: <code>"+escapeHtml(m.channel_id)+"</code>");
     if(m.status==="pending") keyboard.push([
       {text:"✅ تأیید +۲ · "+String(name).slice(0,18),callback_data:"r:approve:"+m.joined_user_id+":"+m.channel_id},
@@ -409,7 +409,7 @@ async function applyConfiguredLocks(env,chatId,cfg) {
 async function showStats(env,chatId,reply) {
   const totals=await env.DB.prepare("SELECT COALESCE(SUM(messages),0) AS messages,COUNT(*) AS users FROM group_stats WHERE chat_id=?").bind(String(chatId)).first();
   const top=await env.DB.prepare("SELECT user_id,messages FROM group_stats WHERE chat_id=? ORDER BY messages DESC LIMIT 5").bind(String(chatId)).all();
-  const lines=(top.results||[]).map((r,i)=>(i+1)+". <a href=\"tg://user?id="+r.user_id+"\">"+r.user_id+"</a> — "+r.messages+" پیام");
+  const lines=(top.results||[]).map((r,i)=>(i+1)+". <a href=\"tg://openmessage?user_id="+r.user_id+"\">"+r.user_id+"</a> — "+r.messages+" پیام");
   return reply("📊 آمار گروه\n\nتعداد پیام‌های ثبت‌شده: "+(totals?.messages||0)+"\nکاربران فعال ثبت‌شده: "+(totals?.users||0)+(lines.length?"\n\nفعال‌ترین اعضا:\n"+lines.join("\n"):"\n\nهنوز آماری ثبت نشده است."),{parse_mode:"HTML"});
 }
 async function handleFeatureCallback(env,update,webhookUrl) {
@@ -904,7 +904,7 @@ async function handleCommand(env, ctx, msg, cmd) {
       return reply( `${mention(u)} از اعضای ویژه حذف شد.`, { parse_mode: "HTML" });
     case "viplist":
       return (cfg.vips || []).length
-        ? reply( cfg.vips.map(id => `<a href="tg://user?id=${id}">${id}</a>`).join("\n"), { parse_mode: "HTML" })
+        ? reply( cfg.vips.map(id => `<a href="tg://openmessage?user_id=${id}">${id}</a>`).join("\n"), { parse_mode: "HTML" })
         : reply( "عضو ویژه‌ای نیست.");
     case "setwelcome": {
       const text = msg.text.split(/\s+/, 2)[1] ? msg.text.replace(/^\/?setwelcome(?:@\w+)?\s*/i, "") : "";
@@ -973,7 +973,7 @@ async function handleCommand(env, ctx, msg, cmd) {
       const groupTag = cfg.tags?.[String(target.id)];
       const details = "👤 اطلاعات کاربر\n\n" +
         "نام: " + escapeHtml(fullName) + "\n" +
-        "آیدی عددی: <a href=\"tg://user?id=" + target.id + "\">" + target.id + "</a>\n" +
+        "آیدی عددی: <a href=\"tg://openmessage?user_id=" + target.id + "\">" + target.id + "</a>\n" +
         "آیدی حروفی: " + escapeHtml(username) + "\n" +
         (groupTag ? "برچسب گروه: " + escapeHtml(groupTag) + "\n" : "") +
         "شناسه ربات: " + (target.is_bot ? "بله" : "خیر");
@@ -1083,7 +1083,7 @@ async function handleCommand(env, ctx, msg, cmd) {
     }
     case "leaderboard": {
       const top=await env.DB.prepare("SELECT user_id,messages FROM group_stats WHERE chat_id=? ORDER BY messages DESC LIMIT 10").bind(String(chatId)).all();
-      const lines=(top.results||[]).map((r,i)=>(i+1)+". <a href=\"tg://user?id="+r.user_id+"\">"+r.user_id+"</a> — "+r.messages+" پیام");
+      const lines=(top.results||[]).map((r,i)=>(i+1)+". <a href=\"tg://openmessage?user_id="+r.user_id+"\">"+r.user_id+"</a> — "+r.messages+" پیام");
       return reply("🏆 <b>اعضای فعال گروه</b>\n"+(lines.join("\n")||"هنوز آماری ثبت نشده است."),{parse_mode:"HTML"});
     }
 
