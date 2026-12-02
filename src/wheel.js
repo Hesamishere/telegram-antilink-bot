@@ -282,12 +282,25 @@ export async function handleWheelApi(request, env) {
 
       const safeName = escapeHtml(winnerName);
       const appLink = await makeLaunchLink(env, id, new URL(request.url).origin);
-      await telegram(env, "sendMessage", {
-        chat_id: row.chat_id,
-        text: "🏆 <b>نتیجه گردونه</b>\n\nبرنده: <b>" + safeName + "</b>\n\n🎡 برای مشاهده گردونه و نتیجه:",
-        parse_mode: "HTML",
-        reply_markup: { inline_keyboard: [[{ text: "مشاهده گردونه", url: appLink }]] }
-      });
+      const resultText = "🏆 <b>نتیجه گردونه</b>\\n\\nبرنده: <b>" + safeName + "</b>\\n\\n🎡 برای مشاهده نتیجه:";
+      const keyboard = { inline_keyboard: [[{ text: "مشاهده گردونه", url: appLink }]] };
+      if (row.announcement_message_id) {
+        try {
+          await telegram(env, "editMessageText", {
+            chat_id: row.chat_id, message_id: row.announcement_message_id,
+            text: resultText, parse_mode: "HTML", reply_markup: keyboard
+          });
+        } catch (error) {
+          console.log("wheel announcement edit failed", error?.message || String(error));
+          await telegram(env, "sendMessage", {
+            chat_id: row.chat_id, text: resultText, parse_mode: "HTML", reply_markup: keyboard
+          });
+        }
+      } else {
+        await telegram(env, "sendMessage", {
+          chat_id: row.chat_id, text: resultText, parse_mode: "HTML", reply_markup: keyboard
+        });
+      }
       return jsonResponse({ ok: true, winnerIndex, winnerName }, 200, origin);
     }
 
