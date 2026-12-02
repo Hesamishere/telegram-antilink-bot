@@ -1614,7 +1614,12 @@ async function processUpdate(env,ctx,update,webhookUrl) {
           return send(env,msg.chat.id,"ساخت گردونه در کانال ناموفق بود: "+escapeHtml(error?.message||"خطای تلگرام"));
         }
       }
-      return createWheelPicker(env, msg);
+      return send(env, msg.chat.id, "نوع گردونه را انتخاب کن:", {
+        reply_markup: { inline_keyboard: [
+          [{ text: "🎡 Spin در گروه", callback_data: "wheel:target:group" }],
+          [{ text: "📣 Spin در کانال", callback_data: "wheel:target:channel" }]
+        ] }
+      });
     }
     if (cmd?.name === "start") {
       const now=Math.floor(Date.now()/1000);
