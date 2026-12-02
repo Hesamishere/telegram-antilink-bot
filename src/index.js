@@ -527,7 +527,18 @@ async function handleCommand(env, ctx, msg, cmd) {
       await audit(env,chatId,"کاربر "+u.id+" میوت شد؛ مدت: "+(args[0]||"۳۰ دقیقه"));
       return reply(duration ? `${mention(u)} برای ${args[0] || "۳۰ دقیقه"} میوت شد.` : `${mention(u)} دائمی میوت شد.`, { parse_mode: "HTML" });
     }
-    case "ban": {\n      if(!u) return reply("روی پیام کاربر ریپلای کن.");\n      if(u.is_bot) return reply("ربات را نمی‌توان بن کرد.");\n      try { const m=await tg(env,"getChatMember",{chat_id:chatId,user_id:u.id}); if(["administrator","creator"].includes(m.status)) return reply("ادمین گروه قابل بن نیست."); await tg(env,"banChatMember",{chat_id:chatId,user_id:u.id}); await audit(env,chatId,"کاربر "+u.id+" بن شد."); return reply("⛔ "+mention(u)+" بن شد.",{parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"↩️ آنبن",callback_data:"b:unban:"+u.id}]]}}); } catch(e) { return reply("بن ناموفق بود؛ دسترسی Ban Users را بررسی کن. "+String(e?.message||"").slice(0,140)); }\n    }\n    case "unban": {\n      if(!u) return reply("روی پیام کاربر ریپلای کن.");\n      try { await tg(env,"unbanChatMember",{chat_id:chatId,user_id:u.id,only_if_banned:true}); await audit(env,chatId,"کاربر "+u.id+" آنبن شد."); return reply("✅ "+mention(u)+" آنبن شد.",{parse_mode:"HTML"}); } catch(e) { return reply("آنبن ناموفق بود: "+String(e?.message||"").slice(0,140)); }\n    }\n    case "unmute": {
+    case "ban": {
+      if (!u) return reply("روی پیام کاربر ریپلای کن.");
+      if (u.is_bot) return reply("ربات را نمی‌توان بن کرد.");
+      try {
+        const member = await tg(env,"getChatMember",{chat_id:chatId,user_id:u.id});
+        if (["administrator","creator"].includes(member.status)) return reply("ادمین گروه قابل بن نیست.");
+        await tg(env,"banChatMember",{chat_id:chatId,user_id:u.id});
+        await audit(env,chatId,"کاربر "+u.id+" بن شد.");
+        return reply("⛔ "+mention(u)+" بن شد.",{parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"↩️ آنبن",callback_data:"b:unban:"+u.id}]]}});
+      } catch(e) { return reply("بن ناموفق بود؛ دسترسی Ban Users را بررسی کن. "+String(e?.message||"").slice(0,140)); }
+    }
+        case "unmute": {
       if (!u) return reply( "روی پیام کاربر ریپلای کن.");
       await tg(env, "restrictChatMember", { chat_id: chatId, user_id: u.id, permissions: FULL_PERMISSIONS });
       await audit(env,chatId,"کاربر "+u.id+" آنمیوت شد.");
@@ -748,7 +759,35 @@ async function handleCommand(env, ctx, msg, cmd) {
       await audit(env,chatId,"پاکسازی پیام‌ها؛ "+deleted+" پیام حذف شد.");
       return reply("🧹 تعداد "+deleted+" پیام حذف شد.");
     }
-    case "joke": {\n      const fa=["برنامه‌نویس چرا طبیعت رو دوست داره؟ چون پر از باگه! 🐛","به کامپیوتر گفتم استراحت کن؛ گفت من از اول هم Sleep بودم! 😴","چرا برنامه‌نویس‌ها دیر می‌خوابن؟ چون هنوز دارن دیباگ می‌کنن! 💻"];\n      if(["fa","فارسی"].includes((args[0]||"").toLowerCase())) return reply("😂 "+fa[randomIndex(fa.length)]);\n      try { const r=await fetch("https://official-joke-api.appspot.com/random_joke"); if(!r.ok) throw new Error("API"); const j=await r.json(); if(!j?.setup||!j?.punchline) throw new Error("Invalid"); return reply("😂 "+j.setup+"\\n"+j.punchline); } catch { return reply("😂 "+fa[randomIndex(fa.length)]); }\n    }\n    case "bio": {\n      const styles={chill:["کم‌حرف، پر از فکر.","Less noise, more meaning.","در مسیر خودم؛ بدون عجله."],dark:["Not lost, just off the map.","سکوت من، داستان‌های زیادی دارد."],cool:["قانون خودم، مسیر خودم.","No rush. Just progress."],simple:["زندگی ادامه دارد.","One day at a time."]};\n      const aliases={آروم:"chill",تاریک:"dark",دارک:"dark",خفن:"cool",ساده:"simple"}; const arg=(args[0]||"").toLowerCase(); const key=aliases[arg]||(styles[arg]?arg:["chill","dark","cool","simple"][randomIndex(4)]); const list=styles[key]; return reply("✍️ بیو پیشنهادی ("+key+")\\n\\n"+list[randomIndex(list.length)]+"\\n\\n/bio chill | dark | cool | simple");\n    }\n    case "coin":
+    case "joke": {
+      const fa = [
+        "برنامه‌نویس چرا طبیعت رو دوست داره؟ چون پر از باگه! 🐛",
+        "به کامپیوتر گفتم استراحت کن؛ گفت من از اول هم Sleep بودم! 😴",
+        "چرا برنامه‌نویس‌ها دیر می‌خوابن؟ چون هنوز دارن دیباگ می‌کنن! 💻"
+      ];
+      if (["fa","فارسی"].includes((args[0]||"").toLowerCase())) return reply("😂 "+fa[randomIndex(fa.length)]);
+      try {
+        const response = await fetch("https://official-joke-api.appspot.com/random_joke");
+        if (!response.ok) throw new Error("Joke API unavailable");
+        const joke = await response.json();
+        if (!joke?.setup || !joke?.punchline) throw new Error("Invalid joke");
+        return reply("😂 "+joke.setup+"\n"+joke.punchline);
+      } catch { return reply("😂 "+fa[randomIndex(fa.length)]); }
+    }
+    case "bio": {
+      const styles = {
+        chill: ["کم‌حرف، پر از فکر.","Less noise, more meaning.","در مسیر خودم؛ بدون عجله."],
+        dark: ["Not lost, just off the map.","سکوت من، داستان‌های زیادی دارد."],
+        cool: ["قانون خودم، مسیر خودم.","No rush. Just progress."],
+        simple: ["زندگی ادامه دارد.","One day at a time."]
+      };
+      const aliases = {آروم:"chill",تاریک:"dark",دارک:"dark",خفن:"cool",ساده:"simple"};
+      const arg = (args[0]||"").toLowerCase();
+      const key = aliases[arg] || (styles[arg] ? arg : ["chill","dark","cool","simple"][randomIndex(4)]);
+      const list = styles[key];
+      return reply("✍️ بیو پیشنهادی ("+key+")\n\n"+list[randomIndex(list.length)]+"\n\n/bio chill | dark | cool | simple");
+    }
+    case "coin":
       return reply(randomIndex(2)===0?"🪙 شیر":"🪙 خط");
     case "dice":
       return tg(env,"sendDice",{chat_id:chatId,emoji:"🎲",reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
