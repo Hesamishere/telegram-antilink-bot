@@ -84,6 +84,7 @@ async function createWheelSession(env, chatId, creator, apiOrigin, privateChatId
 }
 
 export async function createWheelPicker(env, msg) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS group_users (chat_id TEXT NOT NULL, user_id TEXT NOT NULL, username TEXT, first_name TEXT, last_name TEXT, updated_at TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(chat_id,user_id))").run();
   const userId = String(msg.from.id);
   const rows = await env.DB.prepare(
     "SELECT DISTINCT chat_id FROM group_users WHERE user_id=? ORDER BY chat_id DESC LIMIT 50"
