@@ -392,7 +392,6 @@ async function handleCommand(env, ctx, msg, cmd) {
       if (!Number.isSafeInteger(count) || count < 1 || count > 50) {
         return reply("تعداد ورودی باید بین 1 تا 50 باشد.");
       }
-      // Rejection sampling avoids modulo bias while using Web Crypto randomness.
       const range = 0x100000000;
       const limit = Math.floor(range / count) * count;
       const buffer = new Uint32Array(1);
@@ -401,10 +400,7 @@ async function handleCommand(env, ctx, msg, cmd) {
         crypto.getRandomValues(buffer);
         value = buffer[0];
       } while (value >= limit);
-      const winner = (value % count) + 1;
-      return reply("🎲 نتیجه اسپین از بین " + count + " عدد:\n\n🏆 " + winner, {
-        reply_markup: { inline_keyboard: [[{ text: "🔄 اسپین دوباره", callback_data: "spin:" + count }]] }
-      });
+      return reply(String((value % count) + 1));
     }
     case "ping": {
       const start = Date.now();
@@ -766,27 +762,6 @@ async function welcome(env, msg) {
 }
 
 async function processUpdate(env, ctx, update) {
-  if (update.callback_query?.data?.startsWith("spin:")) {
-    const q = update.callback_query;
-    const count = Number(q.data.slice(5));
-    if (!Number.isInteger(count) || count < 1 || count > 50) {
-      await tg(env, "answerCallbackQuery", { callback_query_id: q.id, text: "درخواست نامعتبر است." });
-      return;
-    }
-    const range = 0x100000000;
-    const limit = Math.floor(range / count) * count;
-    const buffer = new Uint32Array(1);
-    let value;
-    do { crypto.getRandomValues(buffer); value = buffer[0]; } while (value >= limit);
-    const winner = (value % count) + 1;
-    await tg(env, "answerCallbackQuery", { callback_query_id: q.id, text: "اسپین انجام شد!" });
-    return tg(env, "editMessageText", {
-      chat_id: q.message.chat.id,
-      message_id: q.message.message_id,
-      text: "🎲 نتیجه اسپین از بین " + count + " عدد:\\n\\n🏆 " + winner,
-      reply_markup: { inline_keyboard: [[{ text: "🔄 اسپین دوباره", callback_data: "spin:" + count }]] }
-    });
-  }
   if (update.callback_query?.data === "ping") {
     const q = update.callback_query;
     const start = Date.now();
