@@ -1605,7 +1605,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
           const member = await tg(env, "getChatMember", { chat_id: channel.id, user_id: msg.from.id });
           if (!["administrator","creator"].includes(member.status)) return send(env,msg.chat.id,"برای ساخت گردونه در این کانال باید ادمین باشی.");
           const botMember = await tg(env, "getChatMember", { chat_id: channel.id, user_id: (await tg(env,"getMe")).id });
-          if (botMember.status !== "administrator" || botMember.can_post_messages === false || botMember.can_edit_messages === false) {
+          if (botMember.status !== "administrator" || botMember.can_post_messages === false) {
             return send(env,msg.chat.id,"ربات باید در کانال ادمین باشد و مجوز انتشار و ویرایش پیام‌های خودش را داشته باشد.");
           }
           await createWheelSession(env, channel.id, msg.from, new URL(webhookUrl).origin, msg.chat.id);
