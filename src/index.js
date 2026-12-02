@@ -154,6 +154,7 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS known_groups (chat_id TEXT PRIMARY KEY, title TEXT, username TEXT, type TEXT, bot_status TEXT, updated_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS referral_links (invite_link TEXT PRIMARY KEY, channel_id TEXT NOT NULL, referrer_id TEXT NOT NULL, referrer_name TEXT, referrer_username TEXT, created_at INTEGER NOT NULL, UNIQUE(channel_id,referrer_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS referral_events (channel_id TEXT NOT NULL, joined_user_id TEXT NOT NULL, referrer_id TEXT NOT NULL, invite_link TEXT NOT NULL, points INTEGER NOT NULL DEFAULT 2, joined_at INTEGER NOT NULL, PRIMARY KEY(channel_id,joined_user_id))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS bot_users (user_id TEXT PRIMARY KEY, first_name TEXT, username TEXT, first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS referral_events_referrer ON referral_events(referrer_id,joined_at)")
   ]);
   featureTablesReady = true;
@@ -332,10 +333,27 @@ async function showStats(env,chatId,reply) {
   const lines=(top.results||[]).map((r,i)=>(i+1)+". <a href=\"tg://user?id="+r.user_id+"\">"+r.user_id+"</a> — "+r.messages+" پیام");
   return reply("📊 آمار گروه\n\nتعداد پیام‌های ثبت‌شده: "+(totals?.messages||0)+"\nکاربران فعال ثبت‌شده: "+(totals?.users||0)+(lines.length?"\n\nفعال‌ترین اعضا:\n"+lines.join("\n"):"\n\nهنوز آماری ثبت نشده است."),{parse_mode:"HTML"});
 }
-async function handleFeatureCallback(env,update) {
+async function handleFeatureCallback(env,update,webhookUrl) {
   const q=update.callback_query;
   if (!q?.data) return false;
   const data=q.data;
+  if(data.startsWith("menu:")) {
+    const action=data.slice(5), chatId=q.message?.chat?.id;
+    await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
+    if(!chatId) return true;
+    if(action==="referral") return createReferralLinks(env,{chat:{id:chatId},from:q.from},webhookUrl);
+    if(action==="points") return send(env,chatId,await referralPointsText(env,q.from.id));
+    if(action==="help") return send(env,chatId,"📖 راهنمای آنتی لینک\n\n🔗 رفرال: لینک دعوت اختصاصی بگیر و با هر عضو جدید ۲ امتیاز دریافت کن.\n⭐ امتیازها: موجودی امتیازت را ببین.\n\nبرای مدیریت گروه، ربات را به گروه اضافه کن و دستورات مدیریتی را همان‌جا اجرا کن.",{reply_markup:privateMenuKeyboard(q.from.id)});
+    if(action==="groups"||action==="referralstats") {
+      if(!isSuperuser(q.from.id)) return send(env,chatId,"این بخش فقط برای سودوی ربات فعال است.");
+      try {
+        const text=action==="groups" ? await sudoGroupsText(env) : await sudoReferralStatsText(env);
+        return send(env,chatId,text,{parse_mode:"HTML",reply_markup:privateMenuKeyboard(q.from.id)});
+      } catch(e) { return send(env,chatId,"خطا در دریافت اطلاعات: "+escapeHtml(e?.message||"خطای نامشخص")); }
+    }
+    if(action==="post") return send(env,chatId,"برای انتشار پست، دستور /post را بزن؛ سپس کانال موردنظر را انتخاب کن.");
+    return true;
+  }
   if(data.startsWith("b:")){
     const chatId=q.message?.chat?.id,parts=data.split(":"),action=parts[1],userId=Number(parts[2]);
     if(!chatId||!Number.isSafeInteger(userId)){await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"درخواست نامعتبر است.",show_alert:true});return true;}
@@ -1395,6 +1413,25 @@ async function welcome(env,msg) {
     if(cfg.welcome_photo) await tg(env,"sendPhoto",{chat_id:msg.chat.id,photo:cfg.welcome_photo,caption:text.slice(0,1024),...extra}); else await send(env,msg.chat.id,text,extra);
   }
 }
+
+function privateMenuKeyboard(userId) {
+  const rows = [
+    [{text:"🔗 لینک رفرال من",callback_data:"menu:referral"},{text:"⭐ امتیازهای من",callback_data:"menu:points"}],
+    [{text:"📖 راهنمای ربات",callback_data:"menu:help"}]
+  ];
+  if (isSuperuser(userId)) {
+    rows.push([{text:"👥 فهرست گروه‌ها",callback_data:"menu:groups"},{text:"🏆 آمار رفرال",callback_data:"menu:referralstats"}]);
+    rows.push([{text:"📢 انتشار پست",callback_data:"menu:post"}]);
+  }
+  return {inline_keyboard:rows};
+}
+async function showPrivateMenu(env,chatId,userId,firstName,isFirstStart=false) {
+  const text = isFirstStart
+    ? "سلام، به آنتی لینک خوش آمدید 👋\n\nاز دکمه‌های زیر برای استفاده از امکانات ربات استفاده کن."
+    : "خوش برگشتی "+escapeHtml(firstName||"دوست من")+" 👋\n\nاز منوی زیر یکی از امکانات را انتخاب کن.";
+  return send(env,chatId,text,{reply_markup:privateMenuKeyboard(userId)});
+}
+
 async function processUpdate(env,ctx,update,webhookUrl) {
   await ensureFeatureTables(env);
   if (update.chat_member) {
@@ -1407,7 +1444,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
     catch(e) { console.log("known group update error",e?.message||String(e)); }
     return;
   }
-  if(update.callback_query&&await handleFeatureCallback(env,update)) return;
+  if(update.callback_query&&await handleFeatureCallback(env,update,webhookUrl)) return;
   if (update.callback_query?.data === "ping") {
     const q = update.callback_query;
     const start = Date.now();
@@ -1419,6 +1456,13 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if (msg.chat?.type === "private") {
     if (!msg.from || msg.from.is_bot) return;
     const cmd = commandOf(msg.text || "");
+    if (cmd?.name === "start") {
+      const now=Math.floor(Date.now()/1000);
+      const prior=await env.DB.prepare("SELECT user_id FROM bot_users WHERE user_id=?").bind(String(msg.from.id)).first();
+      await env.DB.prepare("INSERT INTO bot_users(user_id,first_name,username,first_seen,last_seen) VALUES(?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET first_name=excluded.first_name,username=excluded.username,last_seen=excluded.last_seen")
+        .bind(String(msg.from.id),msg.from.first_name||"",msg.from.username||null,now,now).run();
+      return showPrivateMenu(env,msg.chat.id,msg.from.id,msg.from.first_name,!prior);
+    }
     if (cmd?.name === "referral") return createReferralLinks(env,msg,webhookUrl);
     if (cmd?.name === "points") return send(env,msg.chat.id,await referralPointsText(env,msg.from.id));
     if (cmd?.name === "referralstats") {
