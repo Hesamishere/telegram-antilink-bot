@@ -81,7 +81,6 @@ function hasLink(msg) {
 const COMMAND_ALIASES = {
   start: ["شروع"], help: ["راهنما","کمک"], post: ["ارسال"], publish: ["انتشار"], cancel: ["لغو"],
   groups: ["گروه‌ها","گروهها","گپ‌ها","گپها"], groupinfo: ["اطلاعات_گروه","گروه"],
-  referral: ["رفرال","معرفی"], setreferralchannel: ["تنظیم_کانال_رفرال"], points: ["امتیاز"], referralstats: ["آمار_رفرال","آماررفرال","امتیازها"],
   mute: ["سکوت","میوت"], unmute: ["رفع_سکوت","آنمیوت"],
   lock: ["قفل"], unlock: ["بازکردن_قفل","رفع_قفل"],
   tag: ["لقب"], untag: ["حذف_لقب"], ban: ["بن","اخراج"], unban: ["آنبن","رفع_بن"], joke: ["جوک"], bio: ["بیو","بیوجنراتور"],
@@ -94,7 +93,7 @@ const COMMAND_ALIASES = {
   spin: ["چرخش","اسپین"], panel: ["پنل","تنظیمات"], stats: ["آمار"], antispam: ["ضداسپم"], antiraid: ["ضدریل"], captcha: ["کپچا"], setlog: ["تنظیم_گزارش"], setrules: ["تنظیم_قوانین"], schedule: ["زمانبندی","زمان‌بندی"], locks: ["قفل‌ها"], warnsettings: ["تنظیم_اخطار"], setwelcomephoto: ["تنظیم_عکس_خوشامد"], link: ["لینک","لینک_گروه"], newlink: ["لینک_جدید"], groupinfo: ["اطلاعات_گروه","گروه"], admins: ["ادمین‌ها","مدیران"], members: ["اعضا","تعداد_اعضا"], rules: ["قوانین"], report: ["گزارش"], pin: ["سنجاق"], unpin: ["برداشتن_سنجاق"], purge: ["پاکسازی"], coin: ["سکه","شیر_یا_خط"], dice: ["تاس"], "8ball": ["هشت_توپ"], leaderboard: ["برترین‌ها","فعال‌ترین‌ها"]
 };
 const COMMANDS = new Set([
-  "start","help","post","publish","cancel","groups","referral","setreferralchannel","points","referralstats","mute","unmute","lock","unlock","tag","untag","ban","unban","joke","bio","vip","unvip",
+  "start","help","post","publish","cancel","groups","mute","unmute","lock","unlock","tag","untag","ban","unban","joke","bio","vip","unvip",
   "viplist","setwelcome","setchannel","antilink","antiswear","welcome",
   "ping","price","dollar","market","warn","warnings","resetwarn","id","spin","panel","stats","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","8ball","leaderboard"
 ]);
@@ -152,6 +151,7 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS scheduled_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL, text TEXT NOT NULL, send_at INTEGER NOT NULL, created_by TEXT NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS channel_sessions (user_id TEXT PRIMARY KEY, group_id TEXT NOT NULL, created_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS known_groups (chat_id TEXT PRIMARY KEY, title TEXT, username TEXT, type TEXT, bot_status TEXT, updated_at INTEGER NOT NULL)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS moderation_records (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,username TEXT,first_name TEXT,last_name TEXT,kind TEXT NOT NULL,reason TEXT,expires_at INTEGER,active INTEGER NOT NULL DEFAULT 1,updated_at INTEGER NOT NULL,PRIMARY KEY(chat_id,user_id,kind))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS referral_links (invite_link TEXT PRIMARY KEY, channel_id TEXT NOT NULL, referrer_id TEXT NOT NULL, referrer_name TEXT, referrer_username TEXT, created_at INTEGER NOT NULL, UNIQUE(channel_id,referrer_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS referral_channel_settings (channel_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS referral_events (channel_id TEXT NOT NULL, joined_user_id TEXT NOT NULL, referrer_id TEXT NOT NULL, invite_link TEXT NOT NULL, points INTEGER NOT NULL DEFAULT 2, joined_at INTEGER NOT NULL, joined_first_name TEXT, joined_last_name TEXT, joined_username TEXT, status TEXT NOT NULL DEFAULT 'approved', PRIMARY KEY(channel_id,joined_user_id))"),
@@ -480,6 +480,11 @@ async function showStats(env,chatId,reply) {
   const lines=(top.results||[]).map((r,i)=>(i+1)+". <a href=\"tg://openmessage?user_id="+r.user_id+"\">"+r.user_id+"</a> — "+r.messages+" پیام");
   return reply("📊 آمار گروه\n\nتعداد پیام‌های ثبت‌شده: "+(totals?.messages||0)+"\nکاربران فعال ثبت‌شده: "+(totals?.users||0)+(lines.length?"\n\nفعال‌ترین اعضا:\n"+lines.join("\n"):"\n\nهنوز آماری ثبت نشده است."),{parse_mode:"HTML"});
 }
+async function trackModeration(env,chatId,user,kind,active=true,reason=null,expiresAt=null){if(!user?.id)return;await env.DB.prepare("INSERT INTO moderation_records(chat_id,user_id,username,first_name,last_name,kind,reason,expires_at,active,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(chat_id,user_id,kind) DO UPDATE SET username=excluded.username,first_name=excluded.first_name,last_name=excluded.last_name,reason=excluded.reason,expires_at=excluded.expires_at,active=excluded.active,updated_at=excluded.updated_at").bind(String(chatId),String(user.id),user.username||null,user.first_name||"",user.last_name||"",kind,reason,expiresAt,active?1:0,Math.floor(Date.now()/1000)).run();}
+async function moderationListText(env,chatId,kind){const labels={mute:"سکوت‌شده‌ها",restriction:"محدودیت‌ها",ban:"بن‌شده‌ها"},r=await env.DB.prepare("SELECT user_id,username,first_name,last_name,reason,expires_at FROM moderation_records WHERE chat_id=? AND kind=? AND active=1 ORDER BY updated_at DESC LIMIT 50").bind(String(chatId),kind).all(),lines=["📋 <b>"+labels[kind]+"</b>",""];if(!r.results?.length)lines.push("فعلاً مورد فعالی در این فهرست ثبت نشده است.");for(const u of r.results||[])lines.push("• <a href=\"tg://openmessage?user_id="+escapeHtml(u.user_id)+"\">"+escapeHtml([u.first_name,u.last_name].filter(Boolean).join(" ")||"کاربر")+"</a>"+(u.username?" (@"+escapeHtml(u.username)+")":"")+" · <code>"+escapeHtml(u.user_id)+"</code>"+(u.reason?"\n  "+escapeHtml(u.reason):"")+(u.expires_at?"\n  پایان: "+new Date(Number(u.expires_at)*1000).toLocaleString("fa-IR"):""));return lines.join("\n");}
+async function manageGroupsKeyboard(env,userId){const r=await env.DB.prepare("SELECT DISTINCT chat_id FROM group_users WHERE user_id=? ORDER BY updated_at DESC LIMIT 100").bind(String(userId)).all(),k=[];for(const x of r.results||[])try{if(await isAdmin(env,x.chat_id,userId)){const c=await tg(env,"getChat",{chat_id:x.chat_id});k.push([{text:"🛠 "+String(c.title||c.username||x.chat_id).slice(0,55),callback_data:"mg:"+x.chat_id}]);}}catch{}k.push([{text:"⬅️ بازگشت",callback_data:"menu:home"}]);return k;}
+async function groupManagementKeyboard(env,id,userId){if(!(await isAdmin(env,id,userId)))return null;let title=String(id);try{const c=await tg(env,"getChat",{chat_id:id});title=c.title||title;}catch{}return{title,keyboard:[[{text:"🔇 لیست سکوت‌شده‌ها",callback_data:"ml:"+id+":mute"}],[{text:"🚧 لیست محدودیت‌ها",callback_data:"ml:"+id+":restriction"}],[{text:"⛔ لیست بن‌ها",callback_data:"ml:"+id+":ban"}],[{text:"⚙️ پنل تنظیمات گروه",callback_data:"mgpanel:"+id}],[{text:"📊 آمار گروه",callback_data:"mgstats:"+id}],[{text:"⬅️ بازگشت به گروه‌ها",callback_data:"menu:managegroups"}]]};}
+function fullHelpText(){return "📖 <b>راهنمای کامل آنتی‌لینک</b>\n\n<b>عمومی</b>\n/start /شروع — شروع · /help /راهنما — راهنما · /id /شناسه — اطلاعات کاربر (ریپلای برای دیگران) · /ping /پینگ — پینگ\n/joke /جوک — جوک · /bio /بیو — بیو جنراتور · /spin /چرخش — چرخش · /price /قیمت /dollar /دلار — قیمت ارزها · /coin /سکه — شیر یا خط · /dice /تاس — تاس · /8ball /هشت_توپ — پاسخ شانسی\n\n<b>مدیریت اعضا (ادمین)</b>\n/mute /سکوت — سکوت دلخواه (ریپلای؛ 1m، 30m، 2h، 1d، forever) · /unmute /رفع_سکوت — رفع سکوت · /ban /بن — بن (ریپلای) · /unban /آنبن — دکمه آنبن\n/warn /اخطار · /warnings /اخطارها · /resetwarn /پاک_اخطار — همگی با ریپلای · /tag /لقب — تگ عضو · /untag /حذف_لقب · /vip /ویژه · /unvip /حذف_ویژه · /viplist /لیست_ویژه\n\n<b>امنیت و تنظیمات</b>\n/panel /پنل · /locks /قفل‌ها · /lock /قفل · /unlock /بازکردن_قفل · /antilink /ضدلینک روشن|خاموش · /antiswear /ضدفحش روشن|خاموش · /antispam /ضداسپم · /antiraid /ضدریل · /captcha /کپچا\n/welcome /خوشامد روشن|خاموش · /setwelcome /تنظیم_خوشامد متن · /setwelcomephoto /تنظیم_عکس_خوشامد · /setrules /تنظیم_قوانین · /rules /قوانین · /setchannel /تنظیم_کانال @کانال یا off · /setlog /تنظیم_گزارش · /schedule /زمانبندی\n\n<b>ابزارهای گروه</b>\n/groupinfo /اطلاعات_گروه · /admins /ادمین‌ها · /members /اعضا · /link /لینک · /newlink /لینک_جدید · /report /گزارش · /pin /سنجاق · /unpin /برداشتن_سنجاق · /purge /پاکسازی · /stats /آمار\n\n<b>انتشار پست</b>\nدر پیوی /post یا /ارسال را بزن، مقصد را انتخاب کن و سپس متن یا فایل را بفرست.\n\nدستورها فارسی و انگلیسی‌اند. برای انتخاب کاربر روی پیام او ریپلای کن یا منشنش کن. بعضی قابلیت‌ها به دسترسی ادمین ربات نیاز دارند.";}
 async function handleFeatureCallback(env,update,webhookUrl) {
   const q=update.callback_query;
   if (!q?.data) return false;
@@ -490,54 +495,16 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     if(!chatId) return true;
     if(action==="admin") { if(!isSuperuser(q.from.id)) return send(env,chatId,"این بخش فقط برای سودوی ربات فعال است."); return tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🛠 <b>پنل مدیریت آنتی‌لینک</b>\n\nیکی از بخش‌های مدیریتی را انتخاب کن.",parse_mode:"HTML",reply_markup:privateMenuKeyboard(q.from.id)}); }
     if(action==="home") return tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🏠 <b>منوی اصلی آنتی‌لینک</b>\n\nیکی از امکانات را انتخاب کن.",parse_mode:"HTML",reply_markup:privateMenuKeyboard(q.from.id)});
-    if(action==="referral") return createReferralLinks(env,{chat:{id:chatId},from:q.from},webhookUrl,q.message.message_id);
-    if(action==="points") return tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:await referralPointsText(env,q.from.id),parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"⬅️ بازگشت",callback_data:"menu:home"}]]}});
-    if(action==="help") return tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📖 <b>راهنمای آنتی‌لینک</b>\n\n🔗 <b>رفرال:</b> لینک دعوت اختصاصی دریافت کن.\n⭐ <b>امتیازها:</b> امتیازهای تأییدشده و دعوت‌های خودت را ببین.\n\nبرای مدیریت گروه، ربات را به گروه اضافه کن و دستورات را همان‌جا اجرا کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"⬅️ بازگشت",callback_data:"menu:home"}]]}});
-    if(action==="referralchannels") { if(!isSuperuser(q.from.id)) return tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"دسترسی محدود است.",show_alert:true}); return sudoReferralChannels(env,chatId,q.message.message_id); }
-    if(action==="groups"||action==="referralstats"||action==="referralreview") {
-      if(!isSuperuser(q.from.id)) return send(env,chatId,"این بخش فقط برای سودوی ربات فعال است.");
-      try {
-        if(action==="referralreview") { const review=await sudoReferralReviewText(env); return tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:review.text,parse_mode:"HTML",reply_markup:{inline_keyboard:review.keyboard}}); }
-        const text=action==="groups" ? await sudoGroupsText(env) : await sudoReferralStatsText(env);
-        return tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text,parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"⬅️ بازگشت به پنل مدیریت",callback_data:"menu:admin"}]]}});
-      } catch(e) { return send(env,chatId,"خطا در دریافت اطلاعات: "+escapeHtml(e?.message||"خطای نامشخص")); }
-    }
+    if(action==="managegroups")return tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🛠 <b>مدیریت گروه‌ها</b>\n\nگروهی را انتخاب کن که در آن ادمین هستی.",parse_mode:"HTML",reply_markup:{inline_keyboard:await manageGroupsKeyboard(env,q.from.id)}});
+    if(action==="help")return tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:fullHelpText(),parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"🛠 مدیریت گروه‌ها",callback_data:"menu:managegroups"}],[{text:"⬅️ بازگشت",callback_data:"menu:home"}]]}});
+    if(action==="groups"){if(!isSuperuser(q.from.id))return send(env,chatId,"این بخش فقط برای سودوی ربات فعال است.");return tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:await sudoGroupsText(env),parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"⬅️ بازگشت",callback_data:"menu:admin"}]]}});}
     if(action==="post") return tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📢 <b>انتشار پست</b>\n\nبرای شروع، دستور /post را ارسال کن و کانال مقصد را انتخاب کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"⬅️ بازگشت به پنل مدیریت",callback_data:"menu:admin"}]]}});
     return true;
   }
-  if(data.startsWith("rv:")) {
-    if(!isSuperuser(q.from.id)){await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط سودو اجازه دسترسی دارد.",show_alert:true});return true;}
-    await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
-    const id=data.slice(3),view=id==="list"?await sudoReferralReviewText(env):await sudoReferralDetail(env,id);
-    return tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:view.text,parse_mode:"HTML",reply_markup:{inline_keyboard:view.keyboard}});
-  }
-  if(data.startsWith("rc:")) {
-    if(!isSuperuser(q.from.id)){await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط سودو اجازه تغییر این تنظیم را دارد.",show_alert:true});return true;}
-    const channelId=data.slice(3);
-    if(!/^-?\d+$/.test(channelId)){await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"شناسه کانال نامعتبر است.",show_alert:true});return true;}
-    const current=await env.DB.prepare("SELECT enabled FROM referral_channel_settings WHERE channel_id=?").bind(channelId).first();
-    const enabled=current?Number(current.enabled)===0:true;
-    await env.DB.prepare("INSERT INTO referral_channel_settings(channel_id,enabled,updated_at) VALUES(?,?,?) ON CONFLICT(channel_id) DO UPDATE SET enabled=excluded.enabled,updated_at=excluded.updated_at").bind(channelId,enabled?1:0,Math.floor(Date.now()/1000)).run();
-    await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:enabled?"کانال برای رفرال فعال شد.":"کانال از رفرال غیرفعال شد."});
-    try { await sudoReferralChannels(env,q.message.chat.id,q.message.message_id); }
-    catch(e) { console.log("referral channel panel error",e?.message||String(e)); await send(env,q.message.chat.id,"خطا در بارگذاری کانال‌های رفرال: "+escapeHtml(e?.message||"خطای نامشخص")); }
-    return true;
-  }
-  if(data.startsWith("r:")){
-    const parts=data.split(":"),action=parts[1],joinedId=parts[2],channelId=parts[3];
-    if(!isSuperuser(q.from.id)){await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط سودو اجازه بررسی رفرال را دارد.",show_alert:true});return true;}
-    if(!["approve","reject"].includes(action)||!joinedId||!channelId){await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"درخواست نامعتبر است.",show_alert:true});return true;}
-    const status=action==="approve"?"approved":"rejected";
-    const result=await env.DB.prepare("UPDATE referral_events SET status=? WHERE channel_id=? AND joined_user_id=? AND status='pending'").bind(status,String(channelId),String(joinedId)).run();
-    if(Number(result?.meta?.changes||0)>0){
-      const row=await env.DB.prepare("SELECT referrer_id FROM referral_events WHERE channel_id=? AND joined_user_id=?").bind(String(channelId),String(joinedId)).first();
-      try{await send(env,row.referrer_id,action==="approve"?"✅ رفرال تأیید شد و ۲ امتیاز به حسابت اضافه شد.":"❌ درخواست رفرال توسط سودو رد شد.");}catch{}
-      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:action==="approve"?"تأیید شد؛ ۲ امتیاز ثبت شد.":"رفرال رد شد."});
-      const refreshed=await sudoReferralDetail(env,row.referrer_id);
-      await tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:refreshed.text,parse_mode:"HTML",reply_markup:{inline_keyboard:refreshed.keyboard}});
-    }else await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این درخواست قبلاً بررسی شده است.",show_alert:true});
-    return true;
-  }
+  if(data.startsWith("mg:")){const id=data.slice(3),v=await groupManagementKeyboard(env,id,q.from.id);if(!v){await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط ادمین همان گروه.",show_alert:true});return true;}await tg(env,"answerCallbackQuery",{callback_query_id:q.id});return tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:"🛠 <b>مدیریت گروه</b>\n\n<b>"+escapeHtml(v.title)+"</b>\n<code>"+escapeHtml(id)+"</code>\n\nبخش موردنظر را انتخاب کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:v.keyboard}});}
+  if(data.startsWith("ml:")){const p=data.split(":"),id=p[1],kind=p[2];if(!["mute","restriction","ban"].includes(kind)||!(await isAdmin(env,id,q.from.id))){await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"دسترسی ندارید یا درخواست نامعتبر است.",show_alert:true});return true;}const t=await moderationListText(env,id,kind);await tg(env,"answerCallbackQuery",{callback_query_id:q.id});return tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:t,parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"⬅️ بازگشت",callback_data:"mg:"+id}]]}});}
+  if(data.startsWith("mgpanel:")){const id=data.slice(8);if(!(await isAdmin(env,id,q.from.id))){await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط ادمین همان گروه.",show_alert:true});return true;}await tg(env,"answerCallbackQuery",{callback_query_id:q.id});return tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:"⚙️ پنل تنظیمات گروه",reply_markup:panelKeyboard(await config(env,id))});}
+  if(data.startsWith("mgstats:")){const id=data.slice(8);if(!(await isAdmin(env,id,q.from.id))){await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط ادمین همان گروه.",show_alert:true});return true;}const t=await env.DB.prepare("SELECT COALESCE(SUM(messages),0) AS messages,COUNT(*) AS users FROM group_stats WHERE chat_id=?").bind(String(id)).first();await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:(t?.messages||0)+" پیام | "+(t?.users||0)+" کاربر",show_alert:true});return true;}
   if(data.startsWith("b:")){
     const chatId=q.message?.chat?.id,parts=data.split(":"),action=parts[1],userId=Number(parts[2]);
     if(!chatId||!Number.isSafeInteger(userId)){await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"درخواست نامعتبر است.",show_alert:true});return true;}
@@ -826,12 +793,12 @@ async function applyWarningPolicy(env,chatId,user,count) {
   const cfg=await config(env,chatId), muteAt=Number(cfg.warnMuteAt||3), longAt=Number(cfg.warnLongAt||5);
   const shortMinutes=Number(cfg.warnMuteMinutes||10), longMinutes=Number(cfg.warnLongMinutes||60);
   if(count>=longAt) {
-    await tg(env,"restrictChatMember",{chat_id:chatId,user_id:user.id,permissions:{can_send_messages:false},until_date:Math.floor(Date.now()/1000)+longMinutes*60});
+    const until=Math.floor(Date.now()/1000)+longMinutes*60;await tg(env,"restrictChatMember",{chat_id:chatId,user_id:user.id,permissions:{can_send_messages:false},until_date:until});await trackModeration(env,chatId,user,"mute",true,"سکوت خودکار به‌دلیل اخطار",until);
     await clearWarnings(env,chatId,user.id);
     return "حد نصاب "+longAt+" اخطار؛ سکوت "+longMinutes+" دقیقه‌ای اعمال شد و شمارنده پاک شد.";
   }
   if(count>=muteAt) {
-    await tg(env,"restrictChatMember",{chat_id:chatId,user_id:user.id,permissions:{can_send_messages:false},until_date:Math.floor(Date.now()/1000)+shortMinutes*60});
+    const until=Math.floor(Date.now()/1000)+shortMinutes*60;await tg(env,"restrictChatMember",{chat_id:chatId,user_id:user.id,permissions:{can_send_messages:false},until_date:until});await trackModeration(env,chatId,user,"mute",true,"سکوت خودکار به‌دلیل اخطار",until);
     return "حد نصاب "+muteAt+" اخطار؛ سکوت "+shortMinutes+" دقیقه‌ای اعمال شد.";
   }
   return "اخطار "+count+"/"+longAt;
@@ -880,7 +847,7 @@ async function handleCommand(env, ctx, msg, cmd) {
         permissions: { can_send_messages: false },
         ...(until ? { until_date: until } : {}),
       });
-      await audit(env,chatId,"کاربر "+u.id+" میوت شد؛ مدت: "+(args[0]||"۳۰ دقیقه"));
+      await trackModeration(env,chatId,u,"mute",true,"سکوت دستی",until||null);\n      await audit(env,chatId,"کاربر "+u.id+" میوت شد؛ مدت: "+(args[0]||"۳۰ دقیقه"));
       return reply(duration ? `${mention(u)} برای ${args[0] || "۳۰ دقیقه"} میوت شد.` : `${mention(u)} دائمی میوت شد.`, { parse_mode: "HTML" });
     }
     case "ban": {
@@ -897,7 +864,7 @@ async function handleCommand(env, ctx, msg, cmd) {
         case "unmute": {
       if (!u) return reply( "روی پیام کاربر ریپلای کن.");
       await tg(env, "restrictChatMember", { chat_id: chatId, user_id: u.id, permissions: FULL_PERMISSIONS });
-      await audit(env,chatId,"کاربر "+u.id+" آنمیوت شد.");
+      await trackModeration(env,chatId,u,"mute",false,"رفع سکوت",null);\n      await trackModeration(env,chatId,u,"restriction",false,"رفع محدودیت",null);\n      await audit(env,chatId,"کاربر "+u.id+" آنمیوت شد.");
       return reply( `${mention(u)} آنمیوت شد.`, { parse_mode: "HTML" });
     }
     case "lock":
@@ -1600,19 +1567,7 @@ async function welcome(env,msg) {
   }
 }
 
-function privateMenuKeyboard(userId) {
-  const rows = [
-    [{text:"🔗 لینک رفرال من",callback_data:"menu:referral"},{text:"⭐ امتیازهای من",callback_data:"menu:points"}],
-    [{text:"📖 راهنمای ربات",callback_data:"menu:help"}]
-  ];
-  if (isSuperuser(userId)) {
-    rows.push([{text:"👥 فهرست گروه‌ها",callback_data:"menu:groups"},{text:"🏆 آمار رفرال",callback_data:"menu:referralstats"}]);
-    rows.push([{text:"🧾 بررسی رفرال‌ها",callback_data:"menu:referralreview"}]);
-    rows.push([{text:"🎯 کانال‌های رفرال",callback_data:"menu:referralchannels"}]);
-    rows.push([{text:"📢 انتشار پست",callback_data:"menu:post"}]);
-  }
-  return {inline_keyboard:rows};
-}
+function privateMenuKeyboard(userId){const rows=[[{text:"📖 راهنمای کامل ربات",callback_data:"menu:help"}],[{text:"🛠 مدیریت گروه‌ها",callback_data:"menu:managegroups"}]];if(isSuperuser(userId))rows.push([{text:"👥 فهرست گروه‌های شناخته‌شده",callback_data:"menu:groups"},{text:"📢 انتشار پست",callback_data:"menu:post"}]);return{inline_keyboard:rows};}
 async function showPrivateMenu(env,chatId,userId,firstName,isFirstStart=false) {
   const text = isFirstStart
     ? "سلام، به آنتی لینک خوش آمدید 👋\n\nاز دکمه‌های زیر برای استفاده از امکانات ربات استفاده کن."
