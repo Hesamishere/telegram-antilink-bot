@@ -1,0 +1,304 @@
+const BOT_API = (token, method) => `https://api.telegram.org/bot${token}/${method}`;
+const APP_URL = "https://hesamishere.github.io/spean-wheel/";
+
+async function telegram(env, method, payload = {}) {
+  const response = await fetch(BOT_API(env.BOT_TOKEN, method), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json();
+  if (!result.ok) throw new Error(result.description || "Telegram API error");
+  return result.result;
+}
+
+async function ensureWheelTable(env) {
+  await env.DB.prepare(`
+    CREATE TABLE IF NOT EXISTS wheel_sessions (
+      id TEXT PRIMARY KEY,
+      chat_id TEXT NOT NULL,
+      creator_id TEXT NOT NULL,
+      creator_name TEXT NOT NULL,
+      participants_json TEXT NOT NULL DEFAULT '[]',
+      equal_points INTEGER NOT NULL DEFAULT 1,
+      status TEXT NOT NULL DEFAULT 'open',
+      winner_index INTEGER,
+      winner_name TEXT,
+      created_at INTEGER NOT NULL,
+      spun_at INTEGER
+    )
+  `).run();
+}
+
+function escapeHtml(value) {
+  return String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+}
+
+function base64Url(value) {
+  const bytes = new TextEncoder().encode(value);
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/g, "");
+}
+
+async function makeLaunchLink(env, sessionId, apiOrigin) {
+  const me = await telegram(env, "getMe");
+  const payload = base64Url(JSON.stringify({ s: sessionId, a: apiOrigin }));
+  return `https://t.me/${me.username}?startapp=${payload}`;
+}
+
+async function createWheelSession(env, chatId, creator, apiOrigin, privateChatId = null) {
+  await ensureWheelTable(env);
+  if (!creator?.id) throw new Error("شناسه سازنده گردونه مشخص نیست.");
+  const id = crypto.randomUUID().replaceAll("-", "");
+  const creatorName = [creator.first_name, creator.last_name].filter(Boolean).join(" ") || "سازنده";
+  const now = Math.floor(Date.now() / 1000);
+  await env.DB.prepare(
+    "INSERT INTO wheel_sessions(id,chat_id,creator_id,creator_name,participants_json,equal_points,status,created_at) VALUES(?,?,?,?,?,1,'open',?)"
+  ).bind(id, String(chatId), String(creator.id), creatorName, "[]", now).run();
+
+  const link = await makeLaunchLink(env, id, apiOrigin);
+  const title = await telegram(env, "getChat", { chat_id: chatId }).then(c => c.title || "گروه").catch(() => "گروه");
+  const keyboard = { inline_keyboard: [[{ text: "🎡 باز کردن گردونه", url: link }]] };
+  const groupText = "🎡 <b>گردونه جدید ساخته شد!</b>\n\nسازنده: " +
+    escapeHtml(creatorName) + "\nشرکت‌کننده‌ها و Pointها را در گردونه تنظیم کنید.\n\nفقط سازنده این گردونه می‌تواند آن را ویرایش یا بچرخاند.";
+  await telegram(env, "sendMessage", {
+    chat_id: chatId, text: groupText, parse_mode: "HTML", reply_markup: keyboard
+  });
+
+  if (privateChatId && String(privateChatId) !== String(chatId)) {
+    await telegram(env, "sendMessage", {
+      chat_id: privateChatId,
+      text: "گردونه برای «" + escapeHtml(title) + "» ساخته شد. از اینجا می‌توانی شرکت‌کننده‌ها را تنظیم و گردونه را بچرخانی.",
+      parse_mode: "HTML", reply_markup: keyboard
+    }).catch(() => {});
+  } else if (String(chatId) !== String(creator.id)) {
+    await telegram(env, "sendMessage", {
+      chat_id: creator.id,
+      text: "گردونه گروه «" + escapeHtml(title) + "» آماده است. برای مدیریت و چرخاندن آن از دکمه زیر استفاده کن.",
+      parse_mode: "HTML", reply_markup: keyboard
+    }).catch(() => {});
+  }
+  return { id, link };
+}
+
+async function createWheelPicker(env, msg) {
+  const userId = String(msg.from.id);
+  const rows = await env.DB.prepare(
+    "SELECT DISTINCT chat_id FROM group_users WHERE user_id=? ORDER BY chat_id DESC LIMIT 50"
+  ).bind(userId).all();
+  const buttons = [];
+  for (const row of rows.results || []) {
+    try {
+      const member = await telegram(env, "getChatMember", { chat_id: row.chat_id, user_id: msg.from.id });
+      if (!["administrator", "creator"].includes(member.status)) continue;
+      const chat = await telegram(env, "getChat", { chat_id: row.chat_id });
+      buttons.push([{ text: "🎡 " + (chat.title || "گروه"), callback_data: "wheel:group:" + row.chat_id }]);
+    } catch {}
+  }
+  if (!buttons.length) {
+    return telegram(env, "sendMessage", {
+      chat_id: msg.chat.id,
+      text: "گروهی پیدا نکردم که در آن ادمین باشی و ربات هم قبلاً فعالیتت را ثبت کرده باشد. یک‌بار در گروه موردنظر پیام بفرست و دوباره /spin را اجرا کن."
+    });
+  }
+  buttons.push([{ text: "✖️ انصراف", callback_data: "wheel:cancel" }]);
+  return telegram(env, "sendMessage", {
+    chat_id: msg.chat.id,
+    text: "گردونه را برای کدام گروه بسازم؟",
+    reply_markup: { inline_keyboard: buttons }
+  });
+}
+
+async function verifyInitData(initData, botToken) {
+  if (!initData || !botToken) throw new Error("احراز هویت تلگرام در دسترس نیست.");
+  const params = new URLSearchParams(initData);
+  const receivedHash = params.get("hash");
+  const authDate = Number(params.get("auth_date") || 0);
+  if (!receivedHash || !authDate || Math.floor(Date.now() / 1000) - authDate > 86400) {
+    throw new Error("اطلاعات ورود تلگرام نامعتبر یا منقضی شده است.");
+  }
+  const checkString = [...params.entries()]
+    .filter(([key]) => key !== "hash")
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, value]) => key + "=" + value)
+    .join("\n");
+
+  const encoder = new TextEncoder();
+  const webAppKey = await crypto.subtle.importKey(
+    "raw", encoder.encode("WebAppData"), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
+  );
+  const secret = await crypto.subtle.sign("HMAC", webAppKey, encoder.encode(botToken));
+  const signingKey = await crypto.subtle.importKey(
+    "raw", secret, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
+  );
+  const digest = await crypto.subtle.sign("HMAC", signingKey, encoder.encode(checkString));
+  const actualHash = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, "0")).join("");
+  if (actualHash !== receivedHash) throw new Error("اعتبار ورود تلگرام تأیید نشد.");
+
+  const userValue = params.get("user");
+  if (!userValue) throw new Error("اطلاعات کاربر تلگرام وجود ندارد.");
+  return JSON.parse(userValue);
+}
+
+function corsHeaders(origin) {
+  const allowed = "https://hesamishere.github.io";
+  return {
+    "access-control-allow-origin": origin === allowed ? allowed : allowed,
+    "access-control-allow-methods": "GET, POST, OPTIONS",
+    "access-control-allow-headers": "content-type",
+    "vary": "Origin"
+  };
+}
+
+function jsonResponse(data, status, origin) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8", ...corsHeaders(origin) }
+  });
+}
+
+function randomBelow(max) {
+  const range = 0x100000000;
+  const limit = Math.floor(range / max) * max;
+  const buffer = new Uint32Array(1);
+  let value;
+  do { crypto.getRandomValues(buffer); value = buffer[0]; } while (value >= limit);
+  return value % max;
+}
+
+async function getWheel(env, id, user) {
+  const row = await env.DB.prepare("SELECT * FROM wheel_sessions WHERE id=?").bind(id).first();
+  if (!row) return null;
+  let participants = [];
+  try { participants = JSON.parse(row.participants_json || "[]"); } catch {}
+  return {
+    id: row.id,
+    chatId: row.chat_id,
+    creatorId: row.creator_id,
+    creatorName: row.creator_name,
+    participants,
+    equalPoints: Number(row.equal_points) !== 0,
+    status: row.status,
+    winnerIndex: row.winner_index,
+    winnerName: row.winner_name,
+    isCreator: String(user.id) === String(row.creator_id)
+  };
+}
+
+export async function handleWheelApi(request, env) {
+  const origin = request.headers.get("Origin") || "";
+  if (request.method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: corsHeaders(origin) });
+  }
+  try {
+    await ensureWheelTable(env);
+    const url = new URL(request.url);
+    const initData = request.headers.get("X-Telegram-Init-Data") || "";
+    const user = await verifyInitData(initData, env.BOT_TOKEN);
+
+    if (request.method === "GET" && url.pathname === "/api/wheel/session") {
+      const id = (url.searchParams.get("id") || "").replace(/[^a-f0-9]/gi, "").slice(0, 40);
+      if (!id) return jsonResponse({ error: "شناسه گردونه نامعتبر است." }, 400, origin);
+      const wheel = await getWheel(env, id, user);
+      if (!wheel) return jsonResponse({ error: "گردونه پیدا نشد." }, 404, origin);
+      return jsonResponse({ wheel }, 200, origin);
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/wheel/save") {
+      const body = await request.json();
+      const id = String(body.id || "").replace(/[^a-f0-9]/gi, "").slice(0, 40);
+      const row = await env.DB.prepare("SELECT creator_id,status FROM wheel_sessions WHERE id=?").bind(id).first();
+      if (!row) return jsonResponse({ error: "گردونه پیدا نشد." }, 404, origin);
+      if (String(row.creator_id) !== String(user.id)) return jsonResponse({ error: "فقط سازنده گردونه اجازه ویرایش دارد." }, 403, origin);
+      if (row.status !== "open") return jsonResponse({ error: "این گردونه قبلاً چرخانده شده است." }, 409, origin);
+
+      const raw = Array.isArray(body.participants) ? body.participants : [];
+      if (raw.length > 50) return jsonResponse({ error: "حداکثر ۵۰ شرکت‌کننده مجاز است." }, 400, origin);
+      const participants = raw.map(item => ({
+        name: String(item?.name || "").trim().slice(0, 28),
+        weight: Math.max(1, Math.min(10, Math.round(Number(item?.weight) || 1)))
+      })).filter(item => item.name);
+      if (participants.length !== raw.length) return jsonResponse({ error: "نام شرکت‌کننده‌ها نباید خالی باشد." }, 400, origin);
+      const equalPoints = body.equalPoints !== false;
+      await env.DB.prepare(
+        "UPDATE wheel_sessions SET participants_json=?,equal_points=? WHERE id=? AND creator_id=? AND status='open'"
+      ).bind(JSON.stringify(participants), equalPoints ? 1 : 0, id, String(user.id)).run();
+      return jsonResponse({ ok: true }, 200, origin);
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/wheel/spin") {
+      const body = await request.json();
+      const id = String(body.id || "").replace(/[^a-f0-9]/gi, "").slice(0, 40);
+      const row = await env.DB.prepare("SELECT * FROM wheel_sessions WHERE id=?").bind(id).first();
+      if (!row) return jsonResponse({ error: "گردونه پیدا نشد." }, 404, origin);
+      if (String(row.creator_id) !== String(user.id)) return jsonResponse({ error: "فقط سازنده گردونه می‌تواند آن را بچرخاند." }, 403, origin);
+      if (row.status !== "open") return jsonResponse({ error: "این گردونه قبلاً چرخانده شده است." }, 409, origin);
+
+      let participants = [];
+      try { participants = JSON.parse(row.participants_json || "[]"); } catch {}
+      if (participants.length < 2) return jsonResponse({ error: "برای چرخاندن گردونه حداقل دو نفر لازم است." }, 400, origin);
+      const equalPoints = Number(row.equal_points) !== 0;
+      const total = participants.reduce((sum, p) => sum + (equalPoints ? 1 : Number(p.weight || 1)), 0);
+      let pick = randomBelow(total);
+      let winnerIndex = 0;
+      for (let i = 0; i < participants.length; i++) {
+        pick -= equalPoints ? 1 : Number(participants[i].weight || 1);
+        if (pick < 0) { winnerIndex = i; break; }
+      }
+      const winnerName = participants[winnerIndex].name;
+      const update = await env.DB.prepare(
+        "UPDATE wheel_sessions SET status='spun',winner_index=?,winner_name=?,spun_at=? WHERE id=? AND creator_id=? AND status='open'"
+      ).bind(winnerIndex, winnerName, Math.floor(Date.now() / 1000), id, String(user.id)).run();
+      if (!update.meta || update.meta.changes !== 1) return jsonResponse({ error: "این گردونه هم‌زمان توسط سازنده چرخانده شده است." }, 409, origin);
+
+      const safeName = escapeHtml(winnerName);
+      const appLink = await makeLaunchLink(env, id, new URL(request.url).origin);
+      await telegram(env, "sendMessage", {
+        chat_id: row.chat_id,
+        text: "🏆 <b>نتیجه گردونه</b>\n\nبرنده: <b>" + safeName + "</b>\n\n🎡 برای مشاهده گردونه و نتیجه:",
+        parse_mode: "HTML",
+        reply_markup: { inline_keyboard: [[{ text: "مشاهده گردونه", url: appLink }]] }
+      });
+      return jsonResponse({ ok: true, winnerIndex, winnerName }, 200, origin);
+    }
+
+    return jsonResponse({ error: "مسیر پیدا نشد." }, 404, origin);
+  } catch (error) {
+    return jsonResponse({ error: String(error?.message || "خطای سرور").slice(0, 220) }, 400, origin);
+  }
+}
+
+export async function handleWheelCallback(env, update, apiOrigin) {
+  const query = update.callback_query;
+  const data = String(query?.data || "");
+  if (!data.startsWith("wheel:")) return false;
+  await telegram(env, "answerCallbackQuery", { callback_query_id: query.id });
+  if (data === "wheel:cancel") {
+    await telegram(env, "editMessageText", {
+      chat_id: query.message.chat.id, message_id: query.message.message_id, text: "ساخت گردونه لغو شد."
+    });
+    return true;
+  }
+  if (data.startsWith("wheel:group:")) {
+    const chatId = data.slice("wheel:group:".length);
+    try {
+      const member = await telegram(env, "getChatMember", { chat_id: chatId, user_id: query.from.id });
+      if (!["administrator", "creator"].includes(member.status)) {
+        await telegram(env, "sendMessage", { chat_id: query.message.chat.id, text: "فقط ادمین همان گروه می‌تواند گردونه بسازد." });
+        return true;
+      }
+      await createWheelSession(env, chatId, query.from, apiOrigin, query.message.chat.id);
+      await telegram(env, "editMessageText", {
+        chat_id: query.message.chat.id, message_id: query.message.message_id, text: "گردونه ساخته شد و لینک مدیریت برایت ارسال شد."
+      });
+    } catch (error) {
+      await telegram(env, "sendMessage", {
+        chat_id: query.message.chat.id, text: "ساخت گردونه ناموفق بود: " + escapeHtml(error?.message || "خطای نامشخص")
+      });
+    }
+    return true;
+  }
+  return true;
+}
