@@ -81,6 +81,7 @@ function hasLink(msg) {
 const COMMAND_ALIASES = {
   start: ["شروع"], help: ["راهنما","کمک"], post: ["ارسال"], publish: ["انتشار"], cancel: ["لغو"],
   groups: ["گروه‌ها","گروهها","گپ‌ها","گپها"], groupinfo: ["اطلاعات_گروه","گروه"],
+  referral: ["رفرال","معرفی"], points: ["امتیاز"], referralstats: ["آمار_رفرال","آماررفرال","امتیازها"],
   mute: ["سکوت","میوت"], unmute: ["رفع_سکوت","آنمیوت"],
   lock: ["قفل"], unlock: ["بازکردن_قفل","رفع_قفل"],
   tag: ["لقب"], untag: ["حذف_لقب"], ban: ["بن","اخراج"], unban: ["آنبن","رفع_بن"], joke: ["جوک"], bio: ["بیو","بیوجنراتور"],
@@ -93,7 +94,7 @@ const COMMAND_ALIASES = {
   spin: ["چرخش","اسپین"], panel: ["پنل","تنظیمات"], stats: ["آمار"], antispam: ["ضداسپم"], antiraid: ["ضدریل"], captcha: ["کپچا"], setlog: ["تنظیم_گزارش"], setrules: ["تنظیم_قوانین"], schedule: ["زمانبندی","زمان‌بندی"], locks: ["قفل‌ها"], warnsettings: ["تنظیم_اخطار"], setwelcomephoto: ["تنظیم_عکس_خوشامد"], link: ["لینک","لینک_گروه"], newlink: ["لینک_جدید"], groupinfo: ["اطلاعات_گروه","گروه"], admins: ["ادمین‌ها","مدیران"], members: ["اعضا","تعداد_اعضا"], rules: ["قوانین"], report: ["گزارش"], pin: ["سنجاق"], unpin: ["برداشتن_سنجاق"], purge: ["پاکسازی"], coin: ["سکه","شیر_یا_خط"], dice: ["تاس"], "8ball": ["هشت_توپ"], leaderboard: ["برترین‌ها","فعال‌ترین‌ها"]
 };
 const COMMANDS = new Set([
-  "start","help","post","publish","cancel","groups","mute","unmute","lock","unlock","tag","untag","ban","unban","joke","bio","vip","unvip",
+  "start","help","post","publish","cancel","groups","referral","points","referralstats","mute","unmute","lock","unlock","tag","untag","ban","unban","joke","bio","vip","unvip",
   "viplist","setwelcome","setchannel","antilink","antiswear","welcome",
   "ping","price","dollar","market","warn","warnings","resetwarn","id","spin","panel","stats","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","8ball","leaderboard"
 ]);
@@ -150,10 +151,109 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS captcha_pending (token TEXT PRIMARY KEY, chat_id TEXT NOT NULL, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS scheduled_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL, text TEXT NOT NULL, send_at INTEGER NOT NULL, created_by TEXT NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS channel_sessions (user_id TEXT PRIMARY KEY, group_id TEXT NOT NULL, created_at INTEGER NOT NULL)"),
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS known_groups (chat_id TEXT PRIMARY KEY, title TEXT, username TEXT, type TEXT, bot_status TEXT, updated_at INTEGER NOT NULL)")
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS known_groups (chat_id TEXT PRIMARY KEY, title TEXT, username TEXT, type TEXT, bot_status TEXT, updated_at INTEGER NOT NULL)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS referral_links (invite_link TEXT PRIMARY KEY, channel_id TEXT NOT NULL, referrer_id TEXT NOT NULL, referrer_name TEXT, referrer_username TEXT, created_at INTEGER NOT NULL, UNIQUE(channel_id,referrer_id))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS referral_events (channel_id TEXT NOT NULL, joined_user_id TEXT NOT NULL, referrer_id TEXT NOT NULL, invite_link TEXT NOT NULL, points INTEGER NOT NULL DEFAULT 2, joined_at INTEGER NOT NULL, PRIMARY KEY(channel_id,joined_user_id))"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS referral_events_referrer ON referral_events(referrer_id,joined_at)")
   ]);
   featureTablesReady = true;
 }
+
+async function createReferralLinks(env,msg,webhookUrl) {
+  const rows=await env.DB.prepare("SELECT config_json FROM group_settings").all();
+  const channels=new Map();
+  for(const row of rows.results||[]) {
+    try {
+      const cfg=JSON.parse(row.config_json||"{}");
+      if(cfg.channel) channels.set(String(cfg.channel),cfg.channel_username||"");
+    } catch {}
+  }
+  if(!channels.size) return send(env,msg.chat.id,"هنوز هیچ کانالی برای ربات تنظیم نشده. ابتدا در گروه دستور /setchannel را اجرا کن.");
+  try {
+    await tg(env,"setWebhook",{
+      url:webhookUrl,
+      secret_token:env.WEBHOOK_SECRET,
+      allowed_updates:["message","callback_query","my_chat_member","chat_member"]
+    });
+  } catch(e) {
+    console.log("enable chat_member updates error",e?.message||String(e));
+    return send(env,msg.chat.id,"❌ نتونستم دریافت رویداد عضویت کانال را فعال کنم. دوباره کمی بعد /referral را بزن.\n"+escapeHtml(e?.message||"خطای تلگرام"));
+  }
+  const buttons=[];
+  const lines=["🔗 لینک اختصاصی دعوت تو آماده است. هر عضو جدیدی که با لینک زیر وارد کانال شود، ۲ امتیاز برایت ثبت می‌کند:",""];
+  for(const [channelId,username] of channels) {
+    try {
+      const existing=await env.DB.prepare("SELECT invite_link FROM referral_links WHERE channel_id=? AND referrer_id=?").bind(channelId,String(msg.from.id)).first();
+      let inviteLink=existing?.invite_link;
+      let title=username||channelId;
+      try { const chat=await tg(env,"getChat",{chat_id:channelId}); title=chat.title||title; } catch {}
+      if(!inviteLink) {
+        const member=await tg(env,"getChatMember",{chat_id:channelId,user_id:(await tg(env,"getMe",{})).id});
+        if(member.status!=="administrator"||member.can_invite_users===false) {
+          lines.push("⚠️ "+escapeHtml(title)+": ربات باید ادمین کانال و دارای دسترسی دعوت کاربران باشد.");
+          continue;
+        }
+        const created=await tg(env,"createChatInviteLink",{
+          chat_id:channelId,
+          name:("ref-"+String(msg.from.id)).slice(0,32)
+        });
+        inviteLink=created.invite_link;
+        await env.DB.prepare("INSERT INTO referral_links(invite_link,channel_id,referrer_id,referrer_name,referrer_username,created_at) VALUES(?,?,?,?,?,?)")
+          .bind(inviteLink,channelId,String(msg.from.id),[msg.from.first_name,msg.from.last_name].filter(Boolean).join(" "),msg.from.username||null,Math.floor(Date.now()/1000)).run();
+      }
+      buttons.push([{text:"📣 "+title,url:inviteLink}]);
+      lines.push("• "+escapeHtml(title)+": لینک اختصاصی در دکمه زیر");
+    } catch(e) {
+      console.log("referral link error",channelId,e?.message||String(e));
+      lines.push("⚠️ "+escapeHtml(title)+": ساخت لینک ناموفق بود؛ دسترسی Invite Users ربات را بررسی کن.");
+    }
+  }
+  if(!buttons.length) return send(env,msg.chat.id,lines.join("\n"));
+  return send(env,msg.chat.id,lines.join("\n"),{reply_markup:{inline_keyboard:buttons}});
+}
+async function referralPointsText(env,userId) {
+  const row=await env.DB.prepare("SELECT COUNT(*) AS referrals,COALESCE(SUM(points),0) AS points FROM referral_events WHERE referrer_id=?").bind(String(userId)).first();
+  return "⭐ امتیازهای رفرال تو\n\nدعوت موفق: "+Number(row?.referrals||0)+" نفر\nامتیاز: "+Number(row?.points||0);
+}
+async function sudoReferralStatsText(env) {
+  const rows=await env.DB.prepare(
+    "SELECT l.referrer_id,MAX(l.referrer_name) AS referrer_name,MAX(l.referrer_username) AS referrer_username,"+
+    "COUNT(e.joined_user_id) AS referrals,COALESCE(SUM(e.points),0) AS points "+
+    "FROM referral_links l LEFT JOIN referral_events e ON e.referrer_id=l.referrer_id "+
+    "GROUP BY l.referrer_id ORDER BY points DESC,referrals DESC LIMIT 100"
+  ).all();
+  if(!rows.results?.length) return "هنوز هیچ کاربری لینک رفرال نساخته است.";
+  const total=await env.DB.prepare("SELECT COUNT(*) AS referrals,COALESCE(SUM(points),0) AS points FROM referral_events").first();
+  const lines=["🏆 آمار کلی رفرال","کل دعوت‌های موفق: "+Number(total?.referrals||0),"کل امتیازها: "+Number(total?.points||0),"","رتبه‌بندی کاربران:"];
+  for(let i=0;i<rows.results.length;i++){
+    const r=rows.results[i];
+    const label=r.referrer_name||"کاربر";
+    const username=r.referrer_username?" (@"+r.referrer_username+")":"";
+    lines.push((i+1)+". "+escapeHtml(label)+username+" — "+Number(r.referrals||0)+" دعوت / "+Number(r.points||0)+" امتیاز · ID: "+r.referrer_id);
+  }
+  return lines.join("\n");
+}
+async function recordReferralJoin(env,update) {
+  const member=update.chat_member;
+  if(!member?.chat||member.chat.type!=="channel") return;
+  const joined=member.new_chat_member?.user;
+  if(!joined||joined.is_bot||!member.invite_link?.invite_link) return;
+  const old=member.old_chat_member||{};
+  const next=member.new_chat_member||{};
+  const wasMember=["member","administrator","creator"].includes(old.status)||(old.status==="restricted"&&old.is_member===true);
+  const isMember=["member","administrator","creator"].includes(next.status)||(next.status==="restricted"&&next.is_member===true);
+  if(wasMember||!isMember) return;
+  const link=member.invite_link.invite_link;
+  const referral=await env.DB.prepare("SELECT referrer_id FROM referral_links WHERE channel_id=? AND invite_link=?").bind(String(member.chat.id),link).first();
+  if(!referral||String(referral.referrer_id)===String(joined.id)) return;
+  const inserted=await env.DB.prepare(
+    "INSERT OR IGNORE INTO referral_events(channel_id,joined_user_id,referrer_id,invite_link,points,joined_at) VALUES(?,?,?,?,2,?)"
+  ).bind(String(member.chat.id),String(joined.id),String(referral.referrer_id),link,Math.floor(Date.now()/1000)).run();
+  if(Number(inserted?.meta?.changes||0)>0) {
+    try { await send(env,referral.referrer_id,"🎉 یک عضو جدید با لینک تو وارد کانال شد!\n+۲ امتیاز به حسابت اضافه شد."); } catch {}
+  }
+}
+
 async function rememberKnownGroup(env, chat, botStatus = null) {
   if (!chat?.id || !["group","supergroup"].includes(chat.type)) return;
   await env.DB.prepare(
@@ -565,7 +665,7 @@ async function handleCommand(env, ctx, msg, cmd) {
       return reply(
         "سکوت 30m / 2h / 1d / دائمی · رفع_سکوت\nبن (ریپلای) · آنبن (ریپلای) · جوک · بیو\nقفل · بازکردن_قفل\nلقب @کاربر لقب · حذف_لقب\n" +
         "اخطار · اخطارها · پاک_اخطار · ویژه · حذف_ویژه · لیست_ویژه\nضدلینک روشن/خاموش · ضدفحش روشن/خاموش\n" +
-        "خوشامد روشن/خاموش · تنظیم_خوشامد متن · تنظیم_عکس_خوشامد\nتنظیم_قوانین URL · تنظیم_کانال @کانال · تنظیم_گزارش @کانال\nضداسپم · ضدریل · کپچا · پنل · قفل‌ها · آمار · زمانبندی · تنظیم_اخطار\nشناسه (ریپلای) · دلار · پینگ\nدر پیوی ربات /post یا /ارسال رو بزن تا پست کانال رو منتشر کنی. سودو: /groups برای فهرست گروه‌ها و /groupinfo شناسه برای جزئیات گروه. همه دستورها با نام انگلیسی یا فارسی، با یا بدون / کار می‌کنند. برای هدف‌گیری، ریپلای یا منشن کاربر را بعد از دستور بگذار.");
+        "خوشامد روشن/خاموش · تنظیم_خوشامد متن · تنظیم_عکس_خوشامد\nتنظیم_قوانین URL · تنظیم_کانال @کانال · تنظیم_گزارش @کانال\nضداسپم · ضدریل · کپچا · پنل · قفل‌ها · آمار · زمانبندی · تنظیم_اخطار\nشناسه (ریپلای) · دلار · پینگ\nدر پیوی ربات /post یا /ارسال برای انتشار پست، /referral برای لینک دعوت و /points برای امتیازها را بزن. سودو: /groups، /groupinfo و /referralstats. همه دستورها با نام انگلیسی یا فارسی، با یا بدون / کار می‌کنند. برای هدف‌گیری، ریپلای یا منشن کاربر را بعد از دستور بگذار.");
     case "mute": {
       if (!u) return reply("روی پیام کاربر ریپلای کن. مثال: mute 30m");
       const duration = parseDuration(args[0]);
@@ -1295,8 +1395,13 @@ async function welcome(env,msg) {
     if(cfg.welcome_photo) await tg(env,"sendPhoto",{chat_id:msg.chat.id,photo:cfg.welcome_photo,caption:text.slice(0,1024),...extra}); else await send(env,msg.chat.id,text,extra);
   }
 }
-async function processUpdate(env,ctx,update) {
+async function processUpdate(env,ctx,update,webhookUrl) {
   await ensureFeatureTables(env);
+  if (update.chat_member) {
+    try { await recordReferralJoin(env,update); }
+    catch(e) { console.log("referral join record error",e?.message||String(e)); }
+    return;
+  }
   if (update.my_chat_member?.chat) {
     try { await rememberKnownGroup(env,update.my_chat_member.chat,update.my_chat_member.new_chat_member?.status||null); }
     catch(e) { console.log("known group update error",e?.message||String(e)); }
@@ -1314,6 +1419,12 @@ async function processUpdate(env,ctx,update) {
   if (msg.chat?.type === "private") {
     if (!msg.from || msg.from.is_bot) return;
     const cmd = commandOf(msg.text || "");
+    if (cmd?.name === "referral") return createReferralLinks(env,msg,webhookUrl);
+    if (cmd?.name === "points") return send(env,msg.chat.id,await referralPointsText(env,msg.from.id));
+    if (cmd?.name === "referralstats") {
+      if (!isSuperuser(msg.from.id)) return send(env,msg.chat.id,"این دستور فقط برای سودوی ربات فعال است.");
+      return send(env,msg.chat.id,await sudoReferralStatsText(env),{parse_mode:"HTML"});
+    }
     if (cmd && ["groups","groupinfo"].includes(cmd.name)) {
       if (!isSuperuser(msg.from.id)) return send(env,msg.chat.id,"این دستور فقط برای سودوی ربات فعال است.");
       try {
@@ -1395,7 +1506,7 @@ export default {
     let update;
     try { update = await request.json(); }
     catch { return new Response("Bad request", { status: 400 }); }
-    ctx.waitUntil(processUpdate(env, ctx, update).catch(e => console.log("update error", e.message)));
+    ctx.waitUntil(processUpdate(env, ctx, update, url.toString()).catch(e => console.log("update error", e.message)));
     return new Response("OK");
   },
 };
