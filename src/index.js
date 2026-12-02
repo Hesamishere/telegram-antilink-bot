@@ -1196,9 +1196,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       const start = Date.now();
       await tg(env, "getMe");
       const ms = Date.now() - start;
-      return reply( `🏓 پینگ ربات: ${ms} میلی‌ثانیه`, {
-        reply_markup: { inline_keyboard: [[{ text: "🔄 پینگ دوباره", callback_data: "ping" }]] }
-      });
+      return reply(`🏓 پینگ ربات: ${ms} میلی‌ثانیه`);
     }
     case "price":
     case "dollar":
@@ -1605,12 +1603,6 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   }
   if(update.callback_query&&await handleWheelCallback(env,update,new URL(webhookUrl).origin)) return;
   if(update.callback_query&&await handleFeatureCallback(env,update,webhookUrl)) return;
-  if (update.callback_query?.data === "ping") {
-    const q = update.callback_query;
-    const start = Date.now();
-    await tg(env, "answerCallbackQuery", { callback_query_id: q.id, text: `${Date.now()-start} ms` });
-    return;
-  }
   const msg = update.message;
   if (!msg) return;
   if (msg.chat?.type === "private") {
