@@ -1,4 +1,4 @@
-import { handleWheelApi, handleWheelCallback, createWheelPicker, createWheelSession } from "./wheel.js";
+import { handleWheelApi, handleWheelCallback, createWheelPicker, createWheelChannelPicker, createWheelSession } from "./wheel.js";
 const API = (token, method) => `https://api.telegram.org/bot${token}/${method}`;
 
 async function tg(env, method, payload = {}) {
@@ -404,7 +404,7 @@ async function recordReferralJoin(env,update) {
 }
 
 async function rememberKnownGroup(env, chat, botStatus = null) {
-  if (!chat?.id || !["group","supergroup"].includes(chat.type)) return;
+  if (!chat?.id || !["group","supergroup","channel"].includes(chat.type)) return;
   await env.DB.prepare(
     "INSERT INTO known_groups(chat_id,title,username,type,bot_status,updated_at) VALUES(?,?,?,?,?,?) " +
     "ON CONFLICT(chat_id) DO UPDATE SET title=excluded.title,username=excluded.username,type=excluded.type,bot_status=COALESCE(excluded.bot_status,known_groups.bot_status),updated_at=excluded.updated_at"
