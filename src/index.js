@@ -468,10 +468,12 @@ async function handleFeatureCallback(env,update,webhookUrl) {
         await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"برای این گروه کانالی تنظیم نشده.",show_alert:true});
         return true;
       }
+      const target = await tg(env,"getChat",{chat_id:cfg.channel});
       await env.DB.prepare("INSERT INTO channel_sessions(user_id,group_id,created_at) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET group_id=excluded.group_id,created_at=excluded.created_at")
         .bind(String(q.from.id),String(groupId),Math.floor(Date.now()/1000)).run();
-      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"کانال انتخاب شد."});
-      await send(env,q.message.chat.id,"✍️ حالا پیام، عکس، ویدئو یا فایل موردنظرت رو همین‌جا بفرست؛ من همون رو در کانال منتشر می‌کنم.",{
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"مقصد انتشار انتخاب شد."});
+      await send(env,q.message.chat.id,"✍️ مقصد انتشار انتخاب شد:\\n📣 "+escapeHtml(target.title||target.username||String(cfg.channel))+"\\nشناسه کانال: <code>"+escapeHtml(cfg.channel)+"</code>\\n\\nحالا پیام، عکس، ویدئو یا فایل موردنظرت رو همین‌جا بفرست.",{
+        parse_mode:"HTML",
         reply_markup:{inline_keyboard:[[{text:"لغو ارسال",callback_data:"pub:cancel"}]]}
       });
     } catch(e) {
@@ -877,7 +879,7 @@ async function handleCommand(env, ctx, msg, cmd) {
           } catch {}
         }
         await saveConfig(env,chatId,cfg);
-        return reply("✅ کانال با موفقیت تنظیم شد.\\nکانال: "+escapeHtml(channel.title||channel.username||String(channel.id))+"\\nجوین اجباری فعال است.");
+        return reply("✅ کانال با موفقیت برای همین گروه تنظیم شد.\\nکانال مقصد: "+escapeHtml(channel.title||channel.username||String(channel.id))+"\\nشناسه کانال: <code>"+escapeHtml(channel.id)+"</code>\\nاز این به بعد هنگام انتخاب همین گروه در /post، پست‌ها به این کانال می‌روند.",{parse_mode:"HTML"});
       } catch(e) {
         console.log("setchannel error",e?.message||String(e));
         return reply("❌ نتونستم کانال رو بررسی کنم. مطمئن شو ربات داخل کانال ادمینه و آیدی یا لینک کانال درسته. جزئیات: "+escapeHtml(e?.message||"خطای تلگرام"));
@@ -1537,9 +1539,11 @@ async function processUpdate(env,ctx,update,webhookUrl) {
             if (!(await isAdmin(env,row.chat_id,msg.from.id))) continue;
             const groupCfg = await config(env,row.chat_id);
             if (!groupCfg.channel) continue;
-            let title = String(row.chat_id);
-            try { const chat = await tg(env,"getChat",{chat_id:row.chat_id}); title = chat.title || title; } catch {}
-            buttons.push([{text:"📣 "+title+" — "+(groupCfg.channel_username||"کانال تنظیم‌شده"),callback_data:"pub:"+row.chat_id}]);
+            let groupTitle = String(row.chat_id);
+            let channelTitle = String(groupCfg.channel);
+            try { const chat = await tg(env,"getChat",{chat_id:row.chat_id}); groupTitle = chat.title || groupTitle; } catch {}
+            try { const channel = await tg(env,"getChat",{chat_id:groupCfg.channel}); channelTitle = channel.title || channel.username || channelTitle; } catch {}
+            buttons.push([{text:"📣 "+channelTitle+" ["+groupCfg.channel+"] · گروه: "+groupTitle,callback_data:"pub:"+row.chat_id}]);
           } catch {}
         }
         if (!buttons.length) return send(env,msg.chat.id,"هنوز گروهی پیدا نکردم که هم در آن پیام داده باشی، هم ادمینش باشی و هم کانال اجباری برایش تنظیم شده باشد.\\nاول در گروه دستور /setchannel @ChannelUsername را اجرا کن و مطمئن شو ربات ادمین کانال است.");
@@ -1556,8 +1560,9 @@ async function processUpdate(env,ctx,update,webhookUrl) {
       }
       const groupCfg = await config(env,session.group_id);
       if (!groupCfg.channel) return send(env,msg.chat.id,"برای این گروه کانالی تنظیم نشده. ابتدا /setchannel رو در گروه اجرا کن.");
+      const target = await tg(env,"getChat",{chat_id:groupCfg.channel});
       const copied = await tg(env,"copyMessage",{chat_id:groupCfg.channel,from_chat_id:msg.chat.id,message_id:msg.message_id});
-      return send(env,msg.chat.id,"✅ پست با موفقیت در کانال منتشر شد. شناسه پست: "+copied.message_id);
+      return send(env,msg.chat.id,"✅ پست با موفقیت منتشر شد.\\nکانال مقصد: "+escapeHtml(target.title||target.username||String(groupCfg.channel))+"\\nشناسه کانال: <code>"+escapeHtml(groupCfg.channel)+"</code>\\nشناسه پست: "+copied.message_id,{parse_mode:"HTML"});
     } catch(e) {
       console.log("private channel publish error",e?.message||String(e));
       return send(env,msg.chat.id,"❌ انتشار انجام نشد. دسترسی Post Messages ربات در کانال را بررسی کن.\\nجزئیات: "+escapeHtml(e?.message||"خطای تلگرام"));
