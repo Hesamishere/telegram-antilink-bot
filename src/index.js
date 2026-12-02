@@ -1608,7 +1608,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if (!msg) return;
   if (["group", "supergroup"].includes(msg.chat?.type)) {
     try {
-      const handled = await handleSlotUpdate(env, msg);
+      const handled = await handleSlotUpdate(env, msg, update.update_id);
       if (handled) return;
     } catch (error) {
       console.log("slot handler error", error?.stack || error?.message || String(error));
