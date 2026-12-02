@@ -1,3 +1,4 @@
+import { handleWheelApi, handleWheelCallback, createWheelPicker, createWheelSession } from "./wheel.js";
 const API = (token, method) => `https://api.telegram.org/bot${token}/${method}`;
 
 async function tg(env, method, payload = {}) {
@@ -813,7 +814,7 @@ async function warnAndDelete(env,ctx,chatId,user,reason,markup) {
   await audit(env,chatId,"اخطار برای "+user.id+": "+reason+" ("+count+")");
   ctx.waitUntil((async()=>{await new Promise(resolve=>setTimeout(resolve,20000));try{await tg(env,"deleteMessage",{chat_id:chatId,message_id:sent.message_id});}catch{}})());
 }
-async function handleCommand(env, ctx, msg, cmd) {
+async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
   const chatId = msg.chat.id;
   const reply = (text, extra = {}) => send(env, chatId, text, {
     ...extra,
@@ -1184,21 +1185,15 @@ async function handleCommand(env, ctx, msg, cmd) {
     }
 
     case "spin": {
-      const rawCount = (cmd.args || "").trim().replace(/[۰-۹]/g, d => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٠-٩]/g, d => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
-      if (!/^\d+$/.test(rawCount)) return reply("استفاده: .spin 50\nعدد باید بین 1 تا 50 باشد.");
-      const count = Number(rawCount);
-      if (!Number.isSafeInteger(count) || count < 1 || count > 50) {
-        return reply("تعداد ورودی باید بین 1 تا 50 باشد.");
+      if (!msg.from) return reply("برای ساخت گردونه باید با حساب شخصی دستور را اجرا کنی.");
+      try {
+        const created = await createWheelSession(env, chatId, msg.from, apiOrigin);
+        return reply("🎡 گردونه ساخته شد. برای تنظیم شرکت‌کننده‌ها و چرخاندن آن از دکمه زیر استفاده کن.", {
+          reply_markup: { inline_keyboard: [[{ text: "باز کردن گردونه", url: created.link }]] }
+        });
+      } catch (error) {
+        return reply("ساخت گردونه انجام نشد: " + String(error?.message || "خطای نامشخص").slice(0, 180));
       }
-      const range = 0x100000000;
-      const limit = Math.floor(range / count) * count;
-      const buffer = new Uint32Array(1);
-      let value;
-      do {
-        crypto.getRandomValues(buffer);
-        value = buffer[0];
-      } while (value >= limit);
-      return reply(String((value % count) + 1));
     }
     case "ping": {
       const start = Date.now();
@@ -1592,7 +1587,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
     catch(e) { console.log("known group update error",e?.message||String(e)); }
     return;
   }
-  if(update.callback_query&&await handleFeatureCallback(env,update,webhookUrl)) return;
+  if(update.callback_query&&await handleWheelCallback(env,update,new URL(webhookUrl).origin)) return;\n  if(update.callback_query&&await handleFeatureCallback(env,update,webhookUrl)) return;
   if (update.callback_query?.data === "ping") {
     const q = update.callback_query;
     const start = Date.now();
@@ -1671,7 +1666,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   catch (e) { console.log("remember user error", e?.message || String(e)); }
   try { await recordGroupMessage(env,msg); } catch(e) { console.log("stats record error",e?.message||String(e)); }
   const cmd = commandOf(msg.text || "");
-  if (cmd) return handleCommand(env, ctx, msg, cmd);
+  if (cmd) return handleCommand(env, ctx, msg, cmd, new URL(webhookUrl).origin);
   if (msg.new_chat_members) return welcome(env, msg);
   if (!msg.from || msg.sender_chat) return;
   const tiktokUrl = extractTikTokUrl(msg.text || msg.caption || "");
@@ -1683,7 +1678,7 @@ export default {
   async scheduled(event,env,ctx) { ctx.waitUntil(runScheduled(env).catch(e=>console.log("scheduled task error",e?.message||String(e)))); },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    if (request.method === "GET" && url.pathname === "/") {
+    if (url.pathname.startsWith("/api/wheel")) {\n      return handleWheelApi(request, env);\n    }\n    if (request.method === "GET" && url.pathname === "/") {
       return new Response("AntiLink Cloudflare Worker is running.", { status: 200 });
     }
     if (request.method !== "POST" || url.pathname !== "/webhook") {
