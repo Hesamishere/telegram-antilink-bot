@@ -9,3 +9,11 @@ CREATE TABLE IF NOT EXISTS warning_cooldowns (
   expires_at INTEGER NOT NULL,
   PRIMARY KEY (chat_id, user_id)
 );
+
+CREATE TABLE IF NOT EXISTS group_stats (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,messages INTEGER NOT NULL DEFAULT 0,last_message INTEGER NOT NULL,PRIMARY KEY(chat_id,user_id));
+CREATE TABLE IF NOT EXISTS spam_events (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,body_hash TEXT,created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS spam_events_recent ON spam_events(chat_id,user_id,created_at);
+CREATE TABLE IF NOT EXISTS raid_joins (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS raid_joins_recent ON raid_joins(chat_id,created_at);
+CREATE TABLE IF NOT EXISTS captcha_pending (token TEXT PRIMARY KEY,chat_id TEXT NOT NULL,user_id TEXT NOT NULL,expires_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS scheduled_messages (id INTEGER PRIMARY KEY AUTOINCREMENT,chat_id TEXT NOT NULL,text TEXT NOT NULL,send_at INTEGER NOT NULL,created_by TEXT NOT NULL);
