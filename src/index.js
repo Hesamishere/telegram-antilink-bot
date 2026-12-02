@@ -1,4 +1,4 @@
-import { handleWheelApi, handleWheelCallback, createWheelPicker, createWheelChannelPicker, createWheelSession } from "./wheel.js";
+import { handleWheelApi, handleWheelCallback, createWheelPicker, createWheelChannelPicker, createWheelSession, createChannelWheelSession } from "./wheel.js";
 const API = (token, method) => `https://api.telegram.org/bot${token}/${method}`;
 
 async function tg(env, method, payload = {}) {
@@ -200,7 +200,7 @@ async function createReferralLinks(env,msg,webhookUrl,messageId=null) {
   for(const id of disabled) channels.delete(id);
   if(!channels.size) return output("فعلاً هیچ کانالی برای دریافت لینک رفرال فعال نیست.");
   try {
-    await tg(env,"setWebhook",{url:webhookUrl,secret_token:env.WEBHOOK_SECRET,allowed_updates:["message","callback_query","my_chat_member","chat_member"]});
+    await tg(env,"setWebhook",{url:webhookUrl,secret_token:env.WEBHOOK_SECRET,allowed_updates:["message","channel_post","callback_query","my_chat_member","chat_member"]});
   } catch(e) {
     console.log("enable chat_member updates error",e?.message||String(e));
     return output("❌ فعال‌سازی دریافت رویداد عضویت ناموفق بود. کمی بعد دوباره تلاش کن.");
@@ -1582,6 +1582,25 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if (update.my_chat_member?.chat) {
     try { await rememberKnownGroup(env,update.my_chat_member.chat,update.my_chat_member.new_chat_member?.status||null); }
     catch(e) { console.log("known group update error",e?.message||String(e)); }
+    return;
+  }
+  if (update.channel_post) {
+    const post = update.channel_post;
+    const channelCommand = commandOf(post.text || post.caption || "");
+    if (channelCommand?.name === "spin" && !channelCommand.args) {
+      try {
+        const me = await tg(env, "getMe");
+        const botMember = await tg(env, "getChatMember", { chat_id: post.chat.id, user_id: me.id });
+        if (botMember.status !== "administrator" || botMember.can_post_messages === false) {
+          await send(env, post.chat.id, "برای ساخت گردونه، ربات باید ادمین کانال و دارای دسترسی انتشار پیام باشد.");
+          return;
+        }
+        await createChannelWheelSession(env, post.chat.id, new URL(webhookUrl).origin);
+      } catch (error) {
+        console.log("channel spin error", error?.message || String(error));
+        await send(env, post.chat.id, "ساخت گردونه انجام نشد: " + escapeHtml(error?.message || "خطای نامشخص"));
+      }
+    }
     return;
   }
   if(update.callback_query&&await handleWheelCallback(env,update,new URL(webhookUrl).origin)) return;
