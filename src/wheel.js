@@ -50,6 +50,29 @@ async function makeLaunchLink(env, sessionId, apiOrigin) {
   return `https://t.me/${me.username}?startapp=${payload}`;
 }
 
+export async function createChannelWheelSession(env, chatId, apiOrigin) {
+  await ensureWheelTable(env);
+  const id = crypto.randomUUID().replaceAll("-", "");
+  const now = Math.floor(Date.now() / 1000);
+  // The first channel admin who opens the Mini App claims creator access.
+  await env.DB.prepare(
+    "INSERT INTO wheel_sessions(id,chat_id,creator_id,creator_name,participants_json,equal_points,status,created_at) VALUES(?,?,'0','در انتظار انتخاب ادمین','[]',1,'open',?)"
+  ).bind(id, String(chatId), now).run();
+
+  const link = await makeLaunchLink(env, id, apiOrigin);
+  const title = await telegram(env, "getChat", { chat_id: chatId }).then(c => c.title || "کانال").catch(() => "کانال");
+  const keyboard = { inline_keyboard: [[{ text: "🎡 باز کردن گردونه", url: link }]] };
+  const announcement = await telegram(env, "sendMessage", {
+    chat_id: chatId,
+    text: "🎡 <b>گردونه جدید ساخته شد!</b>\n\nکانال: <b>" + escapeHtml(title) + "</b>\nاولین ادمینی که گردونه را باز کند، مدیر آن می‌شود و می‌تواند شرکت‌کننده‌ها را تنظیم و گردونه را بچرخاند.",
+    parse_mode: "HTML",
+    reply_markup: keyboard
+  });
+  await env.DB.prepare("UPDATE wheel_sessions SET announcement_message_id=? WHERE id=?")
+    .bind(announcement.message_id, id).run();
+  return { id, link };
+}
+
 export async function createWheelSession(env, chatId, creator, apiOrigin, privateChatId = null) {
   await ensureWheelTable(env);
   if (!creator?.id) throw new Error("شناسه سازنده گردونه مشخص نیست.");
@@ -248,6 +271,23 @@ export async function handleWheelApi(request, env) {
     if (request.method === "GET" && url.pathname === "/api/wheel/session") {
       const id = (url.searchParams.get("id") || "").replace(/[^a-f0-9]/gi, "").slice(0, 40);
       if (!id) return jsonResponse({ error: "شناسه گردونه نامعتبر است." }, 400, origin);
+      let row = await env.DB.prepare("SELECT chat_id,creator_id,creator_name,status FROM wheel_sessions WHERE id=?").bind(id).first();
+      if (!row) return jsonResponse({ error: "گردونه پیدا نشد." }, 404, origin);
+      if (String(row.creator_id) === "0") {
+        let member;
+        try {
+          member = await telegram(env, "getChatMember", { chat_id: row.chat_id, user_id: user.id });
+        } catch {
+          return jsonResponse({ error: "برای مدیریت این گردونه باید ادمین کانال باشی." }, 403, origin);
+        }
+        if (!["administrator", "creator"].includes(member.status)) {
+          return jsonResponse({ error: "فقط ادمین‌های کانال می‌توانند مدیریت گردونه را بر عهده بگیرند." }, 403, origin);
+        }
+        const creatorName = [user.first_name, user.last_name].filter(Boolean).join(" ") || "ادمین کانال";
+        await env.DB.prepare("UPDATE wheel_sessions SET creator_id=?,creator_name=? WHERE id=? AND creator_id='0' AND status='open'")
+          .bind(String(user.id), creatorName, id).run();
+        row = await env.DB.prepare("SELECT chat_id,creator_id,creator_name,status FROM wheel_sessions WHERE id=?").bind(id).first();
+      }
       const wheel = await getWheel(env, id, user);
       if (!wheel) return jsonResponse({ error: "گردونه پیدا نشد." }, 404, origin);
       return jsonResponse({ wheel }, 200, origin);
