@@ -273,46 +273,120 @@ async function sudoReferralStatsText(env) {
   return lines.join("\n");
 }
 async function sudoReferralReviewText(env) {
-  const rows=await env.DB.prepare(
-    "SELECT e.referrer_id,MAX(l.referrer_name) AS referrer_name,MAX(l.referrer_username) AS referrer_username,COUNT(*) AS pending_count "+
-    "FROM referral_events e LEFT JOIN referral_links l ON l.referrer_id=e.referrer_id WHERE e.status='pending' GROUP BY e.referrer_id ORDER BY pending_count DESC LIMIT 50"
+  const rows = await env.DB.prepare(
+    "SELECT e.referrer_id, MAX(l.referrer_name) AS referrer_name, " +
+    "MAX(l.referrer_username) AS referrer_username, COUNT(*) AS pending_count " +
+    "FROM referral_events e LEFT JOIN referral_links l ON l.referrer_id = e.referrer_id " +
+    "WHERE e.status = 'pending' GROUP BY e.referrer_id " +
+    "ORDER BY pending_count DESC LIMIT 50"
   ).all();
-  if(!rows.results?.length) return {text:"🧾 بررسی رفرال‌ها\\n\\nهیچ درخواست در انتظار بررسی وجود ندارد.",keyboard:[]};
-  const keyboard=[],lines=["🧾 انتخاب معرف برای بررسی رفرال‌ها","روی نام هر معرف بزن تا فهرست دعوت‌شده‌هایش باز شود:"];
-  for(const r of rows.results) {
-    const name=r.referrer_name||("کاربر "+r.referrer_id),username=r.referrer_username?" @"+r.referrer_username:"";
-    lines.push("• <a href=\"tg://openmessage?user_id="+escapeHtml(r.referrer_id)+"\">"+escapeHtml(name)+"</a>"+username+" · شناسه: <a href=\"tg://openmessage?user_id="+escapeHtml(r.referrer_id)+"\">"+escapeHtml(r.referrer_id)+"</a> — "+Number(r.pending_count||0)+" درخواست در انتظار");
-    keyboard.push([{text:"👤 "+String(name).slice(0,35)+" · "+Number(r.pending_count||0),callback_data:"rv:"+r.referrer_id}]);
+
+  const keyboard = [];
+  if (!rows.results?.length) {
+    return {
+      text: "🧾 <b>بررسی رفرال‌ها</b>\n\nدر حال حاضر هیچ درخواست جدیدی برای بررسی وجود ندارد.",
+      keyboard: [[{ text: "⬅️ بازگشت به پنل مدیریت", callback_data: "menu:admin" }]]
+    };
   }
-  return {text:lines.join("\\n"),keyboard};
-}
-async function sudoReferralDetail(env,referrerId) {
-  const summary=await env.DB.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN status='approved' THEN 1 ELSE 0 END) AS approved,SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END) AS pending,SUM(CASE WHEN status='rejected' THEN 1 ELSE 0 END) AS rejected FROM referral_events WHERE referrer_id=?").bind(String(referrerId)).first();
-  const ref=await env.DB.prepare("SELECT MAX(referrer_name) AS name,MAX(referrer_username) AS username FROM referral_links WHERE referrer_id=?").bind(String(referrerId)).first();
-  const events=await env.DB.prepare("SELECT channel_id,joined_user_id,joined_first_name,joined_last_name,joined_username,status FROM referral_events WHERE referrer_id=? ORDER BY joined_at DESC LIMIT 25").bind(String(referrerId)).all();
-  const total=Number(summary?.total||0),approved=Number(summary?.approved||0),pending=Number(summary?.pending||0),rejected=Number(summary?.rejected||0);
-  const bar=n=>n?("▰".repeat(Math.min(20,Math.ceil(n/Math.max(1,total)*20)))):"—";
-  const label=ref?.name||("کاربر "+referrerId);
-  const lines=["📊 گزارش رفرال‌های "+escapeHtml(label),
-    "معرف: <a href=\"tg://openmessage?user_id="+escapeHtml(referrerId)+"\">"+escapeHtml(label)+"</a>"+(ref?.username?" (@"+escapeHtml(ref.username)+")":""),
-    "شناسه: <a href=\"tg://openmessage?user_id="+escapeHtml(referrerId)+"\">"+escapeHtml(referrerId)+"</a>",
-    "کل دعوت‌ها: "+total,"تأییدشده: "+approved+"  "+bar(approved),"در انتظار: "+pending+"  "+bar(pending),"ردشده: "+rejected+"  "+bar(rejected),"","👥 فهرست دعوت‌شده‌ها:"];
-  const keyboard=[];
-  for(const m of events.results||[]) {
-    const name=[m.joined_first_name,m.joined_last_name].filter(Boolean).join(" ")||("کاربر "+m.joined_user_id);
-    const username=m.joined_username?" (@"+m.joined_username+")":"";
-    const state=m.status==="approved"?"✅ تأییدشده":m.status==="rejected"?"❌ ردشده":"🕓 در انتظار بررسی";
-    lines.push("\\n👤 <a href=\"tg://openmessage?user_id="+escapeHtml(m.joined_user_id)+"\">"+escapeHtml(name)+"</a>"+username+
-      "\\nپروفایل: <a href=\"tg://openmessage?user_id="+escapeHtml(m.joined_user_id)+"\">"+escapeHtml(m.joined_user_id)+"</a> · "+state+
-      "\\nکانال: <code>"+escapeHtml(m.channel_id)+"</code>");
-    if(m.status==="pending") keyboard.push([
-      {text:"✅ تأیید +۲ · "+String(name).slice(0,18),callback_data:"r:approve:"+m.joined_user_id+":"+m.channel_id},
-      {text:"❌ رد · "+String(name).slice(0,18),callback_data:"r:reject:"+m.joined_user_id+":"+m.channel_id}
-    ]);
+
+  const totalPending = rows.results.reduce((sum, row) => sum + Number(row.pending_count || 0), 0);
+  const lines = [
+    "🧾 <b>بررسی رفرال‌ها</b>", "",
+    "درخواست‌های در انتظار: <b>" + totalPending + "</b>", "",
+    "معرف موردنظر را انتخاب کن:"
+  ];
+
+  for (const row of rows.results) {
+    const name = row.referrer_name || ("کاربر " + row.referrer_id);
+    const username = row.referrer_username ? " · @" + escapeHtml(row.referrer_username) : "";
+    const count = Number(row.pending_count || 0);
+    lines.push(
+      "• <a href=\"tg://openmessage?user_id=" + escapeHtml(row.referrer_id) + "\">" +
+      escapeHtml(name) + "</a>" + username + " — <b>" + count + "</b> درخواست"
+    );
+    keyboard.push([{
+      text: "👤 " + String(name).slice(0, 30) + " · " + count + " درخواست",
+      callback_data: "rv:" + row.referrer_id
+    }]);
   }
-  keyboard.push([{text:"⬅️ بازگشت به فهرست معرف‌ها",callback_data:"rv:list"}]);
-  return {text:lines.join("\\n"),keyboard};
+
+  keyboard.push([{ text: "⬅️ بازگشت به پنل مدیریت", callback_data: "menu:admin" }]);
+  return { text: lines.join("\n"), keyboard };
 }
+
+async function sudoReferralDetail(env, referrerId) {
+  const summary = await env.DB.prepare(
+    "SELECT COUNT(*) AS total, " +
+    "SUM(CASE WHEN status = 'approved' THEN 1 ELSE 0 END) AS approved, " +
+    "SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending, " +
+    "SUM(CASE WHEN status = 'rejected' THEN 1 ELSE 0 END) AS rejected " +
+    "FROM referral_events WHERE referrer_id = ?"
+  ).bind(String(referrerId)).first();
+
+  const ref = await env.DB.prepare(
+    "SELECT MAX(referrer_name) AS name, MAX(referrer_username) AS username " +
+    "FROM referral_links WHERE referrer_id = ?"
+  ).bind(String(referrerId)).first();
+
+  const events = await env.DB.prepare(
+    "SELECT channel_id, joined_user_id, joined_first_name, joined_last_name, " +
+    "joined_username, status FROM referral_events WHERE referrer_id = ? " +
+    "ORDER BY joined_at DESC LIMIT 25"
+  ).bind(String(referrerId)).all();
+
+  const total = Number(summary?.total || 0);
+  const approved = Number(summary?.approved || 0);
+  const pending = Number(summary?.pending || 0);
+  const rejected = Number(summary?.rejected || 0);
+  const bar = value => value
+    ? "▰".repeat(Math.min(16, Math.ceil(value / Math.max(1, total) * 16)))
+    : "—";
+
+  const name = ref?.name || ("کاربر " + referrerId);
+  const username = ref?.username ? "(@" + escapeHtml(ref.username) + ")" : "";
+  const lines = [
+    "📊 <b>گزارش معرف</b>", "",
+    "نام: <a href=\"tg://openmessage?user_id=" + escapeHtml(referrerId) + "\">" + escapeHtml(name) + "</a> " + username,
+    "شناسه: <a href=\"tg://openmessage?user_id=" + escapeHtml(referrerId) + "\">" + escapeHtml(referrerId) + "</a>",
+    "", "📈 <b>خلاصه عملکرد</b>",
+    "کل دعوت‌ها: <b>" + total + "</b>",
+    "تأییدشده: <b>" + approved + "</b>  " + bar(approved),
+    "در انتظار: <b>" + pending + "</b>  " + bar(pending),
+    "ردشده: <b>" + rejected + "</b>  " + bar(rejected),
+    "", "👥 <b>فهرست دعوت‌شده‌ها</b>"
+  ];
+
+  const keyboard = [];
+  const invitees = events.results || [];
+  if (!invitees.length) lines.push("", "هنوز دعوتی برای این معرف ثبت نشده است.");
+
+  for (const member of invitees) {
+    const memberName = [member.joined_first_name, member.joined_last_name]
+      .filter(Boolean).join(" ") || ("کاربر " + member.joined_user_id);
+    const memberUsername = member.joined_username ? "@" + escapeHtml(member.joined_username) : "ندارد";
+    const status = member.status === "approved" ? "✅ تأییدشده"
+      : member.status === "rejected" ? "❌ ردشده" : "🕓 در انتظار بررسی";
+
+    lines.push(
+      "", "👤 <b>" + escapeHtml(memberName) + "</b>",
+      "نام کاربری: " + memberUsername,
+      "شناسه: <a href=\"tg://openmessage?user_id=" + escapeHtml(member.joined_user_id) + "\">" + escapeHtml(member.joined_user_id) + "</a>",
+      "کانال: <code>" + escapeHtml(member.channel_id) + "</code>",
+      "وضعیت: " + status
+    );
+
+    if (member.status === "pending") {
+      keyboard.push([
+        { text: "✅ تأیید +۲", callback_data: "r:approve:" + member.joined_user_id + ":" + member.channel_id },
+        { text: "❌ رد درخواست", callback_data: "r:reject:" + member.joined_user_id + ":" + member.channel_id }
+      ]);
+    }
+  }
+
+  keyboard.push([{ text: "⬅️ بازگشت به فهرست معرف‌ها", callback_data: "rv:list" }]);
+  return { text: lines.join("\n"), keyboard };
+}
+
 async function recordReferralJoin(env,update) {
   const member=update.chat_member;
   if(!member?.chat||member.chat.type!=="channel") return;
@@ -420,14 +494,14 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     const action=data.slice(5), chatId=q.message?.chat?.id;
     await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
     if(!chatId) return true;
-    if(action==="referral") return createReferralLinks(env,{chat:{id:chatId},from:q.from},webhookUrl);
+    if(action==="admin") { if(!isSuperuser(q.from.id)) return send(env,chatId,"این بخش فقط برای سودوی ربات فعال است."); return tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🛠 <b>پنل مدیریت آنتی‌لینک</b>\\n\\nیکی از بخش‌های مدیریتی را انتخاب کن.",parse_mode:"HTML",reply_markup:privateMenuKeyboard(q.from.id)}); }\n    if(action==="referral") return createReferralLinks(env,{chat:{id:chatId},from:q.from},webhookUrl);
     if(action==="points") return send(env,chatId,await referralPointsText(env,q.from.id));
     if(action==="help") return send(env,chatId,"📖 راهنمای آنتی لینک\n\n🔗 رفرال: لینک دعوت اختصاصی بگیر و با هر عضو جدید ۲ امتیاز دریافت کن.\n⭐ امتیازها: موجودی امتیازت را ببین.\n\nبرای مدیریت گروه، ربات را به گروه اضافه کن و دستورات مدیریتی را همان‌جا اجرا کن.",{reply_markup:privateMenuKeyboard(q.from.id)});
     if(action==="referralchannels") { if(!isSuperuser(q.from.id)) return send(env,chatId,"این بخش فقط برای سودوی ربات فعال است."); return sudoReferralChannels(env,chatId); }
     if(action==="groups"||action==="referralstats"||action==="referralreview") {
       if(!isSuperuser(q.from.id)) return send(env,chatId,"این بخش فقط برای سودوی ربات فعال است.");
       try {
-        if(action==="referralreview") { const review=await sudoReferralReviewText(env); return send(env,chatId,review.text,{parse_mode:"HTML",reply_markup:{inline_keyboard:[...review.keyboard,...privateMenuKeyboard(q.from.id).inline_keyboard]}}); }
+        if(action==="referralreview") { const review=await sudoReferralReviewText(env); return send(env,chatId,review.text,{parse_mode:"HTML",reply_markup:{inline_keyboard:review.keyboard}}); }
         const text=action==="groups" ? await sudoGroupsText(env) : await sudoReferralStatsText(env);
         return send(env,chatId,text,{parse_mode:"HTML",reply_markup:privateMenuKeyboard(q.from.id)});
       } catch(e) { return send(env,chatId,"خطا در دریافت اطلاعات: "+escapeHtml(e?.message||"خطای نامشخص")); }
