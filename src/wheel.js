@@ -21,7 +21,6 @@ async function ensureWheelTable(env) {
       creator_name TEXT NOT NULL,
       participants_json TEXT NOT NULL DEFAULT '[]',
       equal_points INTEGER NOT NULL DEFAULT 1,
-      scale_total INTEGER NOT NULL DEFAULT 100,
       status TEXT NOT NULL DEFAULT 'open',
       winner_index INTEGER,
       winner_name TEXT,
@@ -31,7 +30,6 @@ async function ensureWheelTable(env) {
     )
   `).run();
   try { await env.DB.prepare("ALTER TABLE wheel_sessions ADD COLUMN announcement_message_id INTEGER").run(); } catch {}
-  try { await env.DB.prepare("ALTER TABLE wheel_sessions ADD COLUMN scale_total INTEGER NOT NULL DEFAULT 100").run(); } catch {}
 }
 
 function escapeHtml(value) {
@@ -167,18 +165,6 @@ function jsonResponse(data, status, origin) {
   });
 }
 
-function normalizeWeights(values, target) {
-  const total = values.reduce((sum, value) => sum + value, 0);
-  const remaining = Math.max(0, target - values.length);
-  const exact = values.map(value => value * remaining / total);
-  const result = exact.map(value => Math.floor(value) + 1);
-  const remainder = target - result.reduce((sum, value) => sum + value, 0);
-  const order = exact.map((value, index) => ({ index, fraction: value - Math.floor(value) }))
-    .sort((a, b) => b.fraction - a.fraction);
-  for (let i = 0; i < remainder; i++) result[order[i].index]++;
-  return result;
-}
-
 function randomBelow(max) {
   const range = 0x100000000;
   const limit = Math.floor(range / max) * max;
@@ -200,7 +186,6 @@ async function getWheel(env, id, user) {
     creatorName: row.creator_name,
     participants,
     equalPoints: Number(row.equal_points) !== 0,
-    scaleTotal: Number(row.scale_total) || 100,
     status: row.status,
     winnerIndex: row.winner_index,
     winnerName: row.winner_name,
@@ -239,15 +224,13 @@ export async function handleWheelApi(request, env) {
       if (raw.length > 50) return jsonResponse({ error: "حداکثر ۵۰ شرکت‌کننده مجاز است." }, 400, origin);
       const participants = raw.map(item => ({
         name: String(item?.name || "").trim().slice(0, 28),
-        weight: Math.max(1, Math.min(1000000000, Math.round(Number(item?.weight) || 1)))
+        weight: Math.max(1, Math.min(10, Math.round(Number(item?.weight) || 1)))
       })).filter(item => item.name);
       if (participants.length !== raw.length) return jsonResponse({ error: "نام شرکت‌کننده‌ها نباید خالی باشد." }, 400, origin);
       const equalPoints = body.equalPoints !== false;
-      const requestedScale = Number(body.scaleTotal);
-      const scaleTotal = [10,100,1000,10000].includes(requestedScale) ? requestedScale : 100;
       const saved = await env.DB.prepare(
-        "UPDATE wheel_sessions SET participants_json=?,equal_points=?,scale_total=? WHERE id=? AND creator_id=? AND status='open'"
-      ).bind(JSON.stringify(participants), equalPoints ? 1 : 0, scaleTotal, id, String(user.id)).run();
+        "UPDATE wheel_sessions SET participants_json=?,equal_points=? WHERE id=? AND creator_id=? AND status='open'"
+      ).bind(JSON.stringify(participants), equalPoints ? 1 : 0, id, String(user.id)).run();
       if (!saved.meta || saved.meta.changes !== 1) return jsonResponse({ error: "وضعیت گردونه تغییر کرده؛ صفحه را تازه‌سازی کن." }, 409, origin);
       return jsonResponse({ ok: true }, 200, origin);
     }
@@ -264,10 +247,7 @@ export async function handleWheelApi(request, env) {
       try { participants = JSON.parse(row.participants_json || "[]"); } catch {}
       if (participants.length < 2) return jsonResponse({ error: "برای چرخاندن گردونه حداقل دو نفر لازم است." }, 400, origin);
       const equalPoints = Number(row.equal_points) !== 0;
-      const weights = equalPoints ? participants.map(() => 1) : normalizeWeights(
-        participants.map(p => Math.max(1, Number(p.weight) || 1)),
-        Math.max(Number(row.scale_total) || 100, participants.length)
-      );
+      const weights = participants.map(p => equalPoints ? 1 : Math.max(1, Number(p.weight) || 1));
       const total = weights.reduce((sum, weight) => sum + weight, 0);
       let pick = randomBelow(total);
       let winnerIndex = 0;
