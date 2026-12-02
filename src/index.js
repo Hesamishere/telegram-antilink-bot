@@ -266,21 +266,33 @@ async function handleCommand(env, ctx, msg, cmd) {
       await tg(env, "setChatPermissions", { chat_id: chatId, permissions: FULL_PERMISSIONS });
       return reply( "قفل گروه باز شد.");
     case "tag": {
-      const title = cleanArgs;
+      const title = cleanArgs.trim();
       if (!u || !title) return reply("روی پیام کاربر ریپلای کن یا منشنش کن و بنویس: /tag @username لقب");
-      if ([...title].length > 24) return reply("برچسب حداکثر باید ۲۴ کاراکتر باشد.");
-      if (/\p{Extended_Pictographic}/u.test(title)) return reply("در برچسب نمی‌توان از ایموجی استفاده کرد.");
+      if ([...title].length > 16) return reply("تگ تلگرام حداکثر ۱۶ کاراکتر است.");
+      if (/\p{Extended_Pictographic}/u.test(title)) return reply("تگ رسمی تلگرام نمی‌تواند ایموجی داشته باشد.");
+      try {
+        await tg(env, "setChatMemberTag", { chat_id: chatId, user_id: u.id, tag: title });
+      } catch (e) {
+        console.log("setChatMemberTag error", e?.message || String(e));
+        return reply("ثبت تگ ناموفق بود. مطمئن شو ربات ادمین گروه است و دسترسی «Manage Tags» را دارد؛ کاربر هدف هم باید عضو عادی گروه باشد. جزئیات: " + String(e?.message || "خطای تلگرام").slice(0, 180));
+      }
       cfg.tags ||= {};
       cfg.tags[String(u.id)] = title;
       await saveConfig(env, chatId, cfg);
-      return reply(`برچسب ${mention(u)} ثبت شد: ${escapeHtml(title)}\nاین برچسب در اطلاعات کاربر داخل ربات نمایش داده می‌شود و عنوان رسمی تلگرام نیست.`, { parse_mode: "HTML" });
+      return reply(`تگ رسمی تلگرام برای ${mention(u)} ثبت شد: ${escapeHtml(title)}`, { parse_mode: "HTML" });
     }
     case "untag": {
       if (!u) return reply("روی پیام کاربر ریپلای کن یا منشنش کن.");
+      try {
+        await tg(env, "setChatMemberTag", { chat_id: chatId, user_id: u.id, tag: "" });
+      } catch (e) {
+        console.log("removeChatMemberTag error", e?.message || String(e));
+        return reply("حذف تگ ناموفق بود. دسترسی Manage Tags ربات را بررسی کن. جزئیات: " + String(e?.message || "خطای تلگرام").slice(0, 180));
+      }
       cfg.tags ||= {};
       delete cfg.tags[String(u.id)];
       await saveConfig(env, chatId, cfg);
-      return reply(`برچسب ${mention(u)} حذف شد.`, { parse_mode: "HTML" });
+      return reply(`تگ تلگرام ${mention(u)} حذف شد.`, { parse_mode: "HTML" });
     }
     case "warn": {
       if (!u) return reply("روی پیام کاربر ریپلای کن.");
