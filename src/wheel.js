@@ -87,6 +87,41 @@ export async function createWheelSession(env, chatId, creator, apiOrigin, privat
   return { id, link };
 }
 
+export async function createWheelChannelPicker(env, msg) {
+  const rows = await env.DB.prepare(
+    "SELECT chat_id,title,username FROM known_groups WHERE type='channel' AND bot_status='administrator' ORDER BY updated_at DESC LIMIT 100"
+  ).all();
+  const buttons = [];
+  for (const row of rows.results || []) {
+    try {
+      const botMember = await telegram(env, "getChatMember", {
+        chat_id: row.chat_id, user_id: (await telegram(env, "getMe")).id
+      });
+      if (botMember.status !== "administrator" || botMember.can_post_messages === false) continue;
+      const member = await telegram(env, "getChatMember", { chat_id: row.chat_id, user_id: msg.from.id });
+      if (!["administrator", "creator"].includes(member.status)) continue;
+      let title = row.title || row.username || "کانال";
+      try {
+        const chat = await telegram(env, "getChat", { chat_id: row.chat_id });
+        title = chat.title || chat.username || title;
+      } catch {}
+      buttons.push([{ text: "📣 " + title, callback_data: "wheel:channel:" + row.chat_id }]);
+    } catch {}
+  }
+  if (!buttons.length) {
+    return telegram(env, "sendMessage", {
+      chat_id: msg.chat.id,
+      text: "کانالی پیدا نکردم که هم تو ادمینش باشی و هم ربات در آن ادمین و دارای مجوز انتشار پیام باشد. برای شناسایی کانال، ربات را به‌عنوان ادمین به کانال اضافه کن."
+    });
+  }
+  buttons.push([{ text: "✖️ انصراف", callback_data: "wheel:cancel" }]);
+  return telegram(env, "sendMessage", {
+    chat_id: msg.chat.id,
+    text: "📣 گردونه را در کدام کانال بسازم؟",
+    reply_markup: { inline_keyboard: buttons }
+  });
+}
+
 export async function createWheelPicker(env, msg) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS group_users (chat_id TEXT NOT NULL, user_id TEXT NOT NULL, username TEXT, first_name TEXT, last_name TEXT, updated_at TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(chat_id,user_id))").run();
   const userId = String(msg.from.id);
@@ -300,14 +335,40 @@ export async function handleWheelCallback(env, update, apiOrigin) {
   if (data === "wheel:target:channel") {
     await telegram(env, "editMessageText", {
       chat_id: query.message.chat.id, message_id: query.message.message_id,
-      text: "📣 برای ساخت گردونه در کانال، نام کاربری کانال را به این شکل بفرست:\n/spin @ChannelUsername\n\nباید ادمین کانال باشی و ربات هم دسترسی انتشار پیام داشته باشد."
+      text: "در حال بررسی کانال‌های در دسترس..."
     });
+    await createWheelChannelPicker(env, { chat: query.message.chat, from: query.from });
     return true;
   }
   if (data === "wheel:cancel") {
     await telegram(env, "editMessageText", {
       chat_id: query.message.chat.id, message_id: query.message.message_id, text: "ساخت گردونه لغو شد."
     });
+    return true;
+  }
+  if (data.startsWith("wheel:channel:")) {
+    const chatId = data.slice("wheel:channel:".length);
+    try {
+      const member = await telegram(env, "getChatMember", { chat_id: chatId, user_id: query.from.id });
+      if (!["administrator", "creator"].includes(member.status)) {
+        await telegram(env, "sendMessage", { chat_id: query.message.chat.id, text: "فقط ادمین همان کانال می‌تواند گردونه بسازد." });
+        return true;
+      }
+      const botMember = await telegram(env, "getChatMember", { chat_id: chatId, user_id: (await telegram(env, "getMe")).id });
+      if (botMember.status !== "administrator" || botMember.can_post_messages === false) {
+        await telegram(env, "sendMessage", { chat_id: query.message.chat.id, text: "ربات باید ادمین کانال و دارای مجوز انتشار پیام باشد." });
+        return true;
+      }
+      await createWheelSession(env, chatId, query.from, apiOrigin, query.message.chat.id);
+      await telegram(env, "editMessageText", {
+        chat_id: query.message.chat.id, message_id: query.message.message_id,
+        text: "گردونه کانال ساخته شد و لینک مدیریتش برایت ارسال شد."
+      });
+    } catch (error) {
+      await telegram(env, "sendMessage", {
+        chat_id: query.message.chat.id, text: "ساخت گردونه در کانال ناموفق بود: " + escapeHtml(error?.message || "خطای نامشخص")
+      });
+    }
     return true;
   }
   if (data.startsWith("wheel:group:")) {
