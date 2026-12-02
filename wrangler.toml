@@ -1,5 +1,5 @@
 name = "antilink-manager"
-main = "src/entry.js"
+main = "src/index.js"
 compatibility_date = "2026-12-01"
 
 [[d1_databases]]
