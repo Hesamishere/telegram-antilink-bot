@@ -149,7 +149,7 @@ function corsHeaders(origin) {
   return {
     "access-control-allow-origin": origin === allowed ? allowed : allowed,
     "access-control-allow-methods": "GET, POST, OPTIONS",
-    "access-control-allow-headers": "content-type",
+    "access-control-allow-headers": "content-type, X-Telegram-Init-Data",
     "vary": "Origin"
   };
 }
