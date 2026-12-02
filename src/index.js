@@ -162,78 +162,72 @@ async function ensureFeatureTables(env) {
   featureTablesReady = true;
 }
 
-async function sudoReferralChannels(env,chatId) {
+async function sudoReferralChannels(env,chatId,messageId=null) {
   const rows=await env.DB.prepare("SELECT chat_id,config_json FROM group_settings").all();
   const configuredChannels=[...new Set((rows.results||[]).map(r=>{try{return JSON.parse(r.config_json||"{}").channel||null;}catch{return null;}}).filter(Boolean).map(String))];
-  if(!configuredChannels.length) return send(env,chatId,"هنوز هیچ کانالی با /setchannel تنظیم نشده است.");
+  const back=[[{text:"⬅️ بازگشت به پنل مدیریت",callback_data:"menu:admin"}]];
+  if(!configuredChannels.length) {
+    const text="🎯 <b>کانال‌های رفرال</b>\n\nهنوز کانالی تنظیم نشده است.";
+    return messageId ? tg(env,"editMessageText",{chat_id:chatId,message_id:messageId,text,parse_mode:"HTML",reply_markup:{inline_keyboard:back}}) : send(env,chatId,"هنوز هیچ کانالی با /setchannel تنظیم نشده است.");
+  }
   const settings=await env.DB.prepare("SELECT channel_id,enabled FROM referral_channel_settings").all();
   const states=new Map((settings.results||[]).map(r=>[String(r.channel_id),Number(r.enabled)!==0]));
   const keyboard=[];
-  const lines=["🎯 مدیریت کانال‌های رفرال","با دکمه‌های زیر مشخص کن کدام کانال‌ها لینک دعوت اختصاصی داشته باشند."];
+  const lines=["🎯 <b>مدیریت کانال‌های رفرال</b>","","وضعیت هر کانال را با دکمه مربوط به آن تغییر بده:"];
   for(const id of configuredChannels) {
-    let title=id;
-    try { const chat=await tg(env,"getChat",{chat_id:id}); title=chat.title||chat.username||id; } catch {}
+    let title="کانال";
+    try { const chat=await tg(env,"getChat",{chat_id:id}); title=chat.title||chat.username||title; } catch {}
     const enabled=states.has(id)?states.get(id):true;
-    lines.push((enabled?"🟢 فعال":"🔴 غیرفعال")+" — "+escapeHtml(title)+" (<code>"+escapeHtml(id)+"</code>)");
+    lines.push((enabled?"🟢 فعال":"🔴 غیرفعال")+" — <b>"+escapeHtml(title)+"</b>");
     keyboard.push([{text:(enabled?"🟢 ":"🔴 ")+title,callback_data:"rc:"+id}]);
   }
-  return send(env,chatId,lines.join("\\n"),{parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});
+  keyboard.push(...back);
+  const payload={chat_id:chatId,text:lines.join("\n"),parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}};
+  return messageId ? tg(env,"editMessageText",{...payload,message_id:messageId}) : tg(env,"sendMessage",payload);
 }
-async function createReferralLinks(env,msg,webhookUrl) {
+async function createReferralLinks(env,msg,webhookUrl,messageId=null) {
   const rows=await env.DB.prepare("SELECT config_json FROM group_settings").all();
   const channels=new Map();
-  for(const row of rows.results||[]) {
-    try {
-      const cfg=JSON.parse(row.config_json||"{}");
-      if(cfg.channel) channels.set(String(cfg.channel),cfg.channel_username||"");
-    } catch {}
-  }
-  if(!channels.size) return send(env,msg.chat.id,"هنوز هیچ کانالی برای ربات تنظیم نشده. ابتدا در گروه دستور /setchannel را اجرا کن.");
+  for(const row of rows.results||[]) { try { const cfg=JSON.parse(row.config_json||"{}"); if(cfg.channel) channels.set(String(cfg.channel),cfg.channel_username||""); } catch {} }
+  const back=[[{text:"⬅️ بازگشت",callback_data:"menu:admin"}]];
+  const output=async(text,keyboard=[]) => messageId
+    ? tg(env,"editMessageText",{chat_id:msg.chat.id,message_id:messageId,text,parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard.length?keyboard:back}})
+    : send(env,msg.chat.id,text,{reply_markup:keyboard.length?{inline_keyboard:keyboard}:undefined});
+  if(!channels.size) return output("هنوز هیچ کانالی برای ربات تنظیم نشده است.");
   const disabledRows=await env.DB.prepare("SELECT channel_id FROM referral_channel_settings WHERE enabled=0").all();
   const disabled=new Set((disabledRows.results||[]).map(r=>String(r.channel_id)));
   for(const id of disabled) channels.delete(id);
-  if(!channels.size) return send(env,msg.chat.id,"فعلاً هیچ کانالی برای دریافت لینک رفرال فعال نیست. سودو باید از بخش «کانال‌های رفرال» حداقل یک کانال را فعال کند.");
+  if(!channels.size) return output("فعلاً هیچ کانالی برای دریافت لینک رفرال فعال نیست.");
   try {
-    await tg(env,"setWebhook",{
-      url:webhookUrl,
-      secret_token:env.WEBHOOK_SECRET,
-      allowed_updates:["message","callback_query","my_chat_member","chat_member"]
-    });
+    await tg(env,"setWebhook",{url:webhookUrl,secret_token:env.WEBHOOK_SECRET,allowed_updates:["message","callback_query","my_chat_member","chat_member"]});
   } catch(e) {
     console.log("enable chat_member updates error",e?.message||String(e));
-    return send(env,msg.chat.id,"❌ نتونستم دریافت رویداد عضویت کانال را فعال کنم. دوباره کمی بعد /referral را بزن.\n"+escapeHtml(e?.message||"خطای تلگرام"));
+    return output("❌ فعال‌سازی دریافت رویداد عضویت ناموفق بود. کمی بعد دوباره تلاش کن.");
   }
   const buttons=[];
-  const lines=["🔗 لینک اختصاصی دعوت تو آماده است. هر عضو جدیدی که با لینک زیر وارد کانال شود، ۲ امتیاز برایت ثبت می‌کند:",""];
+  const lines=["🔗 <b>لینک‌های دعوت اختصاصی تو</b>","","با هر عضو جدیدی که از طریق لینک وارد کانال شود، ۲ امتیاز برایت ثبت می‌شود:",""];
   for(const [channelId,username] of channels) {
     try {
       const existing=await env.DB.prepare("SELECT invite_link FROM referral_links WHERE channel_id=? AND referrer_id=?").bind(channelId,String(msg.from.id)).first();
       let inviteLink=existing?.invite_link;
-      let title=username||channelId;
+      let title=username||"کانال";
       try { const chat=await tg(env,"getChat",{chat_id:channelId}); title=chat.title||title; } catch {}
       if(!inviteLink) {
         const member=await tg(env,"getChatMember",{chat_id:channelId,user_id:(await tg(env,"getMe",{})).id});
-        if(member.status!=="administrator"||member.can_invite_users===false) {
-          lines.push("⚠️ "+escapeHtml(title)+": ربات باید ادمین کانال و دارای دسترسی دعوت کاربران باشد.");
-          continue;
-        }
-        const created=await tg(env,"createChatInviteLink",{
-          chat_id:channelId,
-          name:("ref-"+String(msg.from.id)).slice(0,32)
-        });
+        if(member.status!=="administrator"||member.can_invite_users===false) { lines.push("⚠️ "+escapeHtml(title)+": ربات باید ادمین کانال و دارای دسترسی دعوت کاربران باشد."); continue; }
+        const created=await tg(env,"createChatInviteLink",{chat_id:channelId,name:("ref-"+String(msg.from.id)).slice(0,32)});
         inviteLink=created.invite_link;
         await env.DB.prepare("INSERT INTO referral_links(invite_link,channel_id,referrer_id,referrer_name,referrer_username,created_at) VALUES(?,?,?,?,?,?)")
           .bind(inviteLink,channelId,String(msg.from.id),[msg.from.first_name,msg.from.last_name].filter(Boolean).join(" "),msg.from.username||null,Math.floor(Date.now()/1000)).run();
       }
       buttons.push([{text:"📣 "+title,url:inviteLink}]);
-      lines.push("• "+escapeHtml(title)+":\n"+inviteLink);
+      lines.push("• <b>"+escapeHtml(title)+"</b>\n"+inviteLink);
     } catch(e) {
       console.log("referral link error",channelId,e?.message||String(e));
-      lines.push("⚠️ "+escapeHtml(title)+": ساخت لینک ناموفق بود؛ دسترسی Invite Users ربات را بررسی کن.");
+      lines.push("⚠️ "+escapeHtml(username||"کانال")+": ساخت لینک ناموفق بود؛ دسترسی دعوت کاربران ربات را بررسی کن.");
     }
   }
-  if(!buttons.length) return send(env,msg.chat.id,lines.join("\n"));
-  return send(env,msg.chat.id,lines.join("\n"),{reply_markup:{inline_keyboard:buttons}});
+  return output(lines.join("\n"),buttons);
 }
 async function referralPointsText(env,userId) {
   const row=await env.DB.prepare("SELECT COUNT(*) AS referrals,COALESCE(SUM(points),0) AS points FROM referral_events WHERE referrer_id=? AND status='approved'").bind(String(userId)).first();
@@ -371,7 +365,7 @@ async function sudoReferralDetail(env, referrerId) {
       "", "👤 <b>" + escapeHtml(memberName) + "</b>",
       "نام کاربری: " + memberUsername,
       "شناسه: <a href=\"tg://openmessage?user_id=" + escapeHtml(member.joined_user_id) + "\">" + escapeHtml(member.joined_user_id) + "</a>",
-      "کانال: <code>" + escapeHtml(member.channel_id) + "</code>",
+      
       "وضعیت: " + status
     );
 
@@ -424,7 +418,7 @@ async function sudoGroupsText(env) {
   const rows = await env.DB.prepare("SELECT chat_id,title,username,type,bot_status FROM known_groups ORDER BY updated_at DESC LIMIT 50").all();
   if (!rows.results?.length) return "هنوز گروهی در فهرست ثبت نشده. وقتی ربات در گروه پیام یا رویداد عضویت دریافت کند، آن گروه ثبت می‌شود.";
   const me = await tg(env,"getMe",{});
-  const lines = ["📚 گروه‌های شناخته‌شده ربات (حداکثر ۵۰ مورد):"];
+  const lines = ["📚 <b>گروه‌های ربات</b>",""];
   for (const row of rows.results) {
     let title = row.title || "گروه بدون عنوان";
     let status = row.bot_status || "نامشخص";
@@ -438,7 +432,7 @@ async function sudoGroupsText(env) {
       try { count = " · اعضا: "+await tg(env,"getChatMemberCount",{chat_id:row.chat_id}); } catch {}
       await rememberKnownGroup(env,chat,status);
     } catch { status = "عدم دسترسی / احتمالاً خارج‌شده"; }
-    lines.push("• "+escapeHtml(title)+"\n  ID: <code>"+escapeHtml(row.chat_id)+"</code> · وضعیت ربات: "+escapeHtml(status)+count);
+    lines.push("• <b>"+escapeHtml(title)+"</b>\n  وضعیت ربات: "+escapeHtml(status)+count);
   }
   return lines.join("\n");
 }
@@ -494,19 +488,19 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     const action=data.slice(5), chatId=q.message?.chat?.id;
     await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
     if(!chatId) return true;
-    if(action==="admin") { if(!isSuperuser(q.from.id)) return send(env,chatId,"این بخش فقط برای سودوی ربات فعال است."); return tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🛠 <b>پنل مدیریت آنتی‌لینک</b>\\n\\nیکی از بخش‌های مدیریتی را انتخاب کن.",parse_mode:"HTML",reply_markup:privateMenuKeyboard(q.from.id)}); }\n    if(action==="referral") return createReferralLinks(env,{chat:{id:chatId},from:q.from},webhookUrl);
-    if(action==="points") return send(env,chatId,await referralPointsText(env,q.from.id));
-    if(action==="help") return send(env,chatId,"📖 راهنمای آنتی لینک\n\n🔗 رفرال: لینک دعوت اختصاصی بگیر و با هر عضو جدید ۲ امتیاز دریافت کن.\n⭐ امتیازها: موجودی امتیازت را ببین.\n\nبرای مدیریت گروه، ربات را به گروه اضافه کن و دستورات مدیریتی را همان‌جا اجرا کن.",{reply_markup:privateMenuKeyboard(q.from.id)});
-    if(action==="referralchannels") { if(!isSuperuser(q.from.id)) return send(env,chatId,"این بخش فقط برای سودوی ربات فعال است."); return sudoReferralChannels(env,chatId); }
+    if(action==="admin") { if(!isSuperuser(q.from.id)) return send(env,chatId,"این بخش فقط برای سودوی ربات فعال است."); return tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🛠 <b>پنل مدیریت آنتی‌لینک</b>\n\nیکی از بخش‌های مدیریتی را انتخاب کن.",parse_mode:"HTML",reply_markup:privateMenuKeyboard(q.from.id)}); }\n    if(action==="home") return tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🏠 <b>منوی اصلی آنتی‌لینک</b>\\n\\nیکی از امکانات را انتخاب کن.",parse_mode:"HTML",reply_markup:privateMenuKeyboard(q.from.id)});\n    if(action==="referral") return createReferralLinks(env,{chat:{id:chatId},from:q.from},webhookUrl,q.message.message_id);
+    if(action==="points") return tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:await referralPointsText(env,q.from.id),parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"⬅️ بازگشت",callback_data:"menu:home"}]]}});
+    if(action==="help") return tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📖 <b>راهنمای آنتی‌لینک</b>\n\n🔗 <b>رفرال:</b> لینک دعوت اختصاصی دریافت کن.\n⭐ <b>امتیازها:</b> امتیازهای تأییدشده و دعوت‌های خودت را ببین.\n\nبرای مدیریت گروه، ربات را به گروه اضافه کن و دستورات را همان‌جا اجرا کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"⬅️ بازگشت",callback_data:"menu:home"}]]}});
+    if(action==="referralchannels") { if(!isSuperuser(q.from.id)) return tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"دسترسی محدود است.",show_alert:true}); return sudoReferralChannels(env,chatId,q.message.message_id); }
     if(action==="groups"||action==="referralstats"||action==="referralreview") {
       if(!isSuperuser(q.from.id)) return send(env,chatId,"این بخش فقط برای سودوی ربات فعال است.");
       try {
-        if(action==="referralreview") { const review=await sudoReferralReviewText(env); return send(env,chatId,review.text,{parse_mode:"HTML",reply_markup:{inline_keyboard:review.keyboard}}); }
+        if(action==="referralreview") { const review=await sudoReferralReviewText(env); return tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:review.text,parse_mode:"HTML",reply_markup:{inline_keyboard:review.keyboard}}); }
         const text=action==="groups" ? await sudoGroupsText(env) : await sudoReferralStatsText(env);
-        return send(env,chatId,text,{parse_mode:"HTML",reply_markup:privateMenuKeyboard(q.from.id)});
+        return tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text,parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"⬅️ بازگشت به پنل مدیریت",callback_data:"menu:admin"}]]}});
       } catch(e) { return send(env,chatId,"خطا در دریافت اطلاعات: "+escapeHtml(e?.message||"خطای نامشخص")); }
     }
-    if(action==="post") return send(env,chatId,"برای انتشار پست، دستور /post را بزن؛ سپس کانال موردنظر را انتخاب کن.");
+    if(action==="post") return tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📢 <b>انتشار پست</b>\n\nبرای شروع، دستور /post را ارسال کن و کانال مقصد را انتخاب کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"⬅️ بازگشت به پنل مدیریت",callback_data:"menu:admin"}]]}});
     return true;
   }
   if(data.startsWith("rv:")) {
@@ -523,7 +517,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     const enabled=current?Number(current.enabled)===0:true;
     await env.DB.prepare("INSERT INTO referral_channel_settings(channel_id,enabled,updated_at) VALUES(?,?,?) ON CONFLICT(channel_id) DO UPDATE SET enabled=excluded.enabled,updated_at=excluded.updated_at").bind(channelId,enabled?1:0,Math.floor(Date.now()/1000)).run();
     await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:enabled?"کانال برای رفرال فعال شد.":"کانال از رفرال غیرفعال شد."});
-    try { await sudoReferralChannels(env,q.message.chat.id); }
+    try { await sudoReferralChannels(env,q.message.chat.id,q.message.message_id); }
     catch(e) { console.log("referral channel panel error",e?.message||String(e)); await send(env,q.message.chat.id,"خطا در بارگذاری کانال‌های رفرال: "+escapeHtml(e?.message||"خطای نامشخص")); }
     return true;
   }
@@ -617,7 +611,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       await env.DB.prepare("INSERT INTO channel_sessions(user_id,group_id,created_at) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET group_id=excluded.group_id,created_at=excluded.created_at")
         .bind(String(q.from.id),String(groupId),Math.floor(Date.now()/1000)).run();
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"مقصد انتشار انتخاب شد."});
-      await send(env,q.message.chat.id,"✍️ مقصد انتشار انتخاب شد:\\n📣 "+escapeHtml(target.title||target.username||String(cfg.channel))+"\\nشناسه کانال: <code>"+escapeHtml(cfg.channel)+"</code>\\n\\nحالا پیام، عکس، ویدئو یا فایل موردنظرت رو همین‌جا بفرست.",{
+      await send(env,q.message.chat.id,"✍️ مقصد انتشار انتخاب شد:\n📣 "+escapeHtml(target.title||target.username||String(cfg.channel))+"\nشناسه کانال: <code>"+escapeHtml(cfg.channel)+"</code>\n\nحالا پیام، عکس، ویدئو یا فایل موردنظرت رو همین‌جا بفرست.",{
         parse_mode:"HTML",
         reply_markup:{inline_keyboard:[[{text:"لغو ارسال",callback_data:"pub:cancel"}]]}
       });
@@ -1005,7 +999,7 @@ async function handleCommand(env, ctx, msg, cmd) {
       const publicName = channelRef.startsWith("@") && channelRef.slice(1).length >= 5 && /^[A-Za-z0-9_]+$/.test(channelRef.slice(1));
       const privateId = channelRef.startsWith("-100") && Number.isFinite(Number(channelRef));
       if (!publicName && !privateId) {
-        return reply("روش استفاده:\\n/setchannel @ChannelUsername\\nبرای خاموش کردن: /setchannel off\\nربات باید در کانال ادمین باشد.");
+        return reply("روش استفاده:\n/setchannel @ChannelUsername\nبرای خاموش کردن: /setchannel off\nربات باید در کانال ادمین باشد.");
       }
       try {
         const channel = await tg(env,"getChat",{chat_id:channelRef});
@@ -1024,7 +1018,7 @@ async function handleCommand(env, ctx, msg, cmd) {
           } catch {}
         }
         await saveConfig(env,chatId,cfg);
-        return reply("✅ کانال با موفقیت برای همین گروه تنظیم شد.\\nکانال مقصد: "+escapeHtml(channel.title||channel.username||String(channel.id))+"\\nشناسه کانال: <code>"+escapeHtml(channel.id)+"</code>\\nاز این به بعد هنگام انتخاب همین گروه در /post، پست‌ها به این کانال می‌روند.",{parse_mode:"HTML"});
+        return reply("✅ کانال با موفقیت برای همین گروه تنظیم شد.\nکانال مقصد: "+escapeHtml(channel.title||channel.username||String(channel.id))+"\nشناسه کانال: <code>"+escapeHtml(channel.id)+"</code>\nاز این به بعد هنگام انتخاب همین گروه در /post، پست‌ها به این کانال می‌روند.",{parse_mode:"HTML"});
       } catch(e) {
         console.log("setchannel error",e?.message||String(e));
         return reply("❌ نتونستم کانال رو بررسی کنم. مطمئن شو ربات داخل کانال ادمینه و آیدی یا لینک کانال درسته. جزئیات: "+escapeHtml(e?.message||"خطای تلگرام"));
@@ -1693,10 +1687,10 @@ async function processUpdate(env,ctx,update,webhookUrl) {
             buttons.push([{text:"📣 "+channelTitle+" ["+groupCfg.channel+"] · گروه: "+groupTitle,callback_data:"pub:"+row.chat_id}]);
           } catch {}
         }
-        if (!buttons.length) return send(env,msg.chat.id,"هنوز گروهی پیدا نکردم که هم در آن پیام داده باشی، هم ادمینش باشی و هم کانال اجباری برایش تنظیم شده باشد.\\nاول در گروه دستور /setchannel @ChannelUsername را اجرا کن و مطمئن شو ربات ادمین کانال است.");
+        if (!buttons.length) return send(env,msg.chat.id,"هنوز گروهی پیدا نکردم که هم در آن پیام داده باشی، هم ادمینش باشی و هم کانال اجباری برایش تنظیم شده باشد.\nاول در گروه دستور /setchannel @ChannelUsername را اجرا کن و مطمئن شو ربات ادمین کانال است.");
         return send(env,msg.chat.id,"کدام کانال را می‌خواهی مدیریت کنی؟",{reply_markup:{inline_keyboard:buttons}});
       }
-      return send(env,msg.chat.id,"سلام! از اینجا می‌تونی برای کانال تنظیم‌شده پست منتشر کنی.\\nبرای شروع /post یا /ارسال رو بزن.");
+      return send(env,msg.chat.id,"سلام! از اینجا می‌تونی برای کانال تنظیم‌شده پست منتشر کنی.\nبرای شروع /post یا /ارسال رو بزن.");
     }
     const session = await env.DB.prepare("SELECT group_id FROM channel_sessions WHERE user_id=?").bind(String(msg.from.id)).first();
     if (!session) return send(env,msg.chat.id,"برای انتشار پست، دستور /post رو بزن و کانالت رو انتخاب کن.");
@@ -1709,10 +1703,10 @@ async function processUpdate(env,ctx,update,webhookUrl) {
       if (!groupCfg.channel) return send(env,msg.chat.id,"برای این گروه کانالی تنظیم نشده. ابتدا /setchannel رو در گروه اجرا کن.");
       const target = await tg(env,"getChat",{chat_id:groupCfg.channel});
       const copied = await tg(env,"copyMessage",{chat_id:groupCfg.channel,from_chat_id:msg.chat.id,message_id:msg.message_id});
-      return send(env,msg.chat.id,"✅ پست با موفقیت منتشر شد.\\nکانال مقصد: "+escapeHtml(target.title||target.username||String(groupCfg.channel))+"\\nشناسه کانال: <code>"+escapeHtml(groupCfg.channel)+"</code>\\nشناسه پست: "+copied.message_id,{parse_mode:"HTML"});
+      return send(env,msg.chat.id,"✅ پست با موفقیت منتشر شد.\nکانال مقصد: "+escapeHtml(target.title||target.username||String(groupCfg.channel))+"\nشناسه کانال: <code>"+escapeHtml(groupCfg.channel)+"</code>\nشناسه پست: "+copied.message_id,{parse_mode:"HTML"});
     } catch(e) {
       console.log("private channel publish error",e?.message||String(e));
-      return send(env,msg.chat.id,"❌ انتشار انجام نشد. دسترسی Post Messages ربات در کانال را بررسی کن.\\nجزئیات: "+escapeHtml(e?.message||"خطای تلگرام"));
+      return send(env,msg.chat.id,"❌ انتشار انجام نشد. دسترسی Post Messages ربات در کانال را بررسی کن.\nجزئیات: "+escapeHtml(e?.message||"خطای تلگرام"));
     }
   }
   if (!["group","supergroup"].includes(msg.chat?.type)) return;
