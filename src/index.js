@@ -281,7 +281,7 @@ async function sudoReferralReviewText(env) {
   const keyboard=[],lines=["🧾 انتخاب معرف برای بررسی رفرال‌ها","روی نام هر معرف بزن تا فهرست دعوت‌شده‌هایش باز شود:"];
   for(const r of rows.results) {
     const name=r.referrer_name||("کاربر "+r.referrer_id),username=r.referrer_username?" @"+r.referrer_username:"";
-    lines.push("• "+escapeHtml(name)+username+" — "+Number(r.pending_count||0)+" درخواست در انتظار");
+    lines.push("• <a href=\"tg://user?id="+escapeHtml(r.referrer_id)+"\">"+escapeHtml(name)+"</a>"+username+" · شناسه: <a href=\"tg://user?id="+escapeHtml(r.referrer_id)+"\">"+escapeHtml(r.referrer_id)+"</a> — "+Number(r.pending_count||0)+" درخواست در انتظار");
     keyboard.push([{text:"👤 "+String(name).slice(0,35)+" · "+Number(r.pending_count||0),callback_data:"rv:"+r.referrer_id}]);
   }
   return {text:lines.join("\\n"),keyboard};
@@ -973,7 +973,7 @@ async function handleCommand(env, ctx, msg, cmd) {
       const groupTag = cfg.tags?.[String(target.id)];
       const details = "👤 اطلاعات کاربر\n\n" +
         "نام: " + escapeHtml(fullName) + "\n" +
-        "آیدی عددی: <code>" + target.id + "</code>\n" +
+        "آیدی عددی: <a href=\"tg://user?id=" + target.id + "\">" + target.id + "</a>\n" +
         "آیدی حروفی: " + escapeHtml(username) + "\n" +
         (groupTag ? "برچسب گروه: " + escapeHtml(groupTag) + "\n" : "") +
         "شناسه ربات: " + (target.is_bot ? "بله" : "خیر");
