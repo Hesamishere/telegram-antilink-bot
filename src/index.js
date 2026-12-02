@@ -1645,7 +1645,8 @@ async function processUpdate(env,ctx,update,webhookUrl) {
         if (!buttons.length) return send(env,msg.chat.id,"هنوز گروهی پیدا نکردم که هم در آن پیام داده باشی، هم ادمینش باشی و هم کانال اجباری برایش تنظیم شده باشد.\nاول در گروه دستور /setchannel @ChannelUsername را اجرا کن و مطمئن شو ربات ادمین کانال است.");
         return send(env,msg.chat.id,"کدام کانال را می‌خواهی مدیریت کنی؟",{reply_markup:{inline_keyboard:buttons}});
       }
-      if(cmd.name==="help")return send(env,msg.chat.id,fullHelpText(),{parse_mode:"HTML"});\n      return send(env,msg.chat.id,"برای انتشار پست /post یا /ارسال را بزن.");
+      if(cmd.name==="help")return send(env,msg.chat.id,fullHelpText(),{parse_mode:"HTML"});
+      return send(env,msg.chat.id,"برای انتشار پست /post یا /ارسال را بزن.");
     }
     const session = await env.DB.prepare("SELECT group_id FROM channel_sessions WHERE user_id=?").bind(String(msg.from.id)).first();
     if (!session) return send(env,msg.chat.id,"برای انتشار پست، دستور /post رو بزن و کانالت رو انتخاب کن.");
