@@ -187,11 +187,29 @@ async function handleFeatureCallback(env,update) {
   const data=q.data;
   if(data.startsWith("b:")){
     const chatId=q.message?.chat?.id,parts=data.split(":"),action=parts[1],userId=Number(parts[2]);
+    if(!chatId||!Number.isSafeInteger(userId)){await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"درخواست نامعتبر است.",show_alert:true});return true;}
     try{
       if(!(await isAdmin(env,chatId,q.from.id))){await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط ادمین‌ها.",show_alert:true});return true;}
-      if(action==="unban"){await tg(env,"unbanChatMember",{chat_id:chatId,user_id:userId,only_if_banned:true});await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"آنبن شد."});await tg(env,"editMessageReplyMarkup",{chat_id:chatId,message_id:q.message.message_id,reply_markup:{inline_keyboard:[]}});}
-      else {await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"درخواست نامعتبر است.",show_alert:true});}
-    }catch(e){try{await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"عملیات ناموفق بود؛ دسترسی Ban Users را بررسی کن.",show_alert:true});}catch{}}
+      if(action==="ask"){
+        await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
+        await tg(env,"editMessageReplyMarkup",{chat_id:chatId,message_id:q.message.message_id,reply_markup:{inline_keyboard:[[{text:"⚠️ تأیید بن",callback_data:"b:yes:"+userId},{text:"لغو",callback_data:"b:no:"+userId}]]}});
+      }else if(action==="yes"){
+        const m=await tg(env,"getChatMember",{chat_id:chatId,user_id:userId});
+        if(["administrator","creator"].includes(m.status)){await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"ادمین قابل بن نیست.",show_alert:true});return true;}
+        await tg(env,"banChatMember",{chat_id:chatId,user_id:userId});
+        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"کاربر بن شد."});
+        await tg(env,"editMessageReplyMarkup",{chat_id:chatId,message_id:q.message.message_id,reply_markup:{inline_keyboard:[[{text:"↩️ آنبن کاربر",callback_data:"b:unban:"+userId}]]}});
+        await audit(env,chatId,"کاربر "+userId+" با دکمه بن شد.");
+      }else if(action==="unban"){
+        await tg(env,"unbanChatMember",{chat_id:chatId,user_id:userId,only_if_banned:true});
+        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"کاربر آنبن شد."});
+        await tg(env,"editMessageReplyMarkup",{chat_id:chatId,message_id:q.message.message_id,reply_markup:{inline_keyboard:[]}});
+        await audit(env,chatId,"کاربر "+userId+" با دکمه آنبن شد.");
+      }else{
+        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"لغو شد."});
+        await tg(env,"editMessageReplyMarkup",{chat_id:chatId,message_id:q.message.message_id,reply_markup:{inline_keyboard:[]}});
+      }
+    }catch(e){console.log("ban button error",e?.message||String(e));try{await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"ناموفق؛ دسترسی Ban Users را بررسی کن.",show_alert:true});}catch{}}
     return true;
   }
   if (data.startsWith("c:")) {
@@ -493,7 +511,7 @@ async function handleCommand(env, ctx, msg, cmd) {
     case "start":
     case "help":
       return reply(
-        "سکوت 30m / 2h / 1d / دائمی · رفع_سکوت\nقفل · بازکردن_قفل\nلقب @کاربر لقب · حذف_لقب\n" +
+        "سکوت 30m / 2h / 1d / دائمی · رفع_سکوت\nبن (ریپلای) · آنبن (ریپلای) · جوک · بیو\nقفل · بازکردن_قفل\nلقب @کاربر لقب · حذف_لقب\n" +
         "اخطار · اخطارها · پاک_اخطار · ویژه · حذف_ویژه · لیست_ویژه\nضدلینک روشن/خاموش · ضدفحش روشن/خاموش\n" +
         "خوشامد روشن/خاموش · تنظیم_خوشامد متن · تنظیم_عکس_خوشامد\nتنظیم_قوانین URL · تنظیم_کانال @کانال · تنظیم_گزارش @کانال\nضداسپم · ضدریل · کپچا · پنل · قفل‌ها · آمار · زمانبندی · تنظیم_اخطار\nشناسه (ریپلای) · دلار · پینگ\nدر پیوی ربات /post یا /ارسال رو بزن تا پست کانال رو منتشر کنی. همه دستورها با نام انگلیسی یا فارسی، با یا بدون / کار می‌کنند. برای هدف‌گیری، ریپلای یا منشن کاربر را بعد از دستور بگذار.");
     case "mute": {
@@ -662,14 +680,16 @@ async function handleCommand(env, ctx, msg, cmd) {
         "آیدی حروفی: " + escapeHtml(username) + "\n" +
         (groupTag ? "برچسب گروه: " + escapeHtml(groupTag) + "\n" : "") +
         "شناسه ربات: " + (target.is_bot ? "بله" : "خیر");
-      const banMarkup = ["group","supergroup"].includes(msg.chat.type) && !target.is_bot ? {inline_keyboard:[[{text:"⛔ بن کردن کاربر",callback_data:"b:ask:"+target.id}]]} : undefined;\n      try {
+      const banMarkup = ["group","supergroup"].includes(msg.chat.type) && !target.is_bot ? {inline_keyboard:[[{text:"⛔ بن کردن کاربر",callback_data:"b:ask:"+target.id}]]} : undefined;
+      try {
         const photos = await tg(env, "getUserProfilePhotos", { user_id: target.id, limit: 1 });
         const photoSizes = photos?.photos?.[0] || [];
         const photo = photoSizes[photoSizes.length - 1];
         if (photo?.file_id) {
           return tg(env, "sendPhoto", {
             chat_id: chatId, photo: photo.file_id, caption: details,
-            parse_mode: "HTML",\n            ...(banMarkup ? {reply_markup:banMarkup} : {}),
+            parse_mode: "HTML",
+            ...(banMarkup ? {reply_markup:banMarkup} : {}),
             reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true }
           });
         }
