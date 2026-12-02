@@ -1608,7 +1608,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
           if (botMember.status !== "administrator" || botMember.can_post_messages === false || botMember.can_edit_messages === false) {
             return send(env,msg.chat.id,"ربات باید در کانال ادمین باشد و مجوز انتشار و ویرایش پیام‌های خودش را داشته باشد.");
           }
-          await createWheelSession(env, channel.id, msg.from, apiOrigin, msg.chat.id);
+          await createWheelSession(env, channel.id, msg.from, new URL(webhookUrl).origin, msg.chat.id);
           return;
         } catch (error) {
           return send(env,msg.chat.id,"ساخت گردونه در کانال ناموفق بود: "+escapeHtml(error?.message||"خطای تلگرام"));
