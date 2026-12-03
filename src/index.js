@@ -568,6 +568,28 @@ async function moderationListText(env,chatId,kind){const labels={mute:"سکوت�
 async function manageGroupsKeyboard(env,userId){const r=await env.DB.prepare("SELECT chat_id FROM known_groups UNION SELECT chat_id FROM group_users WHERE user_id=? LIMIT 200").bind(String(userId)).all(),k=[];for(const x of r.results||[])try{if(await isAdmin(env,x.chat_id,userId)){const c=await tg(env,"getChat",{chat_id:x.chat_id});k.push([{text:"🛠 "+String(c.title||c.username||x.chat_id).slice(0,55),callback_data:"mg:"+x.chat_id}]);}}catch{}k.push([{text:"⬅️ بازگشت",callback_data:"menu:home"}]);return k;}
 async function groupManagementKeyboard(env,id,userId){if(!(await isAdmin(env,id,userId)))return null;let title=String(id);try{const c=await tg(env,"getChat",{chat_id:id});title=c.title||title;}catch{}return{title,keyboard:[[{text:"🔇 لیست سکوت‌شده‌ها",callback_data:"ml:"+id+":mute"}],[{text:"🚧 لیست محدودیت‌ها",callback_data:"ml:"+id+":restriction"}],[{text:"⛔ لیست بن‌ها",callback_data:"ml:"+id+":ban"}],[{text:"ℹ️ اطلاعات گروه",callback_data:"mginfo:"+id}],[{text:"👮 فهرست ادمین‌ها",callback_data:"mgadmins:"+id}],[{text:"⚙️ راهنمای تنظیمات",callback_data:"mgpanel:"+id}],[{text:"📊 آمار گروه",callback_data:"mgstats:"+id}],[{text:"⬅️ بازگشت به گروه‌ها",callback_data:"menu:managegroups"}]]};}
 function fullHelpText(){return "📖 <b>راهنمای کامل آنتی‌لینک</b>\n\n<b>عمومی</b>\n/start /شروع — شروع · /help /راهنما — راهنما · /id /شناسه — اطلاعات کاربر (ریپلای برای دیگران) · /ping /پینگ — پینگ\n/joke /جوک — جوک · /bio /بیو — بیو جنراتور · /spin /چرخش — ساخت گردونه تعاملی · /arena /آرنا — ساخت Arena زنده؛ پلیرها را تنظیم کن و اعضا حرکت توپ را زنده ببینند · /price /قیمت /dollar /دلار — قیمت ارزها · /coin /سکه — شیر یا خط · /dice /تاس — تاس · /8ball /هشت_توپ — پاسخ شانسی · /quiz — سؤال گروهی · /word — حدس کلمه · /leaderboard — رتبه‌بندی فعالیت\n\n<b>مدیریت اعضا (ادمین)</b>\n/mute /سکوت — سکوت دلخواه (ریپلای؛ 1m، 30m، 2h، 1d، forever) · /unmute /رفع_سکوت — رفع سکوت · /ban /بن — بن (ریپلای) · /unban /آنبن — دکمه آنبن\n/warn /اخطار · /warnings /اخطارها · /resetwarn /پاک_اخطار — همگی با ریپلای · /tag /لقب — تگ عضو · /untag /حذف_لقب · /vip /ویژه · /unvip /حذف_ویژه · /viplist /لیست_ویژه\n\n<b>امنیت و تنظیمات</b>\n/panel /پنل · /locks /قفل‌ها · /lock /قفل · /unlock /بازکردن_قفل · /antilink /ضدلینک روشن|خاموش · /antiswear /ضدفحش روشن|خاموش · /antispam /ضداسپم · /antiraid /ضدریل · /captcha /کپچا · /antiforward · /antiphishing · /antibot · /autodelete · /dailyreport · /nsfw on|off · /nsfw sensitivity 25|50|75|100 (حساسیت بررسی عکس) · /antiforward · /antiphishing · /antibot · /autodelete · /dailyreport\n/welcome /خوشامد روشن|خاموش · /setwelcome /تنظیم_خوشامد متن · /setwelcomephoto /تنظیم_عکس_خوشامد · /allowdomain example.com · /removedomain example.com · /domains · /setrules /تنظیم_قوانین · /rules /قوانین · /setchannel /تنظیم_کانال @کانال یا off · /setlog /تنظیم_گزارش · /schedule /زمانبندی\n\n<b>ابزارهای گروه</b>\n/groupinfo /اطلاعات_گروه · /admins /ادمین‌ها · /members /اعضا · /link /لینک · /newlink /لینک_جدید · /report /گزارش · /pin /سنجاق · /unpin /برداشتن_سنجاق · /purge /پاکسازی · /stats /آمار\n\n<b>انتشار پست</b>\nدر پیوی /post یا /ارسال را بزن، مقصد را انتخاب کن و سپس متن یا فایل را بفرست.\n\nدستورها فارسی و انگلیسی‌اند. برای انتخاب کاربر روی پیام او ریپلای کن یا منشنش کن. بعضی قابلیت‌ها به دسترسی ادمین ربات نیاز دارند.";}
+async function ensureQuizTables(env) {
+  await env.DB.batch([
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_sessions (id TEXT PRIMARY KEY,chat_id TEXT NOT NULL,host_id TEXT NOT NULL,host_name TEXT NOT NULL,total_questions INTEGER NOT NULL,question_ids TEXT NOT NULL,current_round INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'active',created_at INTEGER NOT NULL)"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS quiz_sessions_chat_status ON quiz_sessions(chat_id,status)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_rounds (session_id TEXT NOT NULL,round_no INTEGER NOT NULL,question_id INTEGER NOT NULL,answered_by TEXT,answered_name TEXT,PRIMARY KEY(session_id,round_no))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_scores (session_id TEXT NOT NULL,user_id TEXT NOT NULL,first_name TEXT NOT NULL,username TEXT,correct_count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(session_id,user_id))")
+  ]);
+}
+async function sendQuizRound(env,chatId,sessionId,roundNo,questionId) {
+  const item=QUIZ_QUESTIONS[questionId];
+  await env.DB.prepare("INSERT OR REPLACE INTO quiz_rounds(session_id,round_no,question_id,answered_by,answered_name) VALUES(?,?,?,NULL,NULL)").bind(sessionId,roundNo,questionId).run();
+  return send(env,chatId,"❓ <b>سؤال "+(roundNo+1)+"</b>\n\n"+item[0],{parse_mode:"HTML",reply_markup:{inline_keyboard:item[1].map((choice,i)=>[{text:choice,callback_data:"q:"+sessionId+":"+roundNo+":"+i}])}});
+}
+async function finishQuiz(env,session) {
+  const updated=await env.DB.prepare("UPDATE quiz_sessions SET status='finished' WHERE id=? AND status='active'").bind(session.id).run();
+  if(Number(updated?.meta?.changes||0)===0) return;
+  const rows=await env.DB.prepare("SELECT user_id,first_name,username,correct_count FROM quiz_scores WHERE session_id=? AND correct_count>0 ORDER BY correct_count DESC,first_name COLLATE NOCASE ASC LIMIT 5").bind(session.id).all();
+  const lines=(rows.results||[]).map((u,i)=>(["🥇","🥈","🥉","🏅","🏅"][i])+" "+mention({id:u.user_id,first_name:u.first_name,username:u.username})+" — <b>"+u.correct_count+"</b> پاسخ درست");
+  const board=lines.length?lines.join("\n"):"این دور کسی پاسخ درست ثبت نکرد.";
+  const host=mention({id:session.host_id,first_name:session.host_name});
+  await send(env,session.chat_id,"🏁 <b>مسابقهٔ کوییز به پایان رسید!</b>\n\n🏆 <b>نفرات برتر:</b>\n"+board+"\n\n🎉 به همهٔ شرکت‌کننده‌های برتر تبریک می‌گیم!\n\n🎙 میزبان مسابقه: "+host,{parse_mode:"HTML"});
+}
 async function handleFeatureCallback(env,update,webhookUrl) {
   const q=update.callback_query;
   if (!q?.data) return false;
@@ -606,13 +628,24 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     return true;
   }
   if(data.startsWith("q:")) {
-    const parts=data.split(":"), qi=Number(parts[1]), choice=Number(parts[2]);
-    const questions=QUIZ_QUESTIONS;
-    const item=questions[qi];
-    if(!item||!Number.isInteger(choice)||choice<0||choice>=item[1].length) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این سؤال معتبر نیست.",show_alert:true}); return true; }
+    const parts=data.split(":"), sessionId=parts[1], roundNo=Number(parts[2]), choice=Number(parts[3]);
+    if(!sessionId || !Number.isInteger(roundNo) || !Number.isInteger(choice)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این سؤال معتبر نیست.",show_alert:true}); return true; }
+    await ensureQuizTables(env);
+    const session=await env.DB.prepare("SELECT * FROM quiz_sessions WHERE id=?").bind(sessionId).first();
+    const round=await env.DB.prepare("SELECT question_id,answered_by FROM quiz_rounds WHERE session_id=? AND round_no=?").bind(sessionId,roundNo).first();
+    const item=round?QUIZ_QUESTIONS[Number(round.question_id)]:null;
+    if(!session || session.status!=="active" || !round || !item || choice<0 || choice>=item[1].length) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این سؤال معتبر یا فعال نیست.",show_alert:true}); return true; }
+    if(round.answered_by) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این سؤال قبلاً پاسخ داده شده است."}); return true; }
     if(choice!==item[2]) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این گزینه درست نیست؛ دوباره امتحان کن."}); return true; }
-    await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"درست گفتی! 🎉"});
-    try { await tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:"🏆 پاسخ درست: "+item[1][item[2]]+"\nبرنده: "+mention(q.from),parse_mode:"HTML"}); } catch {}
+    const claim=await env.DB.prepare("UPDATE quiz_rounds SET answered_by=?,answered_name=? WHERE session_id=? AND round_no=? AND answered_by IS NULL").bind(String(q.from.id),q.from.first_name||q.from.username||"کاربر",sessionId,roundNo).run();
+    if(Number(claim?.meta?.changes||0)===0) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"یک نفر زودتر جواب درست را ثبت کرد."}); return true; }
+    await env.DB.prepare("INSERT INTO quiz_scores(session_id,user_id,first_name,username,correct_count) VALUES(?,?,?,?,1) ON CONFLICT(session_id,user_id) DO UPDATE SET first_name=excluded.first_name,username=excluded.username,correct_count=correct_count+1").bind(sessionId,String(q.from.id),q.from.first_name||"کاربر",q.from.username||null).run();
+    await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"آفرین! پاسخ درست ثبت شد 🎉"});
+    try { await tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:"✅ <b>پاسخ درست ثبت شد!</b>\n\n"+mention(q.from)+" زودتر از بقیه جواب داد.\nپاسخ: <b>"+escapeHtml(item[1][item[2]])+"</b>",parse_mode:"HTML",reply_markup:{inline_keyboard:[]}}); } catch {}
+    const next=roundNo+1;
+    await env.DB.prepare("UPDATE quiz_sessions SET current_round=? WHERE id=? AND status='active'").bind(next,sessionId).run();
+    if(next>=Number(session.total_questions)) await finishQuiz(env,session);
+    else await sendQuizRound(env,session.chat_id,sessionId,next,JSON.parse(session.question_ids)[next]);
     return true;
   }
   if(data.startsWith("menu:")) {
@@ -1342,17 +1375,27 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       return reply("🎱 "+answers[randomIndex(answers.length)]);
     }
     case "quiz": {
+      if(!["group","supergroup"].includes(msg.chat.type)) return reply("این بازی فقط داخل گروه قابل اجراست.");
+      const total=Number(args[0]||10);
+      if(!Number.isInteger(total)||total<1||total>50) return reply("تعداد سؤال باید بین ۱ تا ۵۰ باشد. مثال: <code>/quiz 10</code>",{parse_mode:"HTML"});
+      await ensureQuizTables(env);
+      const active=await env.DB.prepare("SELECT id FROM quiz_sessions WHERE chat_id=? AND status='active' LIMIT 1").bind(String(chatId)).first();
+      if(active) return reply("⚠️ یک مسابقه در این گروه در حال برگزاری است. اول همان مسابقه را تمام کنید.");
       const questions=QUIZ_QUESTIONS;
       await env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_recent_questions (chat_id TEXT NOT NULL, question_id INTEGER NOT NULL, used_at INTEGER NOT NULL, PRIMARY KEY(chat_id,question_id))").run();
       let seen=await env.DB.prepare("SELECT question_id FROM quiz_recent_questions WHERE chat_id=?").bind(String(chatId)).all();
       let available=questions.map((_,i)=>i).filter(i=>!(seen.results||[]).some(x=>Number(x.question_id)===i));
-      if(!available.length) {
+      if(available.length<total) {
         await env.DB.prepare("DELETE FROM quiz_recent_questions WHERE chat_id=?").bind(String(chatId)).run();
         available=questions.map((_,i)=>i);
       }
-      const qi=available[randomIndex(available.length)], q=questions[qi];
-      await env.DB.prepare("INSERT OR REPLACE INTO quiz_recent_questions(chat_id,question_id,used_at) VALUES(?,?,?)").bind(String(chatId),qi,Math.floor(Date.now()/1000)).run();
-      return reply("🧠 <b>سؤال گروهی</b>\n\n"+q[0],{parse_mode:"HTML",reply_markup:{inline_keyboard:q[1].map((v,i)=>[{text:v,callback_data:"q:"+qi+":"+i}])}});
+      for(let i=available.length-1;i>0;i--){const j=randomIndex(i+1);[available[i],available[j]]=[available[j],available[i]];}
+      const selected=available.slice(0,total);
+      const sessionId=Array.from(crypto.getRandomValues(new Uint8Array(5)),b=>b.toString(16).padStart(2,"0")).join("");
+      await env.DB.prepare("INSERT INTO quiz_sessions(id,chat_id,host_id,host_name,total_questions,question_ids,current_round,status,created_at) VALUES(?,?,?,?,?,?,0,'active',?)").bind(sessionId,String(chatId),String(msg.from.id),msg.from.first_name||msg.from.username||"میزبان",total,JSON.stringify(selected),Math.floor(Date.now()/1000)).run();
+      await env.DB.batch(selected.map(id=>env.DB.prepare("INSERT OR REPLACE INTO quiz_recent_questions(chat_id,question_id,used_at) VALUES(?,?,?)").bind(String(chatId),id,Math.floor(Date.now()/1000))));
+      await reply("🎮 <b>مسابقهٔ گروهی کوییز آغاز شد!</b>\n\n📚 تعداد سؤال‌ها: <b>"+total+"</b>\n🎙 میزبان: "+mention(msg.from)+"\n\nهر سؤال را اولین نفری که درست جواب بدهد، امتیاز می‌گیرد. موفق باشید! 🎉",{parse_mode:"HTML"});
+      return sendQuizRound(env,chatId,sessionId,0,selected[0]);
     }
     case "word": {
       const words=["کهکشان","برنامه","تلگرام","کامپیوتر","آسمان","دریا"];
