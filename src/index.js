@@ -92,12 +92,12 @@ const COMMAND_ALIASES = {
   ping: ["پینگ"], price: ["قیمت"], dollar: ["دلار"],
   warn: ["اخطار"], warnings: ["اخطارها"], resetwarn: ["پاک_اخطار"],
   id: ["شناسه","آیدی","ایدی"],
-  spin: ["چرخش","اسپین"], panel: ["پنل","تنظیمات"], stats: ["آمار"], antispam: ["ضداسپم"], antiraid: ["ضدریل"], captcha: ["کپچا"], setlog: ["تنظیم_گزارش"], setrules: ["تنظیم_قوانین"], schedule: ["زمانبندی","زمان‌بندی"], locks: ["قفل‌ها"], warnsettings: ["تنظیم_اخطار"], setwelcomephoto: ["تنظیم_عکس_خوشامد"], link: ["لینک","لینک_گروه"], newlink: ["لینک_جدید"], groupinfo: ["اطلاعات_گروه","گروه"], admins: ["ادمین‌ها","مدیران"], members: ["اعضا","تعداد_اعضا"], rules: ["قوانین"], report: ["گزارش"], pin: ["سنجاق"], unpin: ["برداشتن_سنجاق"], purge: ["پاکسازی"], coin: ["سکه","شیر_یا_خط"], dice: ["تاس"], "8ball": ["هشت_توپ"], leaderboard: ["برترین‌ها","فعال‌ترین‌ها"]
+  spin: ["چرخش","اسپین"], panel: ["پنل","تنظیمات"], stats: ["آمار"], antispam: ["ضداسپم"], antiraid: ["ضدریل"], captcha: ["کپچا"], setlog: ["تنظیم_گزارش"], setrules: ["تنظیم_قوانین"], schedule: ["زمانبندی","زمان‌بندی"], locks: ["قفل‌ها"], warnsettings: ["تنظیم_اخطار"], setwelcomephoto: ["تنظیم_عکس_خوشامد"], link: ["لینک","لینک_گروه"], newlink: ["لینک_جدید"], groupinfo: ["اطلاعات_گروه","گروه"], admins: ["ادمین‌ها","مدیران"], members: ["اعضا","تعداد_اعضا"], rules: ["قوانین"], report: ["گزارش"], pin: ["سنجاق"], unpin: ["برداشتن_سنجاق"], purge: ["پاکسازی"], coin: ["سکه","شیر_یا_خط"], dice: ["تاس"], "8ball": ["هشت_توپ"], leaderboard: ["برترین‌ها","فعال‌ترین‌ها"], quiz: ["سوال","مسابقه"], word: ["کلمه"]
 };
 const COMMANDS = new Set([
   "start","help","post","publish","cancel","groups","mute","unmute","lock","unlock","tag","untag","ban","unban","joke","bio","vip","unvip",
   "viplist","setwelcome","setchannel","antilink","antiswear","welcome",
-  "ping","price","dollar","market","warn","warnings","resetwarn","id","spin","panel","stats","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","8ball","leaderboard"
+  "ping","price","dollar","market","warn","warnings","resetwarn","id","spin","panel","stats","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","8ball","leaderboard","quiz","word"
 ]);
 const COMMAND_LOOKUP = new Map();
 for (const name of COMMANDS) COMMAND_LOOKUP.set(name, name);
@@ -502,7 +502,7 @@ async function trackModeration(env,chatId,user,kind,active=true,reason=null,expi
 async function moderationListText(env,chatId,kind){const labels={mute:"سکوت‌شده‌ها",restriction:"محدودیت‌ها",ban:"بن‌شده‌ها"},r=await env.DB.prepare("SELECT user_id,username,first_name,last_name,reason,expires_at FROM moderation_records WHERE chat_id=? AND kind=? AND active=1 ORDER BY updated_at DESC LIMIT 50").bind(String(chatId),kind).all(),lines=["📋 <b>"+labels[kind]+"</b>",""];if(!r.results?.length)lines.push("فعلاً مورد فعالی در این فهرست ثبت نشده است.");for(const u of r.results||[])lines.push("• <a href=\"tg://openmessage?user_id="+escapeHtml(u.user_id)+"\">"+escapeHtml([u.first_name,u.last_name].filter(Boolean).join(" ")||"کاربر")+"</a>"+(u.username?" (@"+escapeHtml(u.username)+")":"")+" · <code>"+escapeHtml(u.user_id)+"</code>"+(u.reason?"\n  "+escapeHtml(u.reason):"")+(u.expires_at?"\n  پایان: "+new Date(Number(u.expires_at)*1000).toLocaleString("fa-IR"):""));return lines.join("\n");}
 async function manageGroupsKeyboard(env,userId){const r=await env.DB.prepare("SELECT chat_id FROM known_groups UNION SELECT chat_id FROM group_users WHERE user_id=? LIMIT 200").bind(String(userId)).all(),k=[];for(const x of r.results||[])try{if(await isAdmin(env,x.chat_id,userId)){const c=await tg(env,"getChat",{chat_id:x.chat_id});k.push([{text:"🛠 "+String(c.title||c.username||x.chat_id).slice(0,55),callback_data:"mg:"+x.chat_id}]);}}catch{}k.push([{text:"⬅️ بازگشت",callback_data:"menu:home"}]);return k;}
 async function groupManagementKeyboard(env,id,userId){if(!(await isAdmin(env,id,userId)))return null;let title=String(id);try{const c=await tg(env,"getChat",{chat_id:id});title=c.title||title;}catch{}return{title,keyboard:[[{text:"🔇 لیست سکوت‌شده‌ها",callback_data:"ml:"+id+":mute"}],[{text:"🚧 لیست محدودیت‌ها",callback_data:"ml:"+id+":restriction"}],[{text:"⛔ لیست بن‌ها",callback_data:"ml:"+id+":ban"}],[{text:"ℹ️ اطلاعات گروه",callback_data:"mginfo:"+id}],[{text:"👮 فهرست ادمین‌ها",callback_data:"mgadmins:"+id}],[{text:"⚙️ راهنمای تنظیمات",callback_data:"mgpanel:"+id}],[{text:"📊 آمار گروه",callback_data:"mgstats:"+id}],[{text:"⬅️ بازگشت به گروه‌ها",callback_data:"menu:managegroups"}]]};}
-function fullHelpText(){return "📖 <b>راهنمای کامل آنتی‌لینک</b>\n\n<b>عمومی</b>\n/start /شروع — شروع · /help /راهنما — راهنما · /id /شناسه — اطلاعات کاربر (ریپلای برای دیگران) · /ping /پینگ — پینگ\n/joke /جوک — جوک · /bio /بیو — بیو جنراتور · /spin /چرخش — ساخت گردونه تعاملی؛ فقط سازنده اجازه ویرایش و چرخش دارد · /price /قیمت /dollar /دلار — قیمت ارزها · /coin /سکه — شیر یا خط · /dice /تاس — تاس · /8ball /هشت_توپ — پاسخ شانسی\n\n<b>مدیریت اعضا (ادمین)</b>\n/mute /سکوت — سکوت دلخواه (ریپلای؛ 1m، 30m، 2h، 1d، forever) · /unmute /رفع_سکوت — رفع سکوت · /ban /بن — بن (ریپلای) · /unban /آنبن — دکمه آنبن\n/warn /اخطار · /warnings /اخطارها · /resetwarn /پاک_اخطار — همگی با ریپلای · /tag /لقب — تگ عضو · /untag /حذف_لقب · /vip /ویژه · /unvip /حذف_ویژه · /viplist /لیست_ویژه\n\n<b>امنیت و تنظیمات</b>\n/panel /پنل · /locks /قفل‌ها · /lock /قفل · /unlock /بازکردن_قفل · /antilink /ضدلینک روشن|خاموش · /antiswear /ضدفحش روشن|خاموش · /antispam /ضداسپم · /antiraid /ضدریل · /captcha /کپچا\n/welcome /خوشامد روشن|خاموش · /setwelcome /تنظیم_خوشامد متن · /setwelcomephoto /تنظیم_عکس_خوشامد · /setrules /تنظیم_قوانین · /rules /قوانین · /setchannel /تنظیم_کانال @کانال یا off · /setlog /تنظیم_گزارش · /schedule /زمانبندی\n\n<b>ابزارهای گروه</b>\n/groupinfo /اطلاعات_گروه · /admins /ادمین‌ها · /members /اعضا · /link /لینک · /newlink /لینک_جدید · /report /گزارش · /pin /سنجاق · /unpin /برداشتن_سنجاق · /purge /پاکسازی · /stats /آمار\n\n<b>انتشار پست</b>\nدر پیوی /post یا /ارسال را بزن، مقصد را انتخاب کن و سپس متن یا فایل را بفرست.\n\nدستورها فارسی و انگلیسی‌اند. برای انتخاب کاربر روی پیام او ریپلای کن یا منشنش کن. بعضی قابلیت‌ها به دسترسی ادمین ربات نیاز دارند.";}
+function fullHelpText(){return "📖 <b>راهنمای کامل آنتی‌لینک</b>\n\n<b>عمومی</b>\n/start /شروع — شروع · /help /راهنما — راهنما · /id /شناسه — اطلاعات کاربر (ریپلای برای دیگران) · /ping /پینگ — پینگ\n/joke /جوک — جوک · /bio /بیو — بیو جنراتور · /spin /چرخش — ساخت گردونه تعاملی؛ فقط سازنده اجازه ویرایش و چرخش دارد · /price /قیمت /dollar /دلار — قیمت ارزها · /coin /سکه — شیر یا خط · /dice /تاس — تاس · /8ball /هشت_توپ — پاسخ شانسی\n\n<b>مدیریت اعضا (ادمین)</b>\n/mute /سکوت — سکوت دلخواه (ریپلای؛ 1m، 30m، 2h، 1d، forever) · /unmute /رفع_سکوت — رفع سکوت · /ban /بن — بن (ریپلای) · /unban /آنبن — دکمه آنبن\n/warn /اخطار · /warnings /اخطارها · /resetwarn /پاک_اخطار — همگی با ریپلای · /tag /لقب — تگ عضو · /untag /حذف_لقب · /vip /ویژه · /unvip /حذف_ویژه · /viplist /لیست_ویژه\n\n<b>امنیت و تنظیمات</b>\n/panel /پنل · /locks /قفل‌ها · /lock /قفل · /unlock /بازکردن_قفل · /antilink /ضدلینک روشن|خاموش · /antiswear /ضدفحش روشن|خاموش · /antispam /ضداسپم · /antiraid /ضدریل · /captcha /کپچا · /antiforward · /antiphishing · /antibot · /autodelete · /dailyreport\n/welcome /خوشامد روشن|خاموش · /setwelcome /تنظیم_خوشامد متن · /setwelcomephoto /تنظیم_عکس_خوشامد · /setrules /تنظیم_قوانین · /rules /قوانین · /setchannel /تنظیم_کانال @کانال یا off · /setlog /تنظیم_گزارش · /schedule /زمانبندی\n\n<b>ابزارهای گروه</b>\n/groupinfo /اطلاعات_گروه · /admins /ادمین‌ها · /members /اعضا · /link /لینک · /newlink /لینک_جدید · /report /گزارش · /pin /سنجاق · /unpin /برداشتن_سنجاق · /purge /پاکسازی · /stats /آمار\n\n<b>انتشار پست</b>\nدر پیوی /post یا /ارسال را بزن، مقصد را انتخاب کن و سپس متن یا فایل را بفرست.\n\nدستورها فارسی و انگلیسی‌اند. برای انتخاب کاربر روی پیام او ریپلای کن یا منشنش کن. بعضی قابلیت‌ها به دسترسی ادمین ربات نیاز دارند.";}
 async function handleFeatureCallback(env,update,webhookUrl) {
   const q=update.callback_query;
   if (!q?.data) return false;
@@ -678,6 +678,9 @@ async function runScheduled(env) {
     try { await send(env,item.chat_id,item.text); } catch(e) { console.log("scheduled send error",e?.message||String(e)); }
     await env.DB.prepare("DELETE FROM scheduled_messages WHERE id=?").bind(item.id).run();
   }
+  const groups=await env.DB.prepare("SELECT chat_id,config_json FROM group_settings").all();
+  const utc=new Date(now*1000), day=utc.toISOString().slice(0,10);
+  if(utc.getUTCHours()===20) for(const row of groups.results||[]) { try { const cfg=JSON.parse(row.config_json||"{}"); if(cfg.dailyreport===true && cfg.daily_report_date!==day) { const stats=await env.DB.prepare("SELECT COALESCE(SUM(messages),0) AS messages,COUNT(*) AS users FROM group_stats WHERE chat_id=? AND last_message>=?").bind(String(row.chat_id),now-86400).first(); await send(env,row.chat_id,"📊 <b>گزارش روزانه گروه</b>\\n\\nپیام‌های ۲۴ ساعت اخیر: "+Number(stats?.messages||0)+"\\nکاربران فعال: "+Number(stats?.users||0),{parse_mode:"HTML"}); cfg.daily_report_date=day; await saveConfig(env,row.chat_id,cfg); } } catch(e) { console.log("daily report error",e?.message||String(e)); } }
   const expired=await env.DB.prepare("SELECT token,chat_id,user_id FROM captcha_pending WHERE expires_at<=?").bind(now).all();
   for(const item of expired.results||[]) {
     try { await tg(env,"banChatMember",{chat_id:item.chat_id,user_id:item.user_id,until_date:now+60}); await tg(env,"unbanChatMember",{chat_id:item.chat_id,user_id:item.user_id,only_if_banned:true}); } catch {}
@@ -848,7 +851,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
   const u = await commandTarget(env, msg);
   const adminCommands = new Set([
     "mute","unmute","lock","unlock","tag","untag","ban","unban","vip","unvip","viplist",
-    "warn","warnings","resetwarn","setwelcome","setchannel","antilink","antiswear","welcome","panel","stats","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings", "setwelcomephoto","link","newlink","pin","unpin","purge"
+    "warn","warnings","resetwarn","setwelcome","setchannel","antilink","antiswear","welcome","panel","stats","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings","antiforward","antiphishing","antibot","autodelete","dailyreport", "setwelcomephoto","link","newlink","pin","unpin","purge"
   ]);
   if (adminCommands.has(cmd.name) && !(await requireAdmin(env, msg))) return;
 
@@ -1141,6 +1144,17 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       const answers=["قطعاً بله.","احتمالش زیاده.","فعلاً معلوم نیست.","بهتره دوباره فکر کنی.","نه، بعید به نظر می‌رسه.","نشانه‌ها مثبت‌اند.","فعلاً جواب مشخصی ندارم."];
       return reply("🎱 "+answers[randomIndex(answers.length)]);
     }
+    case "quiz": {
+      const questions=[["کدام سیاره به سیاره سرخ معروف است؟",["مریخ","زهره","مشتری"],0],["بزرگ‌ترین اقیانوس جهان کدام است؟",["اطلس","آرام","هند"],1],["HTML مخفف چیست؟",["HyperText Markup Language","High Transfer Machine Language","Home Tool Markup Language"],0]];
+      const q=questions[randomIndex(questions.length)];
+      return reply("🧠 <b>سؤال گروهی</b>\\n\\n"+q[0]+"\\n\\n"+q[1].map((v,i)=>(i+1)+") "+v).join("\\n")+"\\n\\nپاسخ: "+q[1][q[2]],{parse_mode:"HTML"});
+    }
+    case "word": {
+      const words=["کهکشان","برنامه","تلگرام","کامپیوتر","آسمان","دریا"];
+      const word=words[randomIndex(words.length)];
+      const scrambled=[...word].sort(()=>Math.random()-0.5).join(" ");
+      return reply("🔤 <b>حدس کلمه</b>\\n\\nحروف را مرتب کن:\\n<code>"+escapeHtml(scrambled)+"</code>\\n\\nجواب را در گروه بفرست؛ پاسخ: "+word,{parse_mode:"HTML"});
+    }
     case "leaderboard": {
       const top=await env.DB.prepare("SELECT user_id,messages FROM group_stats WHERE chat_id=? ORDER BY messages DESC LIMIT 10").bind(String(chatId)).all();
       const lines=(top.results||[]).map((r,i)=>(i+1)+". <a href=\"tg://openmessage?user_id="+r.user_id+"\">"+r.user_id+"</a> — "+r.messages+" پیام");
@@ -1155,7 +1169,12 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       return reply("🔐 تنظیم قفل انواع پیام",{reply_markup:locksKeyboard(cfg)});
     case "antispam":
     case "antiraid":
-    case "captcha": {
+    case "captcha":
+    case "antiforward":
+    case "antiphishing":
+    case "antibot":
+    case "autodelete":
+    case "dailyreport": {
       if(!["on","off"].includes(args[0])) return reply("استفاده: /"+cmd.name+" on یا /"+cmd.name+" off");
       cfg[cmd.name]=args[0]==="on"; await saveConfig(env,chatId,cfg);
       await audit(env,chatId,"تنظیم "+cmd.name+" به "+(cfg[cmd.name]?"روشن":"خاموش")+" تغییر کرد.");
@@ -1574,8 +1593,10 @@ async function moderate(env, ctx, msg) {
 
   if (await detectSpam(env,msg,cfg)) { try { await tg(env,"deleteMessage",{chat_id:chatId,message_id:msg.message_id}); await warnAndDelete(env,ctx,chatId,user,"ارسال پیام تکراری یا اسپم",null); } catch(e) { console.log("anti-spam error",e?.message||String(e)); } return; }
   let reason = null, markup = null;
-  if (cfg.antilink !== false && hasLink(msg)) reason = "لینک ممنوعه";
-  else if (cfg.antiswear !== false && hasSwear(msg.text || msg.caption || "")) reason = "فحش ممنوعه";
+  if (cfg.antilink === true && hasLink(msg)) reason = "لینک ممنوعه";
+  else if (cfg.antiphishing === true && hasLink(msg) && isSuspiciousLink(msg.text || msg.caption || "")) reason = "لینک مشکوک یا فیشینگ";
+  else if (cfg.antiforward === true && isForwardedMessage(msg)) reason = "ارسال پیام فورواردی ممنوع است";
+  else if (cfg.antiswear === true && hasSwear(msg.text || msg.caption || "")) reason = "فحش ممنوعه";
 
   if (!reason && cfg.channel) {
     try {
@@ -1598,8 +1619,8 @@ async function moderate(env, ctx, msg) {
 
 async function welcome(env,msg) {
   const cfg=await config(env,msg.chat.id);
-  if(cfg.welcome===false&&!cfg.captcha&&!cfg.antiraid) return;
-  const members=(msg.new_chat_members||[]).filter(m=>!m.is_bot);
+  if(cfg.welcome!==true&&!cfg.captcha&&!cfg.antiraid&&!cfg.antibot) return;
+  const members=(msg.new_chat_members||[]);
   if(!members.length) return;
   await ensureFeatureTables(env);
   const now=Math.floor(Date.now()/1000);
@@ -1609,6 +1630,8 @@ async function welcome(env,msg) {
   if(raidDetected) {cfg.raid_until=now+300;await saveConfig(env,msg.chat.id,cfg);await audit(env,msg.chat.id,"حالت ضدریل فعال شد؛ "+joins.n+" ورود در یک دقیقه.");}
   const raidActive=Number(cfg.raid_until||0)>now;
   for(const member of members) {
+    if(member.is_bot && cfg.antibot===true) { try { await tg(env,"banChatMember",{chat_id:msg.chat.id,user_id:member.id}); await audit(env,msg.chat.id,"ربات تازه‌وارد مسدود شد: "+member.id); } catch(e) { console.log("anti-bot error",e?.message||String(e)); } continue; }
+    if(member.is_bot) continue;
     if(cfg.captcha===true||raidActive) {try{await challengeNewMember(env,msg.chat.id,member);}catch(e){console.log("captcha challenge error",e?.message||String(e));}continue;}
     if(cfg.welcome===false) continue;
     let text=escapeHtml(cfg.welcome_text||DEFAULT_WELCOME);
