@@ -612,15 +612,13 @@ function nsfwSettingsKeyboard(cfg) {
   ]};
 }
 function mediaSettingsKeyboard(cfg) {
-  const action=cfg.media_action||"report";
+  const action=cfg.media_action==="delete_restrict"?"delete_restrict":"delete";
   const punishment=cfg.media_punishment||"ban";
   const duration=[3600,21600,43200,86400,604800,2592000].includes(Number(cfg.media_duration))?Number(cfg.media_duration):86400;
-  const actionLabel={report:"فقط گزارش",delete:"حذف مدیا",delete_restrict:"حذف + محدودیت"};
-  const punishmentLabel={ban:"بن دائمی",mute_forever:"میوت دائمی",mute_timed:"میوت زمان‌دار"};
   const durationLabel={3600:"۱ ساعت",21600:"۶ ساعت",43200:"۱۲ ساعت",86400:"۱ روز",604800:"۷ روز",2592000:"۳۰ روز"};
   return {inline_keyboard:[
-    [{text:(action==="report"?"✅ ":"")+"فقط گزارش",callback_data:"media:action:report"},{text:(action==="delete"?"✅ ":"")+"حذف",callback_data:"media:action:delete"}],
-    [{text:(action==="delete_restrict"?"✅ ":"")+"حذف + محدودیت",callback_data:"media:action:delete_restrict"}],
+    [{text:(action==="delete"?"✅ ":"")+"حذف",callback_data:"media:action:delete"},{text:(action==="delete_restrict"?"✅ ":"")+"حذف + محدودیت کاربر",callback_data:"media:action:delete_restrict"}],
+    [{text:(cfg.media_report!==false?"🟢 گزارش: روشن":"⚪ گزارش: خاموش"),callback_data:"media:report:toggle"}],
     [{text:(punishment==="ban"?"✅ ":"")+"بن دائمی",callback_data:"media:punishment:ban"},{text:(punishment==="mute_forever"?"✅ ":"")+"میوت دائمی",callback_data:"media:punishment:mute_forever"}],
     [{text:(punishment==="mute_timed"?"✅ ":"")+"میوت زمان‌دار",callback_data:"media:punishment:mute_timed"}],
     [3600,21600,43200,86400,604800,2592000].map(v=>({text:(v===duration?"✅ ":"")+durationLabel[v],callback_data:"media:duration:"+v})),
@@ -628,11 +626,10 @@ function mediaSettingsKeyboard(cfg) {
   ]};
 }
 function mediaSettingsText(cfg) {
-  const actionLabel={report:"فقط گزارش",delete:"حذف مدیا",delete_restrict:"حذف + محدودیت"};
   const punishmentLabel={ban:"بن دائمی",mute_forever:"میوت دائمی",mute_timed:"میوت زمان‌دار"};
   const durationLabel={3600:"۱ ساعت",21600:"۶ ساعت",43200:"۱۲ ساعت",86400:"۱ روز",604800:"۷ روز",2592000:"۳۰ روز"};
   const duration=[3600,21600,43200,86400,604800,2592000].includes(Number(cfg.media_duration))?Number(cfg.media_duration):86400;
-  return "🧰 <b>مدیریت مدیا</b>\n\nرفتار فعلی: <b>"+(actionLabel[cfg.media_action||"report"]||actionLabel.report)+"</b>\nنوع محدودیت: <b>"+(punishmentLabel[cfg.media_punishment||"ban"]||punishmentLabel.ban)+"</b>\nمدت میوت: <b>"+durationLabel[duration]+"</b>\n\nتنظیمات فقط برای تصاویر بررسی‌شده توسط هوش مصنوعی اعمال می‌شود.";
+  return "🧰 <b>مدیریت مدیا</b>\n\nگزارش ادمین‌ها: <b>"+(cfg.media_report!==false?"روشن":"خاموش")+"</b>\nنوع محدودیت: <b>"+(punishmentLabel[cfg.media_punishment||"ban"]||punishmentLabel.ban)+"</b>\nمدت میوت: <b>"+durationLabel[duration]+"</b>";
 }
 function locksKeyboard(cfg) {
   const items=[["can_send_messages","متن"],["can_send_photos","عکس"],["can_send_videos","ویدئو"],["can_send_audios","صوت"],["can_send_documents","فایل"],["can_send_polls","نظرسنجی"],["can_send_other_messages","استیکر و گیف"],["can_add_web_page_previews","پیش‌نمایش لینک"],["can_invite_users","دعوت عضو"]];
@@ -992,7 +989,8 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data.startsWith("media:")) {
       const parts=data.split(":");
-      if(parts[1]==="action" && ["report","delete","delete_restrict"].includes(parts[2])) cfg.media_action=parts[2];
+      if(parts[1]==="action" && ["delete","delete_restrict"].includes(parts[2])) cfg.media_action=parts[2];
+      else if(parts[1]==="report" && parts[2]==="toggle") cfg.media_report=cfg.media_report===false;
       else if(parts[1]==="punishment" && ["ban","mute_forever","mute_timed"].includes(parts[2])) cfg.media_punishment=parts[2];
       else if(parts[1]==="duration" && [3600,21600,43200,86400,604800,2592000].includes(Number(parts[2]))) cfg.media_duration=Number(parts[2]);
       else { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"گزینه نامعتبر است.",show_alert:true}); return true; }
@@ -2420,9 +2418,9 @@ async function reviewPhoto(env,msg) {
      const effectiveThreshold=Math.max(50,Math.min(100,minimumConfidence+learnedAdjustment));
      if(result.confidence<effectiveThreshold) return;
      const categoryNames={NONE:"مورد مشکوک",SEXUAL_EXPLICIT:"محتوای جنسی صریح",DRUG_RELATED:"محتوای مرتبط با مواد مخدر",UNCERTAIN:"نیازمند بررسی دستی"};
-     const action=cfg.media_action||"report";
-     let actionStatus="هیچ اقدامی انجام نشد؛ فقط گزارش.";
-     if(action!=="report" && (!result.parseOk || ["SEXUAL_EXPLICIT","DRUG_RELATED","UNCERTAIN"].includes(result.category))) {
+     const action=cfg.media_action==="delete_restrict"?"delete_restrict":"delete";
+     let actionStatus="هیچ اقدامی انجام نشد.";
+     if(["delete","delete_restrict"].includes(action) && result.parseOk && result.label==="REVIEW" && ["SEXUAL_EXPLICIT","DRUG_RELATED"].includes(result.category)) {
        let senderIsAdmin=true;
        try { senderIsAdmin=await isAdmin(env,msg.chat.id,msg.from.id); } catch {}
        if(senderIsAdmin) {
@@ -2457,12 +2455,20 @@ async function reviewPhoto(env,msg) {
      const status=!result.parseOk?"⚠️ پاسخ مدل قابل‌خواندن نبود؛ نتیجه نامعتبر است":"🟠 مورد مشکوک شناسایی شد";
     const frameLine=result.framesAnalyzed>1?"\nفریم‌های بررسی‌شده: "+result.framesAnalyzed:"";
     const noteLine=result.scanNote?"\nنکته: "+escapeHtml(result.scanNote):"";
-    const text="🧪 <b>گزارش بررسی هوشمند مدیا</b>\n"+status+"\nدسته: "+categoryNames[result.category]+"\nاطمینان مدل: "+result.confidence+"٪"+frameLine+noteLine+"\nفرستنده: "+mention(msg.from)+"\nاقدام: "+escapeHtml(actionStatus);
-    const target=cfg.audit_channel||msg.chat.id;
-    const keyboard={inline_keyboard:[[{text:"✅ تشخیص درست بود",callback_data:"nr:"+msg.chat.id+":"+msg.message_id+":ok"},{text:"❌ تشخیص اشتباه بود",callback_data:"nr:"+msg.chat.id+":"+msg.message_id+":wrong"}]]};
-    const extra={parse_mode:"HTML",reply_markup:keyboard};
-    if(String(target)===String(msg.chat.id)) extra.reply_parameters={message_id:msg.message_id,allow_sending_without_reply:true};
-    await send(env,target,text,extra);
+    if(cfg.media_report!==false) {
+      const text="🧪 <b>گزارش بررسی هوشمند مدیا</b>\n"+status+"\nدسته: "+categoryNames[result.category]+"\nاطمینان مدل: "+result.confidence+"٪"+frameLine+noteLine+"\nفرستنده: "+mention(msg.from)+"\nاقدام: "+escapeHtml(actionStatus);
+      const target=cfg.audit_channel||msg.chat.id;
+      let adminTags="";
+      try {
+        const admins=await tg(env,"getChatAdministrators",{chat_id:msg.chat.id});
+        const mentions=(admins||[]).filter(a=>a.user&&!a.user.is_bot).map(a=>mention(a.user));
+        if(mentions.length) adminTags="\n\n👮 ادمین‌ها: "+mentions.join(" ");
+      } catch(e) { console.log("media report admin tagging failed",e?.message||String(e)); }
+      const keyboard={inline_keyboard:[[{text:"✅ تشخیص درست بود",callback_data:"nr:"+msg.chat.id+":"+msg.message_id+":ok"},{text:"❌ تشخیص اشتباه بود",callback_data:"nr:"+msg.chat.id+":"+msg.message_id+":wrong"}]]};
+      const extra={parse_mode:"HTML",reply_markup:keyboard};
+      if(String(target)===String(msg.chat.id)) extra.reply_parameters={message_id:msg.message_id,allow_sending_without_reply:true};
+      await send(env,target,text+adminTags,extra);
+    }
   } catch(e) {
     // Low-confidence and safe results remain silent. Only technical failures are sent privately to the configured superuser.
     const detail=String(e?.message||e||"Unknown error").slice(0,700);
