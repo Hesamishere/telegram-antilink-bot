@@ -512,6 +512,7 @@ function panelKeyboard(cfg) {
     [{text:"ضدربات: "+state("antibot"),callback_data:"p:antibot"},{text:"حذف خودکار: "+state("autodelete"),callback_data:"p:autodelete"}],
     [{text:"گزارش روزانه: "+state("dailyreport"),callback_data:"p:dailyreport"}],
     [{text:"بررسی هوشمند عکس: "+state("nsfw_review"),callback_data:"p:nsfw_review"}],
+    [{text:"🧰 مدیریت مدیا",callback_data:"p:media"}],
     [{text:"تنظیم قفل محتوا",callback_data:"p:locks"},{text:"آمار گروه",callback_data:"p:stats"}]
   ]};
 }
@@ -520,6 +521,25 @@ function nsfwSettingsKeyboard(cfg) {
   return {inline_keyboard:[
     [{text:"وضعیت بررسی: "+(cfg.nsfw_review===true?"🟢 روشن":"🔴 خاموش"),callback_data:"nsfw:toggle"}],
     [25,50,75,100].map(v=>({text:(v===current?"✅ ":"")+v+"٪",callback_data:"nsfw:set:"+v})),
+    [{text:"⬅️ بازگشت به پنل",callback_data:"p:home"}]
+  ]};
+}
+function mediaSettingsKeyboard(cfg) {
+  const action=cfg.media_action||"report";
+  const punishment=cfg.media_punishment||"ban";
+  const duration=[3600,21600,43200,86400,604800,2592000].includes(Number(cfg.media_duration))?Number(cfg.media_duration):86400;
+  const actionLabel={report:"فقط گزارش",delete:"حذف مدیا",delete_restrict:"حذف + محدودیت"};
+  const punishmentLabel={ban:"بن دائمی",mute_forever:"میوت دائمی",mute_timed:"میوت زمان‌دار"};
+  const durationLabel={3600:"۱ ساعت",21600:"۶ ساعت",43200:"۱۲ ساعت",86400:"۱ روز",604800:"۷ روز",2592000:"۳۰ روز"};
+  return {inline_keyboard:[
+    [{text:"رفتار: "+(actionLabel[action]||actionLabel.report),callback_data:"media:noop"}],
+    [{text:(action==="report"?"✅ ":"")+"فقط گزارش",callback_data:"media:action:report"},{text:(action==="delete"?"✅ ":"")+"حذف",callback_data:"media:action:delete"}],
+    [{text:(action==="delete_restrict"?"✅ ":"")+"حذف + محدودیت",callback_data:"media:action:delete_restrict"}],
+    [{text:"نوع محدودیت: "+(punishmentLabel[punishment]||punishmentLabel.ban),callback_data:"media:noop"}],
+    [{text:(punishment==="ban"?"✅ ":"")+"بن دائمی",callback_data:"media:punishment:ban"},{text:(punishment==="mute_forever"?"✅ ":"")+"میوت دائمی",callback_data:"media:punishment:mute_forever"}],
+    [{text:(punishment==="mute_timed"?"✅ ":"")+"میوت زمان‌دار",callback_data:"media:punishment:mute_timed"}],
+    [{text:"مدت میوت: "+durationLabel[duration],callback_data:"media:noop"}],
+    [3600,21600,43200,86400,604800,2592000].map(v=>({text:(v===duration?"✅ ":"")+durationLabel[v],callback_data:"media:duration:"+v})) ,
     [{text:"⬅️ بازگشت به پنل",callback_data:"p:home"}]
   ]};
 }
@@ -693,7 +713,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     }
     return true;
   }
-  if (!data.startsWith("p:")&&!data.startsWith("l:")&&!data.startsWith("nsfw:")) return false;
+  if (!data.startsWith("p:")&&!data.startsWith("l:")&&!data.startsWith("nsfw:")&&!data.startsWith("media:")) return false;
   const chatId=q.message?.chat?.id;
   if(!chatId) return true;
   try {
@@ -703,6 +723,29 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     const cfg=await config(env,chatId);
     if(data==="p:home") {
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"⚙️ پنل مدیریت گروه",reply_markup:panelKeyboard(cfg)});
+    } else if(data==="p:media") {
+      const action=cfg.media_action||"report";
+      const punishment=cfg.media_punishment||"ban";
+      const duration=[3600,21600,43200,86400,604800,2592000].includes(Number(cfg.media_duration))?Number(cfg.media_duration):86400;
+      const actionLabel={report:"فقط گزارش",delete:"حذف مدیا",delete_restrict:"حذف + محدودیت"};
+      const punishmentLabel={ban:"بن دائمی",mute_forever:"میوت دائمی",mute_timed:"میوت زمان‌دار"};
+      const durationLabel={3600:"۱ ساعت",21600:"۶ ساعت",43200:"۱۲ ساعت",86400:"۱ روز",604800:"۷ روز",2592000:"۳۰ روز"};
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🧰 <b>مدیریت مدیا</b>\n\nاین تنظیمات برای عکس‌های مشکوکی است که بررسی هوشمند شناسایی می‌کند.\n\nرفتار فعلی: <b>"+actionLabel[action]+"</b>\nمحدودیت: <b>"+punishmentLabel[punishment]+"</b>\nمدت: <b>"+durationLabel[duration]+"</b>\n\nدر حالت «فقط گزارش»، هیچ پیامی حذف یا کاربری محدود نمی‌شود.",parse_mode:"HTML",reply_markup:mediaSettingsKeyboard(cfg)});
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
+    } else if(data.startsWith("media:")) {
+      const parts=data.split(":");
+      if(parts[1]==="action" && ["report","delete","delete_restrict"].includes(parts[2])) cfg.media_action=parts[2];
+      else if(parts[1]==="punishment" && ["ban","mute_forever","mute_timed"].includes(parts[2])) cfg.media_punishment=parts[2];
+      else if(parts[1]==="duration" && [3600,21600,43200,86400,604800,2592000].includes(Number(parts[2]))) cfg.media_duration=Number(parts[2]);
+      else if(parts[1]!=="noop") { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"گزینه نامعتبر است.",show_alert:true}); return true; }
+      await saveConfig(env,chatId,cfg);
+      const action=cfg.media_action||"report", punishment=cfg.media_punishment||"ban";
+      const duration=[3600,21600,43200,86400,604800,2592000].includes(Number(cfg.media_duration))?Number(cfg.media_duration):86400;
+      const actionLabel={report:"فقط گزارش",delete:"حذف مدیا",delete_restrict:"حذف + محدودیت"};
+      const punishmentLabel={ban:"بن دائمی",mute_forever:"میوت دائمی",mute_timed:"میوت زمان‌دار"};
+      const durationLabel={3600:"۱ ساعت",21600:"۶ ساعت",43200:"۱۲ ساعت",86400:"۱ روز",604800:"۷ روز",2592000:"۳۰ روز"};
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🧰 <b>مدیریت مدیا</b>\n\nاین تنظیمات برای عکس‌های مشکوکی است که بررسی هوشمند شناسایی می‌کند.\n\nرفتار فعلی: <b>"+actionLabel[action]+"</b>\nمحدودیت: <b>"+punishmentLabel[punishment]+"</b>\nمدت: <b>"+durationLabel[duration]+"</b>\n\nدر حالت «فقط گزارش»، هیچ پیامی حذف یا کاربری محدود نمی‌شود.",parse_mode:"HTML",reply_markup:mediaSettingsKeyboard(cfg)});
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"تنظیمات مدیا ذخیره شد."}); return true;
     } else if(data==="p:nsfw_review") {
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🧪 <b>تنظیمات بررسی هوشمند عکس</b>\n\nحساسیت فعلی: <b>"+( [25,50,75,100].includes(Number(cfg.nsfw_sensitivity))?Number(cfg.nsfw_sensitivity):50 )+"٪</b>\nعدد بالاتر یعنی تصاویر بیشتری برای بررسی گزارش می‌شوند.",parse_mode:"HTML",reply_markup:nsfwSettingsKeyboard(cfg)});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
@@ -779,6 +822,7 @@ async function runScheduled(env) {
   if(utc.getUTCHours()===20) for(const row of groups.results||[]) { try { const cfg=JSON.parse(row.config_json||"{}"); if(cfg.dailyreport===true && cfg.daily_report_date!==day) { const stats=await env.DB.prepare("SELECT COALESCE(SUM(messages),0) AS messages,COUNT(DISTINCT user_id) AS users FROM group_daily_stats WHERE chat_id=? AND day=?").bind(String(row.chat_id),day).first(); await send(env,row.chat_id,"📊 <b>گزارش روزانه گروه</b>\n\nپیام‌های امروز (UTC): "+Number(stats?.messages||0)+"\nکاربران فعال: "+Number(stats?.users||0),{parse_mode:"HTML"}); cfg.daily_report_date=day; await saveConfig(env,row.chat_id,cfg); } } catch(e) { console.log("daily report error",e?.message||String(e)); } }
   const dueDeletes=await env.DB.prepare("SELECT chat_id,message_id FROM auto_delete_messages WHERE delete_at<=? ORDER BY delete_at LIMIT 100").bind(now).all();
   for(const item of dueDeletes.results||[]) { try { await tg(env,"deleteMessage",{chat_id:item.chat_id,message_id:item.message_id}); } catch {} await env.DB.prepare("DELETE FROM auto_delete_messages WHERE chat_id=? AND message_id=?").bind(item.chat_id,item.message_id).run(); }
+  await env.DB.prepare("UPDATE moderation_records SET active=0,updated_at=? WHERE active=1 AND expires_at IS NOT NULL AND expires_at<=?").bind(now,now).run();
   const expired=await env.DB.prepare("SELECT token,chat_id,user_id FROM captcha_pending WHERE expires_at<=?").bind(now).all();
   for(const item of expired.results||[]) {
     try { await tg(env,"banChatMember",{chat_id:item.chat_id,user_id:item.user_id,until_date:now+60}); await tg(env,"unbanChatMember",{chat_id:item.chat_id,user_id:item.user_id,only_if_banned:true}); } catch {}
@@ -1805,8 +1849,42 @@ async function reviewPhoto(env,msg) {
      const effectiveThreshold=Math.max(0,Math.min(100,minimumConfidence+learnedAdjustment));
      if(result.confidence<effectiveThreshold) return;
      const categoryNames={NONE:"مورد مشکوک",SEXUAL_EXPLICIT:"محتوای جنسی صریح",DRUG_RELATED:"محتوای مرتبط با مواد مخدر",UNCERTAIN:"نیازمند بررسی دستی"};
-     const status=!result.parseOk?"⚠️ پاسخ مدل قابل‌خواندن نبود؛ نتیجه نامعتبر است":"🟠 مورد مشکوک برای بررسی گزارش شد";
-    const text="🧪 <b>گزارش آزمایشی بررسی تصویر</b>\n"+status+"\nدسته: "+categoryNames[result.category]+"\nاطمینان مدل: "+result.confidence+"٪\nفرستنده: "+mention(msg.from)+"\n\n⚠️ این فقط پیشنهاد هوش مصنوعی است؛ هیچ پیامی حذف نشده است.";
+     const action=cfg.media_action||"report";
+     let actionStatus="هیچ اقدامی انجام نشد؛ فقط گزارش.";
+     if(action!=="report") {
+       let senderIsAdmin=true;
+       try { senderIsAdmin=await isAdmin(env,msg.chat.id,msg.from.id); } catch {}
+       if(senderIsAdmin) {
+         actionStatus="فرستنده ادمین است؛ برای جلوگیری از مجازات اشتباه اقدامی اعمال نشد.";
+       } else {
+         let deleted=false, restrictionApplied=false;
+         if(action==="delete"||action==="delete_restrict") {
+           try { await tg(env,"deleteMessage",{chat_id:msg.chat.id,message_id:msg.message_id}); deleted=true; }
+           catch(e) { console.log("media auto-delete error",e?.message||String(e)); }
+         }
+         if(action==="delete_restrict" && deleted) {
+           const punishment=cfg.media_punishment||"ban";
+           const duration=[3600,21600,43200,86400,604800,2592000].includes(Number(cfg.media_duration))?Number(cfg.media_duration):86400;
+           const until= Math.floor(Date.now()/1000)+duration;
+           const reason="محدودیت خودکار به‌دلیل مدیای مشکوک ("+result.category+")";
+           try {
+             if(punishment==="ban") {
+               await tg(env,"banChatMember",{chat_id:msg.chat.id,user_id:msg.from.id});
+               await trackModeration(env,msg.chat.id,msg.from,"ban",true,reason,null);
+             } else {
+               const permissions={can_send_messages:false,can_send_audios:false,can_send_documents:false,can_send_photos:false,can_send_videos:false,can_send_video_notes:false,can_send_voice_notes:false,can_send_polls:false,can_send_other_messages:false,can_add_web_page_previews:false,can_invite_users:false};
+               const timed=punishment==="mute_timed";
+               await tg(env,"restrictChatMember",{chat_id:msg.chat.id,user_id:msg.from.id,permissions,...(timed?{until_date:until}:{})});
+               await trackModeration(env,msg.chat.id,msg.from,"mute",true,reason,timed?until:null);
+             }
+             restrictionApplied=true;
+           } catch(e) { console.log("media auto-restriction error",e?.message||String(e)); }
+         }
+         actionStatus=(deleted?"پیام حذف شد. ":"")+(action==="delete_restrict"?(restrictionApplied?"محدودیت کاربر هم اعمال شد.":"اعمال محدودیت ناموفق بود."):(deleted?"":"حذف پیام ناموفق بود."));
+       }
+     }
+     const status=!result.parseOk?"⚠️ پاسخ مدل قابل‌خواندن نبود؛ نتیجه نامعتبر است":"🟠 مورد مشکوک شناسایی شد";
+    const text="🧪 <b>گزارش بررسی هوشمند مدیا</b>\n"+status+"\nدسته: "+categoryNames[result.category]+"\nاطمینان مدل: "+result.confidence+"٪\nفرستنده: "+mention(msg.from)+"\nاقدام: "+escapeHtml(actionStatus);
     const target=cfg.audit_channel||msg.chat.id;
     const keyboard={inline_keyboard:[[{text:"✅ تشخیص درست بود",callback_data:"nr:"+msg.chat.id+":"+msg.message_id+":ok"},{text:"❌ تشخیص اشتباه بود",callback_data:"nr:"+msg.chat.id+":"+msg.message_id+":wrong"}]]};
     const extra={parse_mode:"HTML",reply_markup:keyboard};
