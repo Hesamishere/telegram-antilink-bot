@@ -2191,7 +2191,7 @@ async function inspectPhotoWithAI(env,msg,chatId) {
       } catch(error) {
         aiError=error;
         const message=String(error?.message||error||"");
-        if(attempt===0 && /3030|internal server error|temporar|5\\d\\d/i.test(message)) {
+        if(attempt===0 && /3030|internal server error|temporar|5[0-9][0-9]/i.test(message)) {
           await new Promise(resolve=>setTimeout(resolve,900));
           continue;
         }
