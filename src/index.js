@@ -192,7 +192,8 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS auto_delete_messages (chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,delete_at INTEGER NOT NULL,PRIMARY KEY(chat_id,message_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS group_daily_stats (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,day TEXT NOT NULL,messages INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(chat_id,user_id,day))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS active_word_games (chat_id TEXT PRIMARY KEY,word TEXT NOT NULL,created_at INTEGER NOT NULL)"),
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS nsfw_review_events (id INTEGER PRIMARY KEY AUTOINCREMENT,chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,user_id TEXT NOT NULL,category TEXT NOT NULL,confidence INTEGER NOT NULL,label TEXT NOT NULL,review_status TEXT NOT NULL DEFAULT 'pending',created_at INTEGER NOT NULL,UNIQUE(chat_id,message_id))")
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS nsfw_review_events (id INTEGER PRIMARY KEY AUTOINCREMENT,chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,user_id TEXT NOT NULL,category TEXT NOT NULL,confidence INTEGER NOT NULL,label TEXT NOT NULL,review_status TEXT NOT NULL DEFAULT 'pending',created_at INTEGER NOT NULL,UNIQUE(chat_id,message_id))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS nsfw_feedback_stats (chat_id TEXT NOT NULL,category TEXT NOT NULL,confirmed_count INTEGER NOT NULL DEFAULT 0,false_positive_count INTEGER NOT NULL DEFAULT 0,updated_at INTEGER NOT NULL,PRIMARY KEY(chat_id,category))")
   ]);
   for (const column of ["joined_first_name TEXT","joined_last_name TEXT","joined_username TEXT","status TEXT NOT NULL DEFAULT 'approved'"]) { try { await env.DB.prepare("ALTER TABLE referral_events ADD COLUMN "+column).run(); } catch {} }
   featureTablesReady = true;
@@ -542,9 +543,19 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       if(!(await isAdmin(env,chatId,q.from.id))) {
         await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط ادمین همان گروه می‌تواند نتیجه را ثبت کند.",show_alert:true}); return true;
       }
-      await env.DB.prepare("UPDATE nsfw_review_events SET review_status=? WHERE chat_id=? AND message_id=?")
+      const event=await env.DB.prepare("SELECT category FROM nsfw_review_events WHERE chat_id=? AND message_id=?")
+        .bind(String(chatId),messageId).first();
+      if(!event?.category) {
+        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"رکورد این گزارش پیدا نشد.",show_alert:true}); return true;
+      }
+      const updated=await env.DB.prepare("UPDATE nsfw_review_events SET review_status=? WHERE chat_id=? AND message_id=? AND review_status='pending'")
         .bind(verdict==="ok"?"confirmed":"false_positive",String(chatId),messageId).run();
-      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:verdict==="ok"?"تشخیص تأیید شد.":"به‌عنوان تشخیص اشتباه ثبت شد."});
+      if(Number(updated?.meta?.changes||0)>0) {
+        const column=verdict==="ok"?"confirmed_count":"false_positive_count";
+        await env.DB.prepare("INSERT INTO nsfw_feedback_stats(chat_id,category,confirmed_count,false_positive_count,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(chat_id,category) DO UPDATE SET "+column+"="+column+"+1,updated_at=excluded.updated_at")
+          .bind(String(chatId),event.category,verdict==="ok"?1:0,verdict==="wrong"?1:0,Math.floor(Date.now()/1000)).run();
+      }
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:Number(updated?.meta?.changes||0)>0?(verdict==="ok"?"تشخیص تأیید شد و در یادگیری ثبت شد.":"تشخیص اشتباه ثبت شد و در یادگیری لحاظ شد."):"این گزارش قبلاً ارزیابی شده است."});
       try { await tg(env,"editMessageReplyMarkup",{chat_id:q.message.chat.id,message_id:q.message.message_id,reply_markup:{inline_keyboard:[]}}); } catch {}
     } catch(e) {
       console.log("nsfw review callback error",e?.message||String(e));
@@ -1724,7 +1735,16 @@ async function reviewPhoto(env,msg) {
      if(result.label==="SAFE") return;
      const sensitivity=[25,50,75,100].includes(Number(cfg.nsfw_sensitivity))?Number(cfg.nsfw_sensitivity):50;
      const minimumConfidence=100-sensitivity;
-     if(result.confidence<minimumConfidence) return;
+     const feedback=await env.DB.prepare("SELECT confirmed_count,false_positive_count FROM nsfw_feedback_stats WHERE chat_id=? AND category=?")
+       .bind(String(msg.chat.id),result.category).first();
+     const confirmed=Number(feedback?.confirmed_count||0), falsePositives=Number(feedback?.false_positive_count||0);
+     const totalFeedback=confirmed+falsePositives;
+     // Adapt only after enough admin feedback; no images are retained.
+     const learnedAdjustment=totalFeedback>=5
+       ? Math.max(-5,Math.min(15,Math.round((falsePositives/totalFeedback)*20-(confirmed/totalFeedback)*5)))
+       : 0;
+     const effectiveThreshold=Math.max(0,Math.min(100,minimumConfidence+learnedAdjustment));
+     if(result.confidence<effectiveThreshold) return;
      const categoryNames={NONE:"مورد مشکوک",SEXUAL_EXPLICIT:"محتوای جنسی صریح",DRUG_RELATED:"محتوای مرتبط با مواد مخدر",UNCERTAIN:"نیازمند بررسی دستی"};
      const status=!result.parseOk?"⚠️ پاسخ مدل قابل‌خواندن نبود؛ نتیجه نامعتبر است":"🟠 مورد مشکوک برای بررسی گزارش شد";
     const text="🧪 <b>گزارش آزمایشی بررسی تصویر</b>\n"+status+"\nدسته: "+categoryNames[result.category]+"\nاطمینان مدل: "+result.confidence+"٪\nفرستنده: "+mention(msg.from)+"\n\n⚠️ این فقط پیشنهاد هوش مصنوعی است؛ هیچ پیامی حذف نشده است.";
