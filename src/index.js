@@ -2055,20 +2055,73 @@ function bytesToBase64(bytes) {
   for(let i=0;i<bytes.length;i+=0x8000) binary+=String.fromCharCode(...bytes.subarray(i,Math.min(i+0x8000,bytes.length)));
   return btoa(binary);
 }
+function nsfwMediaInfo(msg) {
+  if (msg.photo?.length) return { media: msg.photo[msg.photo.length - 1], kind: "photo" };
+  if (msg.video?.file_id) return { media: msg.video, kind: "video", duration: Number(msg.video.duration || 0) };
+  if (msg.animation?.file_id) return { media: msg.animation, kind: "animation", duration: Number(msg.animation.duration || 0) };
+  if (msg.sticker?.file_id) {
+    if (msg.sticker.is_video) return { media: msg.sticker, kind: "video_sticker", duration: 3 };
+    if (msg.sticker.is_animated) return { media: msg.sticker.thumbnail || msg.sticker.thumb || msg.sticker, kind: "tgs_sticker" };
+    return { media: msg.sticker, kind: "static_sticker" };
+  }
+  if (msg.document?.file_id && /^image\/gif$/i.test(msg.document.mime_type || "")) {
+    return { media: msg.document, kind: "animation", duration: 0 };
+  }
+  return null;
+}
+function nsfwSampleTimes(duration) {
+  const safeDuration = Math.max(1, Math.min(600, Math.floor(Number(duration) || 1)));
+  const interval = safeDuration <= 60 ? 10 : 60;
+  const times = [];
+  for (let t = 0; t < safeDuration && times.length < 60; t += interval) times.push(t);
+  const last = Math.max(0, safeDuration - 1);
+  if (times.length && last - times[times.length - 1] >= Math.max(2, Math.floor(interval / 2))) times.push(last);
+  return times;
+}
+async function extractNsfwVideoFrames(env, videoBytes, duration) {
+  if (!env.MEDIA?.input) throw new Error("Cloudflare Media Transformations binding (MEDIA) is not configured");
+  const times = nsfwSampleTimes(duration);
+  const frames = [];
+  for (const second of times) {
+    const stream = new Response(videoBytes).body;
+    const transformed = env.MEDIA.input(stream)
+      .transform({ width: 512, height: 512, fit: "contain" })
+      .output({ mode: "frame", time: second + "s", format: "jpg" });
+    const response = await transformed.response();
+    if (!response.ok) throw new Error("Cloudflare frame extraction failed: " + response.status);
+    const frame = new Uint8Array(await response.arrayBuffer());
+    if (!frame.length) throw new Error("Cloudflare returned an empty video frame");
+    frames.push({ second, bytes: frame });
+  }
+  return frames;
+}
 async function inspectPhotoWithAI(env,msg,chatId) {
   if(!env.AI?.run) throw new Error("Workers AI binding (AI) is not configured");
-  const isStaticSticker=!!msg.sticker && !msg.sticker.is_animated && !msg.sticker.is_video;
-  const media=msg.photo?.[msg.photo.length-1] || (isStaticSticker?msg.sticker:null);
-  if(!media?.file_id) return;
-  const file=await tg(env,"getFile",{file_id:media.file_id});
+  const info=nsfwMediaInfo(msg);
+  if(!info?.media?.file_id) return;
+  const file=await tg(env,"getFile",{file_id:info.media.file_id});
   if(!file?.file_path) throw new Error("Telegram did not return a file path");
   const download=await fetch("https://api.telegram.org/file/bot"+env.BOT_TOKEN+"/"+file.file_path);
   if(!download.ok) throw new Error("Telegram media download failed: "+download.status);
   const bytes=new Uint8Array(await download.arrayBuffer());
-  if(bytes.length>4*1024*1024) throw new Error("Image exceeds the 4 MB test limit");
+  if(bytes.length>20*1024*1024) throw new Error("Media exceeds Telegram Bot API's 20 MB download limit");
+
+  let frames=[];
+  let scanNote="";
+  const isVideoLike=["video","animation","video_sticker"].includes(info.kind);
+  if(isVideoLike) {
+    let duration=Number(info.duration)||0;
+    if(!duration && info.kind==="animation") duration=10;
+    if(!duration && info.kind==="video_sticker") duration=3;
+    if(!duration) throw new Error("Telegram did not provide the animation duration");
+    frames=await extractNsfwVideoFrames(env,bytes,duration);
+  } else {
+    frames=[{second:null,bytes}];
+    if(info.kind==="tgs_sticker") scanNote="استیکر متحرک TGS: فقط تصویر بندانگشتی قابل بررسی بود.";
+  }
+
   const ext=(file.file_path.split(".").pop()||"jpg").toLowerCase();
-  const mime=ext==="png"?"image/png":ext==="webp"?"image/webp":"image/jpeg";
-  const imageData="data:"+mime+";base64,"+bytesToBase64(bytes);
+  const defaultMime=ext==="png"?"image/png":ext==="webp"?"image/webp":"image/jpeg";
   const learningEnabled=String(chatId)==="-1002513247827";
   const missedRows=learningEnabled
     ? await env.DB.prepare("SELECT category,missed_count FROM nsfw_feedback_stats WHERE chat_id=? AND category IN ('SEXUAL_EXPLICIT','DRUG_RELATED')").bind(String(chatId)).all()
@@ -2078,15 +2131,14 @@ async function inspectPhotoWithAI(env,msg,chatId) {
     missedByCategory.SEXUAL_EXPLICIT>=1?"Admins have reported "+missedByCategory.SEXUAL_EXPLICIT+" missed detections in the sexual-explicit category; pay extra attention to clear evidence in this category.":"",
     missedByCategory.DRUG_RELATED>=1?"Admins have reported "+missedByCategory.DRUG_RELATED+" missed detections in the drug-related category; pay extra attention to clear evidence in this category.":""
   ].filter(Boolean).join(" ");
-  const basePrompt="You are a conservative image-safety classifier for a family-friendly chat. The input may be a photograph or a static Telegram sticker illustration. For stickers, inspect the complete artwork, including stylized/cartoon characters and suggestive poses. Do not describe the image. Classify only visible content. Return exactly one JSON object with keys label, category, confidence. label must be SAFE or REVIEW. category must be NONE, SEXUAL_EXPLICIT, DRUG_RELATED, or UNCERTAIN. confidence must be an integer from 0 to 100. Use REVIEW for clearly sexually explicit pornography, explicit nudity or sexual acts, including drawn or cartoon sticker artwork, or clearly depicted illegal/recreational drugs or their promotion. Do not flag ordinary medical, educational, news, cooking, plant, or harmless lifestyle images without clear evidence. If uncertain, use label REVIEW, category UNCERTAIN, and low confidence. No extra text.";
+  const basePrompt="You are a conservative visual-safety classifier for a family-friendly chat. The input contains "+frames.length+" frame(s) from one media message. Review every supplied frame; if any frame clearly contains sexually explicit material or clearly depicted illegal/recreational drugs or their promotion, classify the entire media as REVIEW. Also review static photos and sticker artwork. Do not describe the images. Return exactly one JSON object with keys label, category, confidence. label must be SAFE or REVIEW. category must be NONE, SEXUAL_EXPLICIT, DRUG_RELATED, or UNCERTAIN. confidence must be an integer from 0 to 100. Use REVIEW for clear evidence; do not flag ordinary medical, educational, news, cooking, plant, or harmless lifestyle imagery without clear evidence. If uncertain, use label REVIEW, category UNCERTAIN, and low confidence. No extra text.";
+  const content=[{type:"text",text:basePrompt+(learningHint?" "+learningHint:"")}];
+  for(const frame of frames) {
+    const mime=frame.second===null?defaultMime:"image/jpeg";
+    content.push({type:"image_url",image_url:{url:"data:"+mime+";base64,"+bytesToBase64(frame.bytes)}});
+  }
   const result=await env.AI.run("@cf/meta/llama-3.2-11b-vision-instruct",{
-    messages:[{
-      role:"user",
-      content:[
-        {type:"text",text:basePrompt+(learningHint?" "+learningHint:"")},
-        {type:"image_url",image_url:{url:imageData}}
-      ]
-    }],
+    messages:[{role:"user",content}],
     max_tokens:100,
     temperature:0
   });
@@ -2101,12 +2153,12 @@ async function inspectPhotoWithAI(env,msg,chatId) {
   const category=parseOk?parsed.category:"UNCERTAIN";
   const confidence=parseOk?Math.max(0,Math.min(100,Math.round(Number(parsed.confidence)))):0;
   const label=parseOk&&parsed.label==="SAFE"&&category==="NONE"?"SAFE":"REVIEW";
-  return {label,category,confidence,parseOk,model:"@cf/meta/llama-3.2-11b-vision-instruct"};
+  return {label,category,confidence,parseOk,model:"@cf/meta/llama-3.2-11b-vision-instruct",framesAnalyzed:frames.length,scanNote};
 }
 async function reviewPhoto(env,msg) {
   const cfg=await config(env,msg.chat.id);
-  const isStaticSticker=!!msg.sticker && !msg.sticker.is_animated && !msg.sticker.is_video;
-  if(cfg.nsfw_review!==true || (!msg.photo?.length && !isStaticSticker) || !msg.from || msg.from.is_bot || msg.sender_chat) return;
+  const mediaInfo=nsfwMediaInfo(msg);
+  if(cfg.nsfw_review!==true || !mediaInfo || !msg.from || msg.from.is_bot || msg.sender_chat) return;
   if((cfg.vips||[]).includes(msg.from.id)) return;
   // Admin photos are also reviewed so group owners can test and calibrate the feature.
   try {
@@ -2164,7 +2216,9 @@ async function reviewPhoto(env,msg) {
        }
      }
      const status=!result.parseOk?"⚠️ پاسخ مدل قابل‌خواندن نبود؛ نتیجه نامعتبر است":"🟠 مورد مشکوک شناسایی شد";
-    const text="🧪 <b>گزارش بررسی هوشمند مدیا</b>\n"+status+"\nدسته: "+categoryNames[result.category]+"\nاطمینان مدل: "+result.confidence+"٪\nفرستنده: "+mention(msg.from)+"\nاقدام: "+escapeHtml(actionStatus);
+    const frameLine=result.framesAnalyzed>1?"\\nفریم‌های بررسی‌شده: "+result.framesAnalyzed:"";
+    const noteLine=result.scanNote?"\\nنکته: "+escapeHtml(result.scanNote):"";
+    const text="🧪 <b>گزارش بررسی هوشمند مدیا</b>\\n"+status+"\\nدسته: "+categoryNames[result.category]+"\\nاطمینان مدل: "+result.confidence+"٪"+frameLine+noteLine+"\\nفرستنده: "+mention(msg.from)+"\\nاقدام: "+escapeHtml(actionStatus);
     const target=cfg.audit_channel||msg.chat.id;
     const keyboard={inline_keyboard:[[{text:"✅ تشخیص درست بود",callback_data:"nr:"+msg.chat.id+":"+msg.message_id+":ok"},{text:"❌ تشخیص اشتباه بود",callback_data:"nr:"+msg.chat.id+":"+msg.message_id+":wrong"}]]};
     const extra={parse_mode:"HTML",reply_markup:keyboard};
@@ -2498,7 +2552,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if (msg.new_chat_members) return welcome(env, msg);
   if (!msg.from || msg.sender_chat) return;
   const groupCfg = await config(env,msg.chat.id);
-  if(groupCfg.nsfw_review===true && (msg.photo?.length || (msg.sticker && !msg.sticker.is_animated && !msg.sticker.is_video))) {
+  if(groupCfg.nsfw_review===true && nsfwMediaInfo(msg)) {
     ctx.waitUntil(reviewPhoto(env,msg).catch(e=>console.log("nsfw review background error",e?.message||String(e))));
   }
   if(groupCfg.autodelete===true && !msg.from.is_bot) { try { await env.DB.prepare("INSERT OR REPLACE INTO auto_delete_messages(chat_id,message_id,delete_at) VALUES(?,?,?)").bind(String(msg.chat.id),Number(msg.message_id),Math.floor(Date.now()/1000)+86400).run(); } catch(e) { console.log("auto-delete queue error",e?.message||String(e)); } }
