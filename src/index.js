@@ -609,6 +609,37 @@ async function finishQuiz(env,session) {
   const host=mention({id:session.host_id,first_name:session.host_name});
   await send(env,session.chat_id,"🏁 <b>مسابقهٔ کوییز به پایان رسید!</b>\n\n🏆 <b>نفرات برتر:</b>\n"+board+"\n\n🎉 به همهٔ شرکت‌کننده‌های برتر تبریک می‌گیم!\n\n🎙 میزبان مسابقه: "+host,{parse_mode:"HTML"});
 }
+
+async function startQuizFromDraft(env,chatId,draft,genre) {
+  const all=QUIZ_QUESTIONS;
+  const eligible=all.map((item,i)=>i).filter(i=>genre==="mixed" || all[i][3]===genre);
+  if(eligible.length<Number(draft.total_questions)) {
+    await send(env,chatId,"⚠️ در این ژانر فعلاً فقط "+eligible.length+" سؤال موجود است. تعداد سؤال را کمتر کن یا ژانر ترکیبی را انتخاب کن.");
+    return;
+  }
+  let seen=await env.DB.prepare("SELECT question_id FROM quiz_recent_questions WHERE chat_id=?").bind(String(chatId)).all();
+  let available=eligible.filter(i=>!(seen.results||[]).some(x=>Number(x.question_id)===i));
+  if(available.length<Number(draft.total_questions)) {
+    await env.DB.batch(eligible.map(id=>env.DB.prepare("DELETE FROM quiz_recent_questions WHERE chat_id=? AND question_id=?").bind(String(chatId),id)));
+    available=eligible.slice();
+  }
+  for(let i=available.length-1;i>0;i--){const j=randomIndex(i+1);[available[i],available[j]]=[available[j],available[i]];}
+  const selected=available.slice(0,Number(draft.total_questions));
+  const sessionId=Array.from(crypto.getRandomValues(new Uint8Array(5)),b=>b.toString(16).padStart(2,"0")).join("");
+  await env.DB.prepare("INSERT INTO quiz_sessions(id,chat_id,host_id,host_name,total_questions,question_ids,current_round,status,created_at) VALUES(?,?,?,?,?,?,0,'active',?)")
+    .bind(sessionId,String(chatId),String(draft.host_id),draft.host_name,Number(draft.total_questions),JSON.stringify(selected),Math.floor(Date.now()/1000)).run();
+  await env.DB.batch(selected.map(id=>env.DB.prepare("INSERT OR REPLACE INTO quiz_recent_questions(chat_id,question_id,used_at) VALUES(?,?,?)").bind(String(chatId),id,Math.floor(Date.now()/1000))));
+  const genreLabel=genre==="mixed"?"ترکیبی":(QUIZ_GENRES.find(x=>x[0]===genre)?.[1]||"عمومی");
+  await send(env,chatId,"👋 سلام به همه اعضای گروه!\n\n🎉 آماده‌اید یک مسابقه جذاب رو شروع کنیم؟\n\n🎮 <b>مسابقهٔ گروهی کوییز رسماً آغاز شد!</b>\n📚 تعداد سؤال‌ها: <b>"+draft.total_questions+"</b>\n🗂 ژانر: <b>"+genreLabel+"</b>\n🎙 میزبان: "+mention({id:draft.host_id,first_name:draft.host_name})+"\n\n⏱️ در هر سؤال هر نفر فقط یک بار فرصت پاسخ دارد. اولین پاسخ درست امتیاز می‌گیرد.\n\nبرای همه آرزوی موفقیت می‌کنیم! 🏆",{parse_mode:"HTML"});
+  try {
+    await sendQuizRound(env,chatId,sessionId,0,selected[0]);
+  } catch(error) {
+    console.log("quiz first question send failed",error?.message||String(error));
+    await env.DB.prepare("UPDATE quiz_sessions SET status='failed' WHERE id=? AND status='active'").bind(sessionId).run();
+    await send(env,chatId,"⚠️ مسابقه ساخته شد، اما ارسال سؤال اول ناموفق بود.\nخطا: "+String(error?.message||"خطای تلگرام").slice(0,250));
+  }
+}
+
 async function handleFeatureCallback(env,update,webhookUrl) {
   const q=update.callback_query;
   if (!q?.data) return false;
@@ -644,6 +675,32 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       console.log("nsfw review callback error",e?.message||String(e));
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"ثبت بازخورد انجام نشد.",show_alert:true});
     }
+    return true;
+  }
+  if(data.startsWith("qg:")) {
+    const parts=data.split(":"),draftId=parts[1],genre=parts[2];
+    await ensureQuizTables(env);
+    const draft=await env.DB.prepare("SELECT * FROM quiz_drafts WHERE id=?").bind(draftId).first();
+    if(!draft || String(draft.host_id)!==String(q.from.id) || Math.floor(Date.now()/1000)-Number(draft.created_at)>900) {
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این پنل منقضی شده یا متعلق به میزبان دیگری است.",show_alert:true});
+      return true;
+    }
+    if(genre!=="mixed" && !QUIZ_GENRES.some(x=>x[0]===genre)) {
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"ژانر نامعتبر است.",show_alert:true});
+      return true;
+    }
+    const active=await env.DB.prepare("SELECT id FROM quiz_sessions WHERE chat_id=? AND status='active' LIMIT 1").bind(String(draft.chat_id)).first();
+    if(active) {
+      await env.DB.prepare("DELETE FROM quiz_drafts WHERE id=?").bind(draftId).run();
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"در این گروه یک مسابقه فعال وجود دارد.",show_alert:true});
+      return true;
+    }
+    await env.DB.prepare("DELETE FROM quiz_drafts WHERE id=?").bind(draftId).run();
+    await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"ژانر انتخاب شد؛ مسابقه شروع می‌شود."});
+    try {
+      await tg(env,"editMessageReplyMarkup",{chat_id:q.message.chat.id,message_id:q.message.message_id,reply_markup:{inline_keyboard:[]}});
+    } catch {}
+    await startQuizFromDraft(env,draft.chat_id,draft,genre);
     return true;
   }
   if(data.startsWith("qf:")) {
@@ -1461,30 +1518,18 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       const rawTotal=String(args[0]||"10").replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d));
       const total=Number(rawTotal);
       if(!Number.isInteger(total)||total<1||total>50) return reply("تعداد سؤال باید بین ۱ تا ۵۰ باشد. مثال: <code>/quiz 10</code>",{parse_mode:"HTML"});
-      await ensureQuizTables(env);
       const active=await env.DB.prepare("SELECT id FROM quiz_sessions WHERE chat_id=? AND status='active' LIMIT 1").bind(String(chatId)).first();
       if(active) return reply("⚠️ یک مسابقه در این گروه در حال برگزاری است. اول همان مسابقه را تمام کنید.");
-      const questions=QUIZ_QUESTIONS;
-      await env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_recent_questions (chat_id TEXT NOT NULL, question_id INTEGER NOT NULL, used_at INTEGER NOT NULL, PRIMARY KEY(chat_id,question_id))").run();
-      let seen=await env.DB.prepare("SELECT question_id FROM quiz_recent_questions WHERE chat_id=?").bind(String(chatId)).all();
-      let available=questions.map((_,i)=>i).filter(i=>!(seen.results||[]).some(x=>Number(x.question_id)===i));
-      if(available.length<total) {
-        await env.DB.prepare("DELETE FROM quiz_recent_questions WHERE chat_id=?").bind(String(chatId)).run();
-        available=questions.map((_,i)=>i);
-      }
-      for(let i=available.length-1;i>0;i--){const j=randomIndex(i+1);[available[i],available[j]]=[available[j],available[i]];}
-      const selected=available.slice(0,total);
-      const sessionId=Array.from(crypto.getRandomValues(new Uint8Array(5)),b=>b.toString(16).padStart(2,"0")).join("");
-      await env.DB.prepare("INSERT INTO quiz_sessions(id,chat_id,host_id,host_name,total_questions,question_ids,current_round,status,created_at) VALUES(?,?,?,?,?,?,0,'active',?)").bind(sessionId,String(chatId),String(msg.from.id),msg.from.first_name||msg.from.username||"میزبان",total,JSON.stringify(selected),Math.floor(Date.now()/1000)).run();
-      await env.DB.batch(selected.map(id=>env.DB.prepare("INSERT OR REPLACE INTO quiz_recent_questions(chat_id,question_id,used_at) VALUES(?,?,?)").bind(String(chatId),id,Math.floor(Date.now()/1000))));
-      await reply("👋 سلام به همه اعضای گروه!\n\n🎉 آماده‌اید یک مسابقه جذاب رو شروع کنیم؟\n\n🎮 <b>مسابقهٔ گروهی کوییز رسماً آغاز شد!</b>\n📚 تعداد سؤال‌ها: <b>"+total+"</b>\n🎙 میزبان: "+mention(msg.from)+"\n\n⏱️ در هر سؤال هر نفر فقط یک بار فرصت پاسخ دارد. اولین پاسخ درست امتیاز می‌گیرد.\n\nبرای همه آرزوی موفقیت می‌کنیم! 🏆",{parse_mode:"HTML"});
-      try {
-        return await sendQuizRound(env,chatId,sessionId,0,selected[0]);
-      } catch(error) {
-        console.log("quiz first question send failed",error?.message||String(error));
-        await env.DB.prepare("UPDATE quiz_sessions SET status='failed' WHERE id=? AND status='active'").bind(sessionId).run();
-        return reply("⚠️ مسابقه ساخته شد، اما ارسال سؤال اول ناموفق بود. مطمئن شو ربات اجازه ارسال پیام در گروه را دارد.\nخطا: "+escapeHtml(error?.message||"خطای تلگرام"),{parse_mode:"HTML"});
-      }
+      const draftId=Array.from(crypto.getRandomValues(new Uint8Array(5)),b=>b.toString(16).padStart(2,"0")).join("");
+      const hostName=msg.from.first_name||msg.from.username||"میزبان";
+      await env.DB.prepare("INSERT INTO quiz_drafts(id,chat_id,host_id,host_name,total_questions,created_at) VALUES(?,?,?,?,?,?)")
+        .bind(draftId,String(chatId),String(msg.from.id),hostName,total,Math.floor(Date.now()/1000)).run();
+      const keyboard=[];
+      for(let i=0;i<QUIZ_GENRES.length;i+=2) keyboard.push(QUIZ_GENRES.slice(i,i+2).map(g=>({text:g[2]+" "+g[1],callback_data:"qg:"+draftId+":"+g[0]})));
+      keyboard.push([{text:"🎲 ترکیبی از همه ژانرها",callback_data:"qg:"+draftId+":mixed"}]);
+      return reply("🗂 <b>انتخاب ژانر مسابقه</b>\n\n📚 تعداد سؤال‌ها: <b>"+total+"</b>\n🎙 میزبان: "+mention(msg.from)+"\n\nکدام موضوع را برای مسابقه انتخاب می‌کنی؟",{
+        parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}
+      });
     }
     case "word": {
       const words=["کهکشان","برنامه","تلگرام","کامپیوتر","آسمان","دریا"];
