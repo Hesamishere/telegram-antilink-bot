@@ -77,9 +77,9 @@ function hasSwear(text) {
 }
 function isForwardedMessage(msg) { return !!(msg.forward_origin || msg.forward_from || msg.forward_from_chat || msg.forward_sender_name || msg.forward_date); }
 function isSuspiciousLink(text) {
-  const urls=String(text||"").match(/https?:\\/\\/[^\\s]+|t\\.me\\/[^\\s]+|www\\.[^\\s]+/giu)||[];
+  const urls=String(text||"").match(/https?:\/\/\S+|t\.me\/\S+|www\.\S+/giu)||[];
   return urls.some(raw=>{ let host=""; try { host=new URL(raw.startsWith("http")?raw:"https://"+raw).hostname.toLowerCase(); } catch { return true; }
-    return host.startsWith("xn--") || /(^|\\.)(bit\\.ly|tinyurl\\.com|cutt\\.ly|rb\\.gy|is\\.gd|rebrand\\.ly)$/.test(host) || /telegram[-_]?gift|wallet[-_]?verify|ton[-_]?claim|airdrop[-_]?claim/i.test(raw);
+    return host.startsWith("xn--") || /(^|\.)(bit\.ly|tinyurl\.com|cutt\.ly|rb\.gy|is\.gd|rebrand\.ly)$/.test(host) || /telegram[-_]?gift|wallet[-_]?verify|ton[-_]?claim|airdrop[-_]?claim/i.test(raw);
   });
 }
 function hasLink(msg) {
