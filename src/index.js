@@ -576,6 +576,7 @@ async function ensureQuizTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_scores (session_id TEXT NOT NULL,user_id TEXT NOT NULL,first_name TEXT NOT NULL,username TEXT,correct_count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(session_id,user_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_attempts (session_id TEXT NOT NULL,round_no INTEGER NOT NULL,user_id TEXT NOT NULL,attempted_at INTEGER NOT NULL,PRIMARY KEY(session_id,round_no,user_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_drafts (id TEXT PRIMARY KEY,chat_id TEXT NOT NULL,host_id TEXT NOT NULL,host_name TEXT NOT NULL,total_questions INTEGER NOT NULL,created_at INTEGER NOT NULL)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_count_prompts (chat_id TEXT NOT NULL,prompt_message_id TEXT NOT NULL,host_id TEXT NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(chat_id,prompt_message_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_recent_questions (chat_id TEXT NOT NULL,question_id INTEGER NOT NULL,used_at INTEGER NOT NULL,PRIMARY KEY(chat_id,question_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_questions (id INTEGER PRIMARY KEY,question TEXT NOT NULL,choices_json TEXT NOT NULL,correct_index INTEGER NOT NULL,genre TEXT NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_meta (key TEXT PRIMARY KEY,value TEXT NOT NULL)")
@@ -2480,7 +2481,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
     if(prompt) {
       if(String(prompt.host_id)!==String(msg.from.id)) return send(env,msg.chat.id,"این درخواست متعلق به سازنده دیگری است؛ فقط همان شخص می‌تواند تعداد سؤال را تعیین کند.",{reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
       const raw=msg.text.trim().replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d));
-      if(!/^\\d+$/.test(raw)) return send(env,msg.chat.id,"فقط عدد ۱ تا ۵۰ را در پاسخ به پیام من بفرست.",{reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
+      if(!/^\d+$/.test(raw)) return send(env,msg.chat.id,"فقط عدد ۱ تا ۵۰ را در پاسخ به پیام من بفرست.",{reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
       const total=Number(raw);
       if(!Number.isInteger(total)||total<1||total>50) return send(env,msg.chat.id,"تعداد سؤال باید بین ۱ تا ۵۰ باشد. دوباره عدد درست را در پاسخ به پیام من بفرست.",{reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
       await env.DB.prepare("DELETE FROM quiz_count_prompts WHERE chat_id=? AND prompt_message_id=?").bind(String(msg.chat.id),String(msg.reply_to_message.message_id)).run();
