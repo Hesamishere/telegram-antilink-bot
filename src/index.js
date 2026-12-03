@@ -580,14 +580,18 @@ async function ensureQuizTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_questions (id INTEGER PRIMARY KEY,question TEXT NOT NULL,choices_json TEXT NOT NULL,correct_index INTEGER NOT NULL,genre TEXT NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_meta (key TEXT PRIMARY KEY,value TEXT NOT NULL)")
   ]);
-  const seeded=await env.DB.prepare("SELECT value FROM quiz_meta WHERE key='questions_v1'").first();
+  const seeded=await env.DB.prepare("SELECT value FROM quiz_meta WHERE key='questions_v2'").first();
   if(!seeded) {
     for(let i=0;i<QUIZ_QUESTIONS.length;i+=50) {
-      const chunk=QUIZ_QUESTIONS.slice(i,i+50);
-      await env.DB.batch(chunk.map((item,j)=>env.DB.prepare("INSERT OR REPLACE INTO quiz_questions(id,question,choices_json,correct_index,genre) VALUES(?,?,?,?,?)")
-        .bind(i+j,item[0],JSON.stringify(item[1]),Number(item[2]),item[3]||"general")));
+      const chunk=QUIZ_QUESTIONS.slice(i,i+50).map((item,j)=>{
+        const choices=item[1].slice(),correct=choices[Number(item[2])];
+        for(let k=choices.length-1;k>0;k--){const n=randomIndex(k+1);[choices[k],choices[n]]=[choices[n],choices[k]];}
+        return env.DB.prepare("INSERT OR REPLACE INTO quiz_questions(id,question,choices_json,correct_index,genre) VALUES(?,?,?,?,?)")
+          .bind(i+j,item[0],JSON.stringify(choices),choices.indexOf(correct),item[3]||"general");
+      });
+      await env.DB.batch(chunk);
     }
-    await env.DB.prepare("INSERT OR REPLACE INTO quiz_meta(key,value) VALUES('questions_v1',?)").bind(String(QUIZ_QUESTIONS.length)).run();
+    await env.DB.prepare("INSERT OR REPLACE INTO quiz_meta(key,value) VALUES('questions_v2',?)").bind(String(QUIZ_QUESTIONS.length)).run();
   }
 }
 async function sendQuizRound(env,chatId,sessionId,roundNo,questionId) {
@@ -1115,8 +1119,7 @@ const QUIZ_EXTRA_RAW = "general~پایتخت کانادا کدام شهر است
 const QUIZ_EXTRA_QUESTIONS = QUIZ_EXTRA_RAW.split("\n").map(line=>{
   const [genre,question,correct,...wrong]=line.split("~");
   const choices=[correct,...wrong];
-  for(let i=choices.length-1;i>0;i--){const j=randomIndex(i+1);[choices[i],choices[j]]=[choices[j],choices[i]];}
-  return [question,choices,choices.indexOf(correct),genre];
+  return [question,choices,0,genre];
 });
 const QUIZ_QUESTIONS = [
   ...QUIZ_BASE_QUESTIONS.map((item,i)=>[item[0],item[1],item[2],QUIZ_BASE_TAGS[i]||"general"]),
