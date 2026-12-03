@@ -108,13 +108,14 @@ const COMMAND_ALIASES = {
   antilink: ["ضدلینک"], antiswear: ["ضدفحش"], welcome: ["خوشامد"], antiforward: ["ضدفوروارد"], antiphishing: ["ضدفیشینگ"], antibot: ["ضدربات"], autodelete: ["حذف_خودکار"], dailyreport: ["گزارش_روزانه"], nsfw: ["بررسی_تصویر","بررسی_عکس"], allowdomain: ["مجاز_کردن_دامنه"], removedomain: ["حذف_دامنه"], domains: ["دامنه‌ها","دامنه_ها"],
   ping: ["پینگ"], price: ["قیمت"], dollar: ["دلار"],
   warn: ["اخطار"], warnings: ["اخطارها"], resetwarn: ["پاک_اخطار"],
+  dump: ["دامپ","خروجی_پیام‌ها"], size: ["سایز","حجم"],
   id: ["شناسه","آیدی","ایدی"],
   spin: ["چرخش","اسپین"], arena: ["آرنا","میدان"], panel: ["پنل","تنظیمات"], stats: ["آمار"], antispam: ["ضداسپم"], antiraid: ["ضدریل"], captcha: ["کپچا"], setlog: ["تنظیم_گزارش"], setrules: ["تنظیم_قوانین"], schedule: ["زمانبندی","زمان‌بندی"], locks: ["قفل‌ها"], warnsettings: ["تنظیم_اخطار"], setwelcomephoto: ["تنظیم_عکس_خوشامد"], link: ["لینک","لینک_گروه"], newlink: ["لینک_جدید"], groupinfo: ["اطلاعات_گروه","گروه"], admins: ["ادمین‌ها","مدیران"], members: ["اعضا","تعداد_اعضا"], rules: ["قوانین"], report: ["گزارش"], pin: ["سنجاق"], unpin: ["برداشتن_سنجاق"], purge: ["پاکسازی"], coin: ["سکه","شیر_یا_خط"], dice: ["تاس"], "8ball": ["هشت_توپ"], leaderboard: ["برترین‌ها","فعال‌ترین‌ها"], quiz: ["سوال","مسابقه"], word: ["کلمه"]
 };
 const COMMANDS = new Set([
   "start","help","post","publish","cancel","groups","mute","unmute","lock","unlock","tag","untag","ban","unban","joke","bio","vip","unvip",
   "viplist","setwelcome","setchannel","antilink","antiswear","welcome",
-  "ping","price","dollar","market","warn","warnings","resetwarn","id","spin","panel","stats","antispam","antiraid","captcha","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","8ball","leaderboard","quiz","word","arena"
+  "ping","price","dollar","market","warn","warnings","resetwarn","id","spin","panel","stats","antispam","antiraid","captcha","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","8ball","leaderboard","quiz","word","arena","dump","size"
 ]);
 const COMMAND_LOOKUP = new Map();
 for (const name of COMMANDS) COMMAND_LOOKUP.set(name, name);
@@ -199,7 +200,9 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS active_word_games (chat_id TEXT PRIMARY KEY,word TEXT NOT NULL,created_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS nsfw_review_events (id INTEGER PRIMARY KEY AUTOINCREMENT,chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,user_id TEXT NOT NULL,category TEXT NOT NULL,confidence INTEGER NOT NULL,label TEXT NOT NULL,review_status TEXT NOT NULL DEFAULT 'pending',created_at INTEGER NOT NULL,UNIQUE(chat_id,message_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS nsfw_feedback_stats (chat_id TEXT NOT NULL,category TEXT NOT NULL,confirmed_count INTEGER NOT NULL DEFAULT 0,false_positive_count INTEGER NOT NULL DEFAULT 0,updated_at INTEGER NOT NULL,PRIMARY KEY(chat_id,category))"),
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS nsfw_missed_events (chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,category TEXT NOT NULL,reported_by TEXT NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(chat_id,message_id))")
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS nsfw_missed_events (chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,category TEXT NOT NULL,reported_by TEXT NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(chat_id,message_id))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS group_message_archive (chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,user_id TEXT,username TEXT,display_name TEXT NOT NULL DEFAULT '',sender_chat TEXT,message_date INTEGER NOT NULL,message_type TEXT NOT NULL,text_content TEXT NOT NULL DEFAULT '',caption TEXT NOT NULL DEFAULT '',reply_to_message_id INTEGER,media_json TEXT,entities_json TEXT,PRIMARY KEY(chat_id,message_id))"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS group_message_archive_date ON group_message_archive(chat_id,message_date)")
   ]);
   for (const column of ["joined_first_name TEXT","joined_last_name TEXT","joined_username TEXT","status TEXT NOT NULL DEFAULT 'approved'"]) { try { await env.DB.prepare("ALTER TABLE referral_events ADD COLUMN "+column).run(); } catch {} }
   try { await env.DB.prepare("ALTER TABLE nsfw_feedback_stats ADD COLUMN missed_count INTEGER NOT NULL DEFAULT 0").run(); } catch {}
@@ -505,6 +508,87 @@ async function recordGroupMessage(env,msg) {
     env.DB.prepare("INSERT INTO group_daily_stats(chat_id,user_id,day,messages) VALUES(?,?,?,1) ON CONFLICT(chat_id,user_id,day) DO UPDATE SET messages=messages+1").bind(String(msg.chat.id),String(msg.from.id),day)
   ]);
 }
+
+function messageMedia(msg) {
+  if (Array.isArray(msg.photo) && msg.photo.length) {
+    const largest=[...msg.photo].sort((a,b)=>(b.file_size||0)-(a.file_size||0) || (b.width||0)*(b.height||0)-(a.width||0)*(a.height||0))[0];
+    return {type:"photo",...largest};
+  }
+  for (const [key,type] of [["video","video"],["animation","animation"],["document","document"],["audio","audio"],["voice","voice"],["video_note","video_note"],["sticker","sticker"]]) {
+    if(msg[key]) return {type,...msg[key]};
+  }
+  return null;
+}
+function messageType(msg) {
+  if(msg.photo) return "photo";
+  for(const key of ["video","animation","document","audio","voice","video_note","sticker","contact","location","venue","poll","dice","game","new_chat_members","left_chat_member","pinned_message"]) if(msg[key]) return key;
+  if(msg.text) return "text";
+  if(msg.caption) return "caption";
+  return "service";
+}
+async function archiveGroupMessage(env,msg) {
+  if(!msg?.chat?.id || !["group","supergroup"].includes(msg.chat.type) || !msg.message_id || !msg.date) return;
+  const from=msg.from||{};
+  const senderChat=msg.sender_chat?.title||msg.sender_chat?.username||(msg.sender_chat?.id?String(msg.sender_chat.id):null);
+  const displayName=[from.first_name,from.last_name].filter(Boolean).join(" ")||senderChat||(from.username?"@"+from.username:"کاربر");
+  const media=messageMedia(msg);
+  await env.DB.prepare("INSERT OR REPLACE INTO group_message_archive(chat_id,message_id,user_id,username,display_name,sender_chat,message_date,message_type,text_content,caption,reply_to_message_id,media_json,entities_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
+    .bind(String(msg.chat.id),Number(msg.message_id),from.id?String(from.id):null,from.username||null,displayName,senderChat,Number(msg.date),messageType(msg),String(msg.text||"").slice(0,12000),String(msg.caption||"").slice(0,12000),msg.reply_to_message?.message_id||null,media?JSON.stringify(media):null,(msg.entities||msg.caption_entities)?JSON.stringify({text:msg.entities||[],caption:msg.caption_entities||[]}):null).run();
+  if(Number(msg.message_id)%100===0) {
+    await env.DB.prepare("DELETE FROM group_message_archive WHERE chat_id=? AND message_date<?").bind(String(msg.chat.id),Number(msg.date)-90*86400).run();
+  }
+}
+function formatBytes(bytes) {
+  const n=Number(bytes);
+  if(!Number.isFinite(n)||n<0) return "نامشخص";
+  if(n<1024) return n+" B";
+  const units=["KB","MB","GB","TB"]; let value=n/1024,i=0;
+  while(value>=1024&&i<units.length-1){value/=1024;i++;}
+  return value.toFixed(value>=100?0:value>=10?1:2)+" "+units[i];
+}
+function formatTehranDate(timestamp) {
+  if(!timestamp) return "نامشخص";
+  return new Intl.DateTimeFormat("fa-IR",{timeZone:"Asia/Tehran",dateStyle:"medium",timeStyle:"medium"}).format(new Date(Number(timestamp)*1000));
+}
+async function sendHtmlDocument(env,chatId,html,fileName,caption) {
+  const form=new FormData();
+  form.set("chat_id",String(chatId));
+  form.set("document",new Blob([html],{type:"text/html;charset=utf-8"}),fileName);
+  if(caption) form.set("caption",caption);
+  const res=await fetch(API(env.BOT_TOKEN,"sendDocument"),{method:"POST",body:form});
+  const data=await res.json();
+  if(!data.ok) throw new Error(data.description||"ارسال فایل HTML ناموفق بود");
+  return data.result;
+}
+async function exportGroupDump(env,chatId) {
+  const group=await env.DB.prepare("SELECT title FROM known_groups WHERE chat_id=?").bind(String(chatId)).first();
+  const totalRow=await env.DB.prepare("SELECT COUNT(*) AS total FROM group_message_archive WHERE chat_id=?").bind(String(chatId)).first();
+  const total=Number(totalRow?.total||0),limit=3000;
+  const result=await env.DB.prepare("SELECT message_id,user_id,username,display_name,message_date,message_type,text_content,caption,reply_to_message_id,media_json FROM group_message_archive WHERE chat_id=? ORDER BY message_date DESC,message_id DESC LIMIT ?").bind(String(chatId),limit).all();
+  const messages=(result.results||[]).reverse();
+  if(!messages.length) return {empty:true,total:0};
+  const cards=messages.map(m=>{
+    let media={}; try{media=JSON.parse(m.media_json||"{}");}catch{}
+    const body=String(m.text_content||m.caption||"");
+    const safeBody=escapeHtml(body).replace(/\r?\n/g,"<br>");
+    const mediaInfo=media.type?[media.type,media.file_name||"",media.mime_type||"",media.file_size?formatBytes(media.file_size):"",media.width&&media.height?(media.width+"×"+media.height):"",media.duration?("مدت "+media.duration+" ثانیه"):""].filter(Boolean).join(" · "):"";
+    return '<article><header><b>'+escapeHtml(m.display_name||"کاربر")+'</b> '+(m.username?'<span>@'+escapeHtml(m.username)+'</span>':"")+'<time>'+escapeHtml(formatTehranDate(m.message_date))+'</time></header><div class="meta">#'+m.message_id+' · '+escapeHtml(m.message_type)+(m.user_id?' · ID '+escapeHtml(m.user_id):"")+(m.reply_to_message_id?' · Reply #'+m.reply_to_message_id:"")+'</div>'+(safeBody?'<div class="body">'+safeBody+'</div>':"")+(mediaInfo?'<div class="media">'+escapeHtml(mediaInfo)+'</div>':"")+'</article>';
+  }).join("\n");
+  const title=escapeHtml(group?.title||String(chatId));
+  const html='<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AntiLink Dump</title><style>body{margin:0;background:#0b0d12;color:#e8eaf0;font:15px/1.9 system-ui,Tahoma,sans-serif;padding:24px}main{max-width:1000px;margin:auto}h1{font-size:24px}p,.meta,time,header span{color:#9aa3b2}article{background:#151922;border:1px solid #293142;border-radius:14px;padding:16px;margin:12px 0;overflow-wrap:anywhere}header{display:flex;gap:10px;align-items:center;flex-wrap:wrap}time{margin-right:auto;font-size:12px}.meta{font-size:12px}.body{white-space:normal;margin-top:8px}.media{margin-top:8px;color:#91c7ff;font-size:13px}</style></head><body><main><h1>آرشیو پیام‌های AntiLink</h1><p>گروه: '+title+' · شناسه: '+escapeHtml(chatId)+' · کل پیام‌های ذخیره‌شده: '+total+' · نمایش: '+messages.length+(total>limit?' (آخرین '+limit+' پیام)':'')+'</p>'+cards+'</main></body></html>';
+  return {html,total,count:messages.length};
+}
+async function mediaSizeReport(env,chatId,replyMsg,commandMessageId=null) {
+  if(!replyMsg) return send(env,chatId,"برای استفاده از /size باید روی یک پیام ریپلای کنی.",commandMessageId?{reply_parameters:{message_id:commandMessageId,allow_sending_without_reply:true}}:{});
+  const media=messageMedia(replyMsg);
+  if(!media) return send(env,chatId,"پیام ریپلای‌شده فایل یا مدیای قابل‌اندازه‌گیری ندارد.");
+  let bytes=media.file_size||null;
+  if(!bytes&&media.file_id) { try{const file=await tg(env,"getFile",{file_id:media.file_id});bytes=file.file_size||null;}catch{} }
+  const sender=replyMsg.from||{},senderName=[sender.first_name,sender.last_name].filter(Boolean).join(" ")||"ناشناس";
+  const lines=["📊 <b>MEDIA INFORMATION</b>","","نوع: <b>"+escapeHtml(media.type)+"</b>","حجم: <b>"+escapeHtml(formatBytes(bytes))+"</b>","فرستنده: "+escapeHtml(senderName)+(sender.username?" (@"+escapeHtml(sender.username)+")":""),"شناسه کاربر: <code>"+escapeHtml(sender.id||"نامشخص")+"</code>","شناسه پیام: <code>"+escapeHtml(replyMsg.message_id)+"</code>","زمان ارسال: "+escapeHtml(formatTehranDate(replyMsg.date)),"شناسه گروه: <code>"+escapeHtml(replyMsg.chat?.id||"نامشخص")+"</code>","نام فایل: "+escapeHtml(media.file_name||"ندارد"),"MIME Type: <code>"+escapeHtml(media.mime_type||"نامشخص")+"</code>","ابعاد: "+escapeHtml(media.width&&media.height?(media.width+" × "+media.height):"نامشخص"),"مدت: "+escapeHtml(media.duration?media.duration+" ثانیه":"نامشخص"),"File Unique ID: <code>"+escapeHtml(media.file_unique_id||"نامشخص")+"</code>","File ID: <code>"+escapeHtml(media.file_id||"نامشخص")+"</code>"];
+  return send(env,chatId,lines.join("\n"),{parse_mode:"HTML",reply_parameters:{message_id:commandMessageId||replyMsg.message_id,allow_sending_without_reply:true}});
+}
+
 function panelKeyboard(cfg) {
   const state=(key,fallback=false)=>(cfg[key]===undefined?fallback:!!cfg[key])?"روشن 🟢":"خاموش 🔴";
   return {inline_keyboard:[
@@ -1247,12 +1331,28 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
   const args = cleanArgs ? cleanArgs.split(/\s+/) : [];
   const u = await commandTarget(env, msg);
   const adminCommands = new Set([
-    "mute","unmute","lock","unlock","tag","untag","ban","unban","vip","unvip","viplist",
+    "dump","size","mute","unmute","lock","unlock","tag","untag","ban","unban","vip","unvip","viplist",
     "warn","warnings","resetwarn","setwelcome","setchannel","antilink","antiswear","welcome","panel","stats","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains", "setwelcomephoto","link","newlink","pin","unpin","purge"
   ]);
   if (adminCommands.has(cmd.name) && !(await requireAdmin(env, msg))) return;
 
   switch (cmd.name) {
+    case "dump": {
+      if(!msg.from || !isSuperuser(msg.from.id)) return reply("⛔ این دستور فقط برای Sudo فعال است.");
+      const targetChatId=(cleanArgs.trim()||String(chatId)).trim();
+      if(!/^-?\\d+$/.test(targetChatId)) return reply("شناسه گروه نامعتبر است. در گروه /dump و در پیوی /dump <chat_id> را بفرست.");
+      try {
+        const dump=await exportGroupDump(env,targetChatId);
+        if(dump.empty) return reply("برای این گروه هنوز آرشیوی ندارم. ذخیره پیام‌ها از زمان فعال‌شدن قابلیت شروع می‌شود.");
+        const fileName="antilink-dump-"+targetChatId.replace(/[^0-9-]/g,"")+".html";
+        await sendHtmlDocument(env,chatId,dump.html,fileName,"📦 آرشیو "+dump.count+" پیام · گروه "+targetChatId+(dump.total>dump.count?" · فقط آخرین "+dump.count+" پیام":""));
+        return;
+      } catch(e) { console.log("sudo dump error",e?.message||String(e)); return reply("ساخت فایل Dump ناموفق بود: "+escapeHtml(e?.message||"خطای نامشخص")); }
+    }
+    case "size": {
+      if(!msg.from || !isSuperuser(msg.from.id)) return reply("⛔ این دستور فقط برای Sudo فعال است.");
+      return mediaSizeReport(env,chatId,msg.reply_to_message,msg.message_id);
+    }
     case "start":
     case "help":
       return reply(fullHelpText(),{parse_mode:"HTML"});
@@ -2487,6 +2587,22 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   }
   if (msg.chat?.type === "private") {
     if (!msg.from || msg.from.is_bot) return;
+    const privateCommand=commandOf(msg.text||"");
+    if(privateCommand && ["dump","size"].includes(privateCommand.name)) {
+      if(!isSuperuser(msg.from.id)) return send(env,msg.chat.id,"⛔ این دستور فقط برای Sudo فعال است.");
+      if(privateCommand.name==="dump") {
+        const targetChatId=(privateCommand.args||"").trim();
+        if(!/^-?\\d+$/.test(targetChatId)) return send(env,msg.chat.id,"برای Dump در پیوی، شناسه عددی گروه را بنویس: /dump <chat_id>");
+        try {
+          const dump=await exportGroupDump(env,targetChatId);
+          if(dump.empty) return send(env,msg.chat.id,"برای این گروه هنوز آرشیوی ندارم. ذخیره پیام‌ها از زمان فعال‌شدن قابلیت شروع می‌شود.");
+          const fileName="antilink-dump-"+targetChatId.replace(/[^0-9-]/g,"")+".html";
+          await sendHtmlDocument(env,msg.chat.id,dump.html,fileName,"📦 آرشیو "+dump.count+" پیام · گروه "+targetChatId+(dump.total>dump.count?" · فقط آخرین "+dump.count+" پیام":""));
+          return;
+        } catch(e) { console.log("sudo private dump error",e?.message||String(e)); return send(env,msg.chat.id,"ساخت فایل Dump ناموفق بود: "+escapeHtml(e?.message||"خطای نامشخص")); }
+      }
+      return mediaSizeReport(env,msg.chat.id,msg.reply_to_message,msg.message_id);
+    }
     if(!(await isRequiredChannelMember(env,msg.from.id))) {
       await promptRequiredChannel(env,msg.chat.id);
       return;
@@ -2588,6 +2704,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   }
   if (!["group","supergroup"].includes(msg.chat?.type)) return;
   try { await rememberKnownGroup(env,msg.chat); } catch(e) { console.log("known group record error",e?.message||String(e)); }
+  try { await archiveGroupMessage(env,msg); } catch(e) { console.log("message archive error",e?.message||String(e)); }
   try { await rememberGroupUser(env, msg); }
   catch (e) { console.log("remember user error", e?.message || String(e)); }
   try { await recordGroupMessage(env,msg); } catch(e) { console.log("stats record error",e?.message||String(e)); }
