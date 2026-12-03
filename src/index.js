@@ -149,6 +149,8 @@ const MARKET_ALIASES = [
 ];
 function commandOf(text = "") {
   const raw = String(text).trim().replaceAll("ي", "ی").replaceAll("ك", "ک");
+  const compactMissed = raw.match(/^\/nsfw(missedsexual|misseddrugs)(?:@\w+)?$/iu);
+  if (compactMissed) return { name: "nsfw", args: compactMissed[1].toLowerCase()==="missedsexual" ? "missed sexual" : "missed drugs", token: "nsfw" };
   const market = MARKET_ALIASES.find(item => item.re.test(raw));
   if (market) return { name: "market", args: market.currency };
   const m = raw.match(/^(?:[/.])?([\p{L}a-z0-9_]+)(?:@\w+)?(?:\s+([\s\S]*))?$/iu);
@@ -542,6 +544,9 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"درخواست نامعتبر است.",show_alert:true}); return true;
     }
     try {
+      if(String(chatId)!=="-1002513247827") {
+        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"ثبت بازخورد و یادگیری فقط در گروه تعیین‌شده فعال است.",show_alert:true}); return true;
+      }
       if(!(await isAdmin(env,chatId,q.from.id))) {
         await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط ادمین همان گروه می‌تواند نتیجه را ثبت کند.",show_alert:true}); return true;
       }
@@ -1243,6 +1248,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       return reply("🔐 تنظیم قفل انواع پیام",{reply_markup:locksKeyboard(cfg)});
     case "nsfw": {
       if(args[0]==="missed" || args[0]==="جاافتاده") {
+        if(String(chatId)!=="-1002513247827") return reply("⛔ ثبت نمونه و یادگیری فقط در گروه تعیین‌شده فعال است.");
         const target=msg.reply_to_message;
         if(!target?.photo?.length) return reply("برای ثبت تشخیص جاافتاده، روی پیامِ عکس ریپلای کن و بنویس:\n/nsfw missed sexual\nیا\n/nsfw missed drugs");
         const categoryArg=(args[1]||"").toLowerCase();
@@ -1717,8 +1723,10 @@ async function inspectPhotoWithAI(env,msg,chatId) {
   const ext=(file.file_path.split(".").pop()||"jpg").toLowerCase();
   const mime=ext==="png"?"image/png":ext==="webp"?"image/webp":"image/jpeg";
   const imageData="data:"+mime+";base64,"+bytesToBase64(bytes);
-  const missedRows=await env.DB.prepare("SELECT category,missed_count FROM nsfw_feedback_stats WHERE chat_id=? AND category IN ('SEXUAL_EXPLICIT','DRUG_RELATED')")
-    .bind(String(chatId)).all();
+  const learningEnabled=String(chatId)==="-1002513247827";
+  const missedRows=learningEnabled
+    ? await env.DB.prepare("SELECT category,missed_count FROM nsfw_feedback_stats WHERE chat_id=? AND category IN ('SEXUAL_EXPLICIT','DRUG_RELATED')").bind(String(chatId)).all()
+    : {results:[]};
   const missedByCategory=Object.fromEntries((missedRows.results||[]).map(row=>[row.category,Number(row.missed_count||0)]));
   const learningHint=[
     missedByCategory.SEXUAL_EXPLICIT>=1?"Admins have reported "+missedByCategory.SEXUAL_EXPLICIT+" missed detections in the sexual-explicit category; pay extra attention to clear evidence in this category.":"",
@@ -1762,8 +1770,9 @@ async function reviewPhoto(env,msg) {
      if(result.label==="SAFE") return;
      const sensitivity=[25,50,75,100].includes(Number(cfg.nsfw_sensitivity))?Number(cfg.nsfw_sensitivity):50;
      const minimumConfidence=100-sensitivity;
-     const feedback=await env.DB.prepare("SELECT confirmed_count,false_positive_count,missed_count FROM nsfw_feedback_stats WHERE chat_id=? AND category=?")
-       .bind(String(msg.chat.id),result.category).first();
+     const feedback=String(msg.chat.id)==="-1002513247827"
+       ? await env.DB.prepare("SELECT confirmed_count,false_positive_count,missed_count FROM nsfw_feedback_stats WHERE chat_id=? AND category=?").bind(String(msg.chat.id),result.category).first()
+       : null;
      const confirmed=Number(feedback?.confirmed_count||0), falsePositives=Number(feedback?.false_positive_count||0), missed=Number(feedback?.missed_count||0);
      const totalFeedback=confirmed+falsePositives+missed;
      // Adapt only after enough admin feedback; missed detections increase sensitivity.
