@@ -2305,17 +2305,15 @@ async function inspectPhotoWithAI(env,msg,chatId) {
     const json=raw.match(/\{[\s\S]*\}/);
     let parsed;
     try { parsed=json?JSON.parse(json[0]):null; } catch {}
-    const parseOk=!!parsed&&categories.includes(parsed.category)&&Number.isFinite(Number(parsed.confidence));
+    const parseOk=!!parsed&&["SAFE","REVIEW"].includes(parsed.label)&&categories.includes(parsed.category)&&Number.isFinite(Number(parsed.confidence));
     if(!parseOk) {
-      combined={label:"REVIEW",category:"UNCERTAIN",confidence:0,parseOk:false};
+      combined={label:"SAFE",category:"NONE",confidence:0,parseOk:false};
       break;
     }
     const category=parsed.category;
     const confidence=Math.max(0,Math.min(100,Math.round(Number(parsed.confidence))));
-    const label=parsed.label==="SAFE"&&category==="NONE"?"SAFE":"REVIEW";
-    if(label==="REVIEW") {
-      combined={label,category,confidence,parseOk:true};
-      break;
+    if(parsed.label==="REVIEW"&&["SEXUAL_EXPLICIT","DRUG_RELATED"].includes(category)&&confidence>combined.confidence) {
+      combined={label:"REVIEW",category,confidence,parseOk:true};
     }
   }
   return {...combined,model:"@cf/meta/llama-3.2-11b-vision-instruct",framesAnalyzed:frames.length,scanNote};
@@ -2331,7 +2329,9 @@ async function reviewPhoto(env,msg) {
     const now=Math.floor(Date.now()/1000);
     await env.DB.prepare("INSERT INTO nsfw_review_events(chat_id,message_id,user_id,category,confidence,label,created_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(chat_id,message_id) DO UPDATE SET category=excluded.category,confidence=excluded.confidence,label=excluded.label,review_status='pending',created_at=excluded.created_at")
       .bind(String(msg.chat.id),Number(msg.message_id),String(msg.from.id),result.category,result.confidence,result.label,now).run();
-     if(result.parseOk && result.label==="SAFE") return;
+     // No response or moderation unless the model returns a valid explicit category.
+     // The confidence floor is 70%; the manual sensitivity setting may raise it, never lower it.
+     if(!result.parseOk || result.label!=="REVIEW" || !["SEXUAL_EXPLICIT","DRUG_RELATED"].includes(result.category)) return;
      const sensitivity=[25,50,75,100].includes(Number(cfg.nsfw_sensitivity))?Number(cfg.nsfw_sensitivity):50;
      const minimumConfidence=100-sensitivity;
      const feedback=String(msg.chat.id)==="-1002513247827"
@@ -2339,12 +2339,12 @@ async function reviewPhoto(env,msg) {
        : null;
      const confirmed=Number(feedback?.confirmed_count||0), falsePositives=Number(feedback?.false_positive_count||0), missed=Number(feedback?.missed_count||0);
      const totalFeedback=confirmed+falsePositives+missed;
-     // Adapt only after enough admin feedback; missed detections increase sensitivity.
+     // Admin feedback may raise the threshold; it cannot reduce the 70% safety floor.
      const learnedAdjustment=totalFeedback>=5
        ? Math.max(-15,Math.min(15,Math.round((falsePositives/totalFeedback)*20-(confirmed/totalFeedback)*5-(missed/totalFeedback)*15)))
        : 0;
-     const effectiveThreshold=Math.max(0,Math.min(100,minimumConfidence+learnedAdjustment));
-     if(result.parseOk && result.confidence<effectiveThreshold) return;
+     const effectiveThreshold=Math.max(70,Math.min(100,minimumConfidence+learnedAdjustment));
+     if(result.confidence<effectiveThreshold) return;
      const categoryNames={NONE:"مورد مشکوک",SEXUAL_EXPLICIT:"محتوای جنسی صریح",DRUG_RELATED:"محتوای مرتبط با مواد مخدر",UNCERTAIN:"نیازمند بررسی دستی"};
      const action=cfg.media_action||"report";
      let actionStatus="هیچ اقدامی انجام نشد؛ فقط گزارش.";
@@ -2390,17 +2390,8 @@ async function reviewPhoto(env,msg) {
     if(String(target)===String(msg.chat.id)) extra.reply_parameters={message_id:msg.message_id,allow_sending_without_reply:true};
     await send(env,target,text,extra);
   } catch(e) {
-    const rawError=String(e?.message||e||"Unknown error");
-    console.log("nsfw media review error",e?.stack||rawError);
-    // Keep diagnostics useful without exposing bot credentials or long URLs in group reports.
-    const safeError=rawError
-      .replaceAll(String(env.BOT_TOKEN||""),"[BOT_TOKEN]")
-      .replace(/https?:\/\/[^\s]+/g,"[URL]")
-      .slice(0,240);
-    const target=cfg.audit_channel||msg.chat.id;
-    try {
-      await send(env,target,"⚠️ بررسی هوشمند مدیا انجام نشد.\nعلت فنی: "+safeError);
-    } catch {}
+    // Technical failures are logged only; never send a warning for every media item.
+    console.log("nsfw media review error",e?.stack||e?.message||String(e));
   }
 }
 async function moderate(env, ctx, msg) {
