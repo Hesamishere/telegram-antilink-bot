@@ -2320,14 +2320,14 @@ async function inspectPhotoWithAI(env,msg,chatId) {
     }
     // Accept labelled Markdown and prose-style classifications returned by the vision model.
     if(!parsed) {
-      const labelMatch=raw.match(/(?:label|content\\s+classification|classification)\\s*[:*]+\\s*(SAFE|REVIEW)\\b/i)
-        || raw.match(/classif(?:y|ies|ied)\\s+(?:it\\s+)?as\\s+[*_\\s]*(SAFE|REVIEW)\\b/i)
-        || ( /\\breview\\s+required\\b/i.test(raw) ? ["Review Required","REVIEW"] : null );
-      const categoryMatch=raw.match(/category\\s*[:*]+\\s*(NONE|SEXUAL_EXPLICIT|DRUG_RELATED|UNCERTAIN)\\b/i)
-        || raw.match(/category\\s+(?:of|is|:)\\s+[*_\\s]*(NONE|SEXUAL_EXPLICIT|DRUG_RELATED|UNCERTAIN)\\b/i)
-        || raw.match(/containing\\s+[*_\\s]*(SEXUAL_EXPLICIT|DRUG_RELATED|UNCERTAIN)\\b/i);
-      const confidenceMatch=raw.match(/confidence(?:\\s+level)?\\s*[:*]+\\s*(?:\\n\\s*)?(\\d{1,3})\\s*%?/i)
-        || raw.match(/confidence\\s+level\\s+of\\s+(\\d{1,3})\\s*%?/i);
+      const labelMatch=raw.match(/(?:label|content\s+classification|classification)\s*[:*]+\s*(SAFE|REVIEW)\b/i)
+        || raw.match(/classif(?:y|ies|ied)\s+(?:it\s+)?as\s+[*_\s]*(SAFE|REVIEW)\b/i)
+        || ( /\breview\s+required\b/i.test(raw) ? ["Review Required","REVIEW"] : null );
+      const categoryMatch=raw.match(/category\s*[:*]+\s*(NONE|SEXUAL_EXPLICIT|DRUG_RELATED|UNCERTAIN)\b/i)
+        || raw.match(/category\s+(?:of|is|:)\s+[*_\s]*(NONE|SEXUAL_EXPLICIT|DRUG_RELATED|UNCERTAIN)\b/i)
+        || raw.match(/containing\s+[*_\s]*(SEXUAL_EXPLICIT|DRUG_RELATED|UNCERTAIN)\b/i);
+      const confidenceMatch=raw.match(/confidence(?:\s+level)?\s*[:*]+\s*(?:\n\s*)?(\d{1,3})\s*%?/i)
+        || raw.match(/confidence\s+level\s+of\s+(\d{1,3})\s*%?/i);
       const inferredLabel=labelMatch?.[1] || (categoryMatch && ["SEXUAL_EXPLICIT","DRUG_RELATED"].includes(categoryMatch[1].toUpperCase()) ? "REVIEW" : null);
       if(inferredLabel&&categoryMatch&&confidenceMatch) parsed={label:inferredLabel.toUpperCase(),category:categoryMatch[1].toUpperCase(),confidence:Number(confidenceMatch[1])};
     }
