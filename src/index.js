@@ -1410,6 +1410,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
     }
 
     case "arena": {
+      if (!(await adminOnly(env, msg))) return reply("⛔ فقط ادمین‌های گروه می‌توانند Arena بسازند.");
       if (!msg.from) return reply("برای ساخت Arena باید با حساب شخصی دستور را اجرا کنی.");
       try {
         return await createArenaSession(env, chatId, msg.from, apiOrigin);
@@ -1418,6 +1419,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       }
     }
     case "spin": {
+      if (!(await adminOnly(env, msg))) return reply("⛔ فقط ادمین‌های گروه می‌توانند گردونه بسازند.");
       if (!msg.from) return reply("برای ساخت گردونه باید با حساب شخصی دستور را اجرا کنی.");
       try {
         return await createWheelSession(env, chatId, msg.from, apiOrigin);
