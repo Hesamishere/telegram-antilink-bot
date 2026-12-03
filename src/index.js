@@ -1707,7 +1707,7 @@ async function reviewPhoto(env,msg) {
   const cfg=await config(env,msg.chat.id);
   if(cfg.nsfw_review!==true || !msg.photo?.length || !msg.from || msg.from.is_bot || msg.sender_chat) return;
   if((cfg.vips||[]).includes(msg.from.id)) return;
-  try { if(await isAdmin(env,msg.chat.id,msg.from.id)) return; } catch { return; }
+  // Admin photos are also reviewed so group owners can test and calibrate the feature.
   try {
     const result=await inspectPhotoWithAI(env,msg);
     const now=Math.floor(Date.now()/1000);
