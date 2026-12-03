@@ -193,9 +193,11 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS group_daily_stats (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,day TEXT NOT NULL,messages INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(chat_id,user_id,day))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS active_word_games (chat_id TEXT PRIMARY KEY,word TEXT NOT NULL,created_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS nsfw_review_events (id INTEGER PRIMARY KEY AUTOINCREMENT,chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,user_id TEXT NOT NULL,category TEXT NOT NULL,confidence INTEGER NOT NULL,label TEXT NOT NULL,review_status TEXT NOT NULL DEFAULT 'pending',created_at INTEGER NOT NULL,UNIQUE(chat_id,message_id))"),
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS nsfw_feedback_stats (chat_id TEXT NOT NULL,category TEXT NOT NULL,confirmed_count INTEGER NOT NULL DEFAULT 0,false_positive_count INTEGER NOT NULL DEFAULT 0,updated_at INTEGER NOT NULL,PRIMARY KEY(chat_id,category))")
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS nsfw_feedback_stats (chat_id TEXT NOT NULL,category TEXT NOT NULL,confirmed_count INTEGER NOT NULL DEFAULT 0,false_positive_count INTEGER NOT NULL DEFAULT 0,updated_at INTEGER NOT NULL,PRIMARY KEY(chat_id,category))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS nsfw_missed_events (chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,category TEXT NOT NULL,reported_by TEXT NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(chat_id,message_id))")
   ]);
   for (const column of ["joined_first_name TEXT","joined_last_name TEXT","joined_username TEXT","status TEXT NOT NULL DEFAULT 'approved'"]) { try { await env.DB.prepare("ALTER TABLE referral_events ADD COLUMN "+column).run(); } catch {} }
+  try { await env.DB.prepare("ALTER TABLE nsfw_feedback_stats ADD COLUMN missed_count INTEGER NOT NULL DEFAULT 0").run(); } catch {}
   featureTablesReady = true;
 }
 
@@ -1240,6 +1242,23 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
     case "locks":
       return reply("🔐 تنظیم قفل انواع پیام",{reply_markup:locksKeyboard(cfg)});
     case "nsfw": {
+      if(args[0]==="missed" || args[0]==="جاافتاده") {
+        const target=msg.reply_to_message;
+        if(!target?.photo?.length) return reply("برای ثبت تشخیص جاافتاده، روی پیامِ عکس ریپلای کن و بنویس:\n/nsfw missed sexual\nیا\n/nsfw missed drugs");
+        const categoryArg=(args[1]||"").toLowerCase();
+        const category=({sexual:"SEXUAL_EXPLICIT",adult:"SEXUAL_EXPLICIT",جنسی:"SEXUAL_EXPLICIT",drugs:"DRUG_RELATED",drug:"DRUG_RELATED",مواد:"DRUG_RELATED"})[categoryArg];
+        if(!category) return reply("دسته را مشخص کن:\n/nsfw missed sexual\n/nsfw missed drugs");
+        const now=Math.floor(Date.now()/1000);
+        const inserted=await env.DB.prepare("INSERT OR IGNORE INTO nsfw_missed_events(chat_id,message_id,category,reported_by,created_at) VALUES(?,?,?,?,?)")
+          .bind(String(chatId),Number(target.message_id),category,String(msg.from.id),now).run();
+        if(Number(inserted?.meta?.changes||0)>0) {
+          await env.DB.prepare("INSERT INTO nsfw_feedback_stats(chat_id,category,missed_count,updated_at) VALUES(?,?,1,?) ON CONFLICT(chat_id,category) DO UPDATE SET missed_count=missed_count+1,updated_at=excluded.updated_at")
+            .bind(String(chatId),category,now).run();
+        }
+        return reply(Number(inserted?.meta?.changes||0)>0
+          ?"📚 مورد جاافتاده ثبت شد. این بازخورد در تنظیم حساسیت آیندهٔ دسته مربوطه اثر می‌گذارد؛ تصویر ذخیره نشد."
+          :"این پیام قبلاً به‌عنوان مورد جاافتاده ثبت شده است.");
+      }
       if(args[0]==="sensitivity" || args[0]==="حساسیت") {
         const value=Number(args[1]);
         if(![25,50,75,100].includes(value)) return reply("حساسیت: /nsfw sensitivity 25 یا 50 یا 75 یا 100");
@@ -1735,13 +1754,13 @@ async function reviewPhoto(env,msg) {
      if(result.label==="SAFE") return;
      const sensitivity=[25,50,75,100].includes(Number(cfg.nsfw_sensitivity))?Number(cfg.nsfw_sensitivity):50;
      const minimumConfidence=100-sensitivity;
-     const feedback=await env.DB.prepare("SELECT confirmed_count,false_positive_count FROM nsfw_feedback_stats WHERE chat_id=? AND category=?")
+     const feedback=await env.DB.prepare("SELECT confirmed_count,false_positive_count,missed_count FROM nsfw_feedback_stats WHERE chat_id=? AND category=?")
        .bind(String(msg.chat.id),result.category).first();
-     const confirmed=Number(feedback?.confirmed_count||0), falsePositives=Number(feedback?.false_positive_count||0);
-     const totalFeedback=confirmed+falsePositives;
-     // Adapt only after enough admin feedback; no images are retained.
+     const confirmed=Number(feedback?.confirmed_count||0), falsePositives=Number(feedback?.false_positive_count||0), missed=Number(feedback?.missed_count||0);
+     const totalFeedback=confirmed+falsePositives+missed;
+     // Adapt only after enough admin feedback; missed detections increase sensitivity.
      const learnedAdjustment=totalFeedback>=5
-       ? Math.max(-5,Math.min(15,Math.round((falsePositives/totalFeedback)*20-(confirmed/totalFeedback)*5)))
+       ? Math.max(-15,Math.min(15,Math.round((falsePositives/totalFeedback)*20-(confirmed/totalFeedback)*5-(missed/totalFeedback)*15)))
        : 0;
      const effectiveThreshold=Math.max(0,Math.min(100,minimumConfidence+learnedAdjustment));
      if(result.confidence<effectiveThreshold) return;
