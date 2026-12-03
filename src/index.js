@@ -1704,7 +1704,7 @@ function bytesToBase64(bytes) {
   for(let i=0;i<bytes.length;i+=0x8000) binary+=String.fromCharCode(...bytes.subarray(i,Math.min(i+0x8000,bytes.length)));
   return btoa(binary);
 }
-async function inspectPhotoWithAI(env,msg) {
+async function inspectPhotoWithAI(env,msg,chatId) {
   if(!env.AI?.run) throw new Error("Workers AI binding (AI) is not configured");
   const photo=msg.photo?.[msg.photo.length-1];
   if(!photo?.file_id) return;
@@ -1717,11 +1717,19 @@ async function inspectPhotoWithAI(env,msg) {
   const ext=(file.file_path.split(".").pop()||"jpg").toLowerCase();
   const mime=ext==="png"?"image/png":ext==="webp"?"image/webp":"image/jpeg";
   const imageData="data:"+mime+";base64,"+bytesToBase64(bytes);
+  const missedRows=await env.DB.prepare("SELECT category,missed_count FROM nsfw_feedback_stats WHERE chat_id=? AND category IN ('SEXUAL_EXPLICIT','DRUG_RELATED')")
+    .bind(String(chatId)).all();
+  const missedByCategory=Object.fromEntries((missedRows.results||[]).map(row=>[row.category,Number(row.missed_count||0)]));
+  const learningHint=[
+    missedByCategory.SEXUAL_EXPLICIT>=1?"Admins have reported "+missedByCategory.SEXUAL_EXPLICIT+" missed detections in the sexual-explicit category; pay extra attention to clear evidence in this category.":"",
+    missedByCategory.DRUG_RELATED>=1?"Admins have reported "+missedByCategory.DRUG_RELATED+" missed detections in the drug-related category; pay extra attention to clear evidence in this category.":""
+  ].filter(Boolean).join(" ");
+  const basePrompt="You are a conservative image-safety classifier for a family-friendly chat. Do not describe the image. Classify only visible content. Return exactly one JSON object with keys label, category, confidence. label must be SAFE or REVIEW. category must be NONE, SEXUAL_EXPLICIT, DRUG_RELATED, or UNCERTAIN. confidence must be an integer from 0 to 100. Use REVIEW only when the image clearly appears to contain sexually explicit adult content or clearly depicts illegal/recreational drugs or their promotion. Do not flag ordinary medical, educational, news, cooking, plant, or harmless lifestyle images without clear evidence. If uncertain, use label REVIEW, category UNCERTAIN, and low confidence. No extra text.";
   const result=await env.AI.run("@cf/meta/llama-3.2-11b-vision-instruct",{
     messages:[{
       role:"user",
       content:[
-        {type:"text",text:"You are a conservative image-safety classifier for a family-friendly chat. Do not describe the image. Classify only visible content. Return exactly one JSON object with keys label, category, confidence. label must be SAFE or REVIEW. category must be NONE, SEXUAL_EXPLICIT, DRUG_RELATED, or UNCERTAIN. confidence must be an integer from 0 to 100. Use REVIEW only when the image clearly appears to contain sexually explicit adult content or clearly depicts illegal/recreational drugs or their promotion. Do not flag ordinary medical, educational, news, cooking, plant, or harmless lifestyle images without clear evidence. If uncertain, use label REVIEW, category UNCERTAIN, and low confidence. No extra text."},
+        {type:"text",text:basePrompt+(learningHint?" "+learningHint:"")},
         {type:"image_url",image_url:{url:imageData}}
       ]
     }],
@@ -1747,7 +1755,7 @@ async function reviewPhoto(env,msg) {
   if((cfg.vips||[]).includes(msg.from.id)) return;
   // Admin photos are also reviewed so group owners can test and calibrate the feature.
   try {
-    const result=await inspectPhotoWithAI(env,msg);
+    const result=await inspectPhotoWithAI(env,msg,msg.chat.id);
     const now=Math.floor(Date.now()/1000);
     await env.DB.prepare("INSERT INTO nsfw_review_events(chat_id,message_id,user_id,category,confidence,label,created_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(chat_id,message_id) DO UPDATE SET category=excluded.category,confidence=excluded.confidence,label=excluded.label,review_status='pending',created_at=excluded.created_at")
       .bind(String(msg.chat.id),Number(msg.message_id),String(msg.from.id),result.category,result.confidence,result.label,now).run();
