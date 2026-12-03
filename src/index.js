@@ -484,7 +484,7 @@ async function sudoGroupsText(env) {
   return lines.join("\n");
 }
 async function sudoGroupInfo(env, chatId) {
-  if (!/^-?\\d+$/.test(String(chatId||""))) return "شناسه گروه نامعتبر است. نمونه: /groupinfo -1001234567890";
+  if (!/^-?\d+$/.test(String(chatId||""))) return "شناسه گروه نامعتبر است. نمونه: /groupinfo -1001234567890";
   const me = await tg(env,"getMe",{});
   const chat = await tg(env,"getChat",{chat_id:String(chatId)});
   const member = await tg(env,"getChatMember",{chat_id:String(chatId),user_id:me.id});
@@ -1340,13 +1340,13 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
     case "dump": {
       if(!msg.from || !isSuperuser(msg.from.id)) return reply("⛔ این دستور فقط برای Sudo فعال است.");
       const targetChatId=(cleanArgs.trim()||String(chatId)).trim();
-      if(!/^-?\\d+$/.test(targetChatId)) return reply("شناسه گروه نامعتبر است. در گروه /dump و در پیوی /dump <chat_id> را بفرست.");
+      if(!/^-?\d+$/.test(targetChatId)) return reply("شناسه گروه نامعتبر است. در گروه /dump و در پیوی /dump <chat_id> را بفرست.");
       try {
         const dump=await exportGroupDump(env,targetChatId);
         if(dump.empty) return reply("برای این گروه هنوز آرشیوی ندارم. ذخیره پیام‌ها از زمان فعال‌شدن قابلیت شروع می‌شود.");
         const fileName="antilink-dump-"+targetChatId.replace(/[^0-9-]/g,"")+".html";
-        await sendHtmlDocument(env,chatId,dump.html,fileName,"📦 آرشیو "+dump.count+" پیام · گروه "+targetChatId+(dump.total>dump.count?" · فقط آخرین "+dump.count+" پیام":""));
-        return;
+        await sendHtmlDocument(env,msg.from.id,dump.html,fileName,"📦 آرشیو "+dump.count+" پیام · گروه "+targetChatId+(dump.total>dump.count?" · فقط آخرین "+dump.count+" پیام":""));
+        return reply("✅ فایل آرشیو به پیوی شما ارسال شد.");
       } catch(e) { console.log("sudo dump error",e?.message||String(e)); return reply("ساخت فایل Dump ناموفق بود: "+escapeHtml(e?.message||"خطای نامشخص")); }
     }
     case "size": {
@@ -2592,7 +2592,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
       if(!isSuperuser(msg.from.id)) return send(env,msg.chat.id,"⛔ این دستور فقط برای Sudo فعال است.");
       if(privateCommand.name==="dump") {
         const targetChatId=(privateCommand.args||"").trim();
-        if(!/^-?\\d+$/.test(targetChatId)) return send(env,msg.chat.id,"برای Dump در پیوی، شناسه عددی گروه را بنویس: /dump <chat_id>");
+        if(!/^-?\d+$/.test(targetChatId)) return send(env,msg.chat.id,"برای Dump در پیوی، شناسه عددی گروه را بنویس: /dump <chat_id>");
         try {
           const dump=await exportGroupDump(env,targetChatId);
           if(dump.empty) return send(env,msg.chat.id,"برای این گروه هنوز آرشیوی ندارم. ذخیره پیام‌ها از زمان فعال‌شدن قابلیت شروع می‌شود.");
