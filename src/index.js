@@ -75,6 +75,13 @@ function hasSwear(text) {
     .replace(/\u200c/g, " ").replace(/[\u064b-\u065f\u0640]/g, "").toLowerCase();
   return [...t.matchAll(/[\p{L}\p{N}_]+/gu)].some(m => BAD.has(collapse(m[0])));
 }
+function isForwardedMessage(msg) { return !!(msg.forward_origin || msg.forward_from || msg.forward_from_chat || msg.forward_sender_name || msg.forward_date); }
+function isSuspiciousLink(text) {
+  const urls=String(text||"").match(/https?:\\/\\/[^\\s]+|t\\.me\\/[^\\s]+|www\\.[^\\s]+/giu)||[];
+  return urls.some(raw=>{ let host=""; try { host=new URL(raw.startsWith("http")?raw:"https://"+raw).hostname.toLowerCase(); } catch { return true; }
+    return host.startsWith("xn--") || /(^|\\.)(bit\\.ly|tinyurl\\.com|cutt\\.ly|rb\\.gy|is\\.gd|rebrand\\.ly)$/.test(host) || /telegram[-_]?gift|wallet[-_]?verify|ton[-_]?claim|airdrop[-_]?claim/i.test(raw);
+  });
+}
 function hasLink(msg) {
   const entities = [...(msg.entities || []), ...(msg.caption_entities || [])];
   return entities.some(e => ["url", "text_link"].includes(e.type)) ||
@@ -88,7 +95,7 @@ const COMMAND_ALIASES = {
   tag: ["لقب"], untag: ["حذف_لقب"], ban: ["بن","اخراج"], unban: ["آنبن","رفع_بن"], joke: ["جوک"], bio: ["بیو","بیوجنراتور"],
   vip: ["ویژه"], unvip: ["حذف_ویژه"], viplist: ["لیست_ویژه"],
   setwelcome: ["تنظیم_خوشامد"], setchannel: ["تنظیم_کانال"],
-  antilink: ["ضدلینک"], antiswear: ["ضدفحش"], welcome: ["خوشامد"],
+  antilink: ["ضدلینک"], antiswear: ["ضدفحش"], welcome: ["خوشامد"], antiforward: ["ضدفوروارد"], antiphishing: ["ضدفیشینگ"], antibot: ["ضدربات"], autodelete: ["حذف_خودکار"], dailyreport: ["گزارش_روزانه"],
   ping: ["پینگ"], price: ["قیمت"], dollar: ["دلار"],
   warn: ["اخطار"], warnings: ["اخطارها"], resetwarn: ["پاک_اخطار"],
   id: ["شناسه","آیدی","ایدی"],
@@ -97,7 +104,7 @@ const COMMAND_ALIASES = {
 const COMMANDS = new Set([
   "start","help","post","publish","cancel","groups","mute","unmute","lock","unlock","tag","untag","ban","unban","joke","bio","vip","unvip",
   "viplist","setwelcome","setchannel","antilink","antiswear","welcome",
-  "ping","price","dollar","market","warn","warnings","resetwarn","id","spin","panel","stats","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","8ball","leaderboard","quiz","word"
+  "ping","price","dollar","market","warn","warnings","resetwarn","id","spin","panel","stats","antispam","antiraid","captcha","antiforward","antiphishing","antibot","autodelete","dailyreport","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","8ball","leaderboard","quiz","word"
 ]);
 const COMMAND_LOOKUP = new Map();
 for (const name of COMMANDS) COMMAND_LOOKUP.set(name, name);
@@ -174,7 +181,8 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS referral_channel_settings (channel_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS referral_events (channel_id TEXT NOT NULL, joined_user_id TEXT NOT NULL, referrer_id TEXT NOT NULL, invite_link TEXT NOT NULL, points INTEGER NOT NULL DEFAULT 2, joined_at INTEGER NOT NULL, joined_first_name TEXT, joined_last_name TEXT, joined_username TEXT, status TEXT NOT NULL DEFAULT 'approved', PRIMARY KEY(channel_id,joined_user_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS bot_users (user_id TEXT PRIMARY KEY, first_name TEXT, username TEXT, first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL)"),
-    env.DB.prepare("CREATE INDEX IF NOT EXISTS referral_events_referrer ON referral_events(referrer_id,joined_at)")
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS referral_events_referrer ON referral_events(referrer_id,joined_at)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS auto_delete_messages (chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,delete_at INTEGER NOT NULL,PRIMARY KEY(chat_id,message_id))")
   ]);
   for (const column of ["joined_first_name TEXT","joined_last_name TEXT","joined_username TEXT","status TEXT NOT NULL DEFAULT 'approved'"]) { try { await env.DB.prepare("ALTER TABLE referral_events ADD COLUMN "+column).run(); } catch {} }
   featureTablesReady = true;
@@ -477,11 +485,14 @@ async function recordGroupMessage(env,msg) {
     .bind(String(msg.chat.id),String(msg.from.id),Math.floor(Date.now()/1000)).run();
 }
 function panelKeyboard(cfg) {
-  const state=(key,fallback=true)=>(cfg[key]===undefined?fallback:!!cfg[key])?"روشن 🟢":"خاموش 🔴";
+  const state=(key,fallback=false)=>(cfg[key]===undefined?fallback:!!cfg[key])?"روشن 🟢":"خاموش 🔴";
   return {inline_keyboard:[
     [{text:"ضدلینک: "+state("antilink"),callback_data:"p:antilink"},{text:"ضدفحش: "+state("antiswear"),callback_data:"p:antiswear"}],
     [{text:"ضداسپم: "+state("antispam"),callback_data:"p:antispam"},{text:"خوش‌آمد: "+state("welcome"),callback_data:"p:welcome"}],
     [{text:"کپچا: "+state("captcha",false),callback_data:"p:captcha"},{text:"ضدریل: "+state("antiraid",false),callback_data:"p:antiraid"}],
+    [{text:"فوروارد: "+state("antiforward"),callback_data:"p:antiforward"},{text:"ضدفیشینگ: "+state("antiphishing"),callback_data:"p:antiphishing"}],
+    [{text:"ضدربات: "+state("antibot"),callback_data:"p:antibot"},{text:"حذف خودکار: "+state("autodelete"),callback_data:"p:autodelete"}],
+    [{text:"گزارش روزانه: "+state("dailyreport"),callback_data:"p:dailyreport"}],
     [{text:"تنظیم قفل محتوا",callback_data:"p:locks"},{text:"آمار گروه",callback_data:"p:stats"}]
   ]};
 }
@@ -628,9 +639,9 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       const totals=await env.DB.prepare("SELECT COALESCE(SUM(messages),0) AS messages,COUNT(*) AS users FROM group_stats WHERE chat_id=?").bind(String(chatId)).first();
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:(totals?.messages||0)+" پیام | "+(totals?.users||0)+" کاربر",show_alert:true}); return true;
     } else if(data.startsWith("p:")) {
-      const key=data.slice(2), allowed=["antilink","antiswear","antispam","welcome","captcha","antiraid"];
+      const key=data.slice(2), allowed=["antilink","antiswear","antispam","welcome","captcha","antiraid","antiforward","antiphishing","antibot","autodelete","dailyreport"];
       if(!allowed.includes(key)) return true;
-      cfg[key]=!(cfg[key]===undefined?(["antilink","antiswear","antispam","welcome"].includes(key)):cfg[key]);
+      cfg[key]=!(cfg[key]===undefined?false:cfg[key]);
       await saveConfig(env,chatId,cfg);
       await tg(env,"editMessageReplyMarkup",{chat_id:chatId,message_id:q.message.message_id,reply_markup:panelKeyboard(cfg)});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"تنظیم ذخیره شد."});
@@ -652,7 +663,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
   return true;
 }
 async function detectSpam(env,msg,cfg) {
-  if(cfg.antispam===false) return false;
+  if(cfg.antispam!==true) return false;
   const body=String(msg.text||msg.caption||"").trim().toLowerCase().replace(/\s+/g," ").slice(0,500);
   if(!body) return false;
   const now=Math.floor(Date.now()/1000);
@@ -681,6 +692,8 @@ async function runScheduled(env) {
   const groups=await env.DB.prepare("SELECT chat_id,config_json FROM group_settings").all();
   const utc=new Date(now*1000), day=utc.toISOString().slice(0,10);
   if(utc.getUTCHours()===20) for(const row of groups.results||[]) { try { const cfg=JSON.parse(row.config_json||"{}"); if(cfg.dailyreport===true && cfg.daily_report_date!==day) { const stats=await env.DB.prepare("SELECT COALESCE(SUM(messages),0) AS messages,COUNT(*) AS users FROM group_stats WHERE chat_id=? AND last_message>=?").bind(String(row.chat_id),now-86400).first(); await send(env,row.chat_id,"📊 <b>گزارش روزانه گروه</b>\\n\\nپیام‌های ۲۴ ساعت اخیر: "+Number(stats?.messages||0)+"\\nکاربران فعال: "+Number(stats?.users||0),{parse_mode:"HTML"}); cfg.daily_report_date=day; await saveConfig(env,row.chat_id,cfg); } } catch(e) { console.log("daily report error",e?.message||String(e)); } }
+  const dueDeletes=await env.DB.prepare("SELECT chat_id,message_id FROM auto_delete_messages WHERE delete_at<=? ORDER BY delete_at LIMIT 100").bind(now).all();
+  for(const item of dueDeletes.results||[]) { try { await tg(env,"deleteMessage",{chat_id:item.chat_id,message_id:item.message_id}); } catch {} await env.DB.prepare("DELETE FROM auto_delete_messages WHERE chat_id=? AND message_id=?").bind(item.chat_id,item.message_id).run(); }
   const expired=await env.DB.prepare("SELECT token,chat_id,user_id FROM captcha_pending WHERE expires_at<=?").bind(now).all();
   for(const item of expired.results||[]) {
     try { await tg(env,"banChatMember",{chat_id:item.chat_id,user_id:item.user_id,until_date:now+60}); await tg(env,"unbanChatMember",{chat_id:item.chat_id,user_id:item.user_id,only_if_banned:true}); } catch {}
@@ -1809,6 +1822,8 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if (cmd) return handleCommand(env, ctx, msg, cmd, new URL(webhookUrl).origin);
   if (msg.new_chat_members) return welcome(env, msg);
   if (!msg.from || msg.sender_chat) return;
+  const groupCfg = await config(env,msg.chat.id);
+  if(groupCfg.autodelete===true && !msg.from.is_bot) { try { await env.DB.prepare("INSERT OR REPLACE INTO auto_delete_messages(chat_id,message_id,delete_at) VALUES(?,?,?)").bind(String(msg.chat.id),Number(msg.message_id),Math.floor(Date.now()/1000)+86400).run(); } catch(e) { console.log("auto-delete queue error",e?.message||String(e)); } }
   const tiktokUrl = extractTikTokUrl(msg.text || msg.caption || "");
   if (tiktokUrl) return downloadTikTok(env, msg.chat.id, msg.message_id, tiktokUrl);
   return moderate(env, ctx, msg);
