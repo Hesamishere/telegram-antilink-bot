@@ -124,6 +124,14 @@ const MARKET_ALIASES = [
   { re: /^(?:قیمت[ ]+)?(?:بیت کوین کش|bch)$/iu, currency: "bch" },
   { re: /^(?:قیمت[ ]+)?(?:استلار|xlm)$/iu, currency: "xlm" },
   { re: /^(?:قیمت[ ]+)?(?:مونرو|xmr)$/iu, currency: "xmr" },
+  { re: /^(?:قیمت[ ]+)?(?:یورو|eur)$/iu, currency: "eur" },
+  { re: /^(?:قیمت[ ]+)?(?:پوند|gbp)$/iu, currency: "gbp" },
+  { re: /^(?:قیمت[ ]+)?(?:لیر|لیر ترکیه|try)$/iu, currency: "try" },
+  { re: /^(?:قیمت[ ]+)?(?:درهم|aed)$/iu, currency: "aed" },
+  { re: /^(?:قیمت[ ]+)?(?:یوان|cny)$/iu, currency: "cny" },
+  { re: /^(?:قیمت[ ]+)?(?:روبل|rub)$/iu, currency: "rub" },
+  { re: /^(?:قیمت[ ]+)?(?:دلار کانادا|cad)$/iu, currency: "cad" },
+  { re: /^(?:قیمت[ ]+)?(?:دلار استرالیا|aud)$/iu, currency: "aud" },
 ];
 function commandOf(text = "") {
   const raw = String(text).trim().replaceAll("ي", "ی").replaceAll("ك", "ک");
@@ -1256,9 +1264,39 @@ async function sendChartPhoto(env, chatId, imageBytes, caption, messageId) {
   return result.result;
 }
 
+const FIAT_INFO = {
+  eur: { name: "یورو", code: "EUR" }, gbp: { name: "پوند انگلیس", code: "GBP" },
+  try: { name: "لیر ترکیه", code: "TRY" }, aed: { name: "درهم امارات", code: "AED" },
+  cny: { name: "یوان چین", code: "CNY" }, rub: { name: "روبل روسیه", code: "RUB" },
+  cad: { name: "دلار کانادا", code: "CAD" }, aud: { name: "دلار استرالیا", code: "AUD" },
+};
+async function fiatPrice(env, chatId, messageId, currency) {
+  const info = FIAT_INFO[currency];
+  try {
+    const [fxResponse, usdtResponse] = await Promise.all([
+      fetch("https://open.er-api.com/v6/latest/USD"),
+      fetch("https://apiv2.nobitex.ir/market/stats?srcCurrency=usdt&dstCurrency=rls")
+    ]);
+    if (!fxResponse.ok || !usdtResponse.ok) throw new Error("FX source unavailable");
+    const fx = await fxResponse.json(), market = await usdtResponse.json();
+    const usdToFiat = Number(fx?.rates?.[info.code]), usdtRial = Number(market?.stats?.["usdt-rls"]?.latest);
+    if (!(usdToFiat > 0) || !(usdtRial > 0)) throw new Error("Invalid exchange rate");
+    const toman = Math.round((usdtRial / 10) / usdToFiat);
+    return send(env, chatId, "💱 <b>" + info.name + " (" + info.code + ")</b>\n\nقیمت تقریبی: <b>" + toman.toLocaleString("en-US") + " تومان</b>\nمبنای محاسبه: نرخ جهانی ارز و قیمت تتر نوبیتکس\n\n⚠️ نرخ تقریبی است و ممکن است با بازار نقدی تفاوت داشته باشد.", {
+      parse_mode: "HTML", reply_parameters: { message_id: messageId, allow_sending_without_reply: true }
+    });
+  } catch (e) {
+    console.log("fiat price error", currency, e?.message || String(e));
+    return send(env, chatId, "❌ دریافت قیمت " + info.name + " فعلاً ممکن نشد.", {
+      reply_parameters: { message_id: messageId, allow_sending_without_reply: true }
+    });
+  }
+}
+
 async function marketPrice(env, chatId, messageId, currency) {
   const code = String(currency || "").toLowerCase().replace(/[^a-z0-9]/g, "");
   if (!/^[a-z0-9]{2,12}$/.test(code)) return send(env, chatId, "نماد ارز معتبر نیست. نمونه: /price gram یا /price btc");
+  if (FIAT_INFO[code]) return fiatPrice(env, chatId, messageId, code);
   const info = MARKET_INFO[code] || { symbol: code.toUpperCase() + "IRT", key: code + "-rls", name: code.toUpperCase(), ticker: code.toUpperCase() };
   const hosts = ["https://apiv2.nobitex.ir", "https://api.nobitex.ir"];
   try {
