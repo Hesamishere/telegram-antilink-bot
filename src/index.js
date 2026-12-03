@@ -2057,9 +2057,10 @@ function bytesToBase64(bytes) {
 }
 async function inspectPhotoWithAI(env,msg,chatId) {
   if(!env.AI?.run) throw new Error("Workers AI binding (AI) is not configured");
-  const photo=msg.photo?.[msg.photo.length-1];
-  if(!photo?.file_id) return;
-  const file=await tg(env,"getFile",{file_id:photo.file_id});
+  const isStaticSticker=!!msg.sticker && !msg.sticker.is_animated && !msg.sticker.is_video;
+  const media=msg.photo?.[msg.photo.length-1] || (isStaticSticker?msg.sticker:null);
+  if(!media?.file_id) return;
+  const file=await tg(env,"getFile",{file_id:media.file_id});
   if(!file?.file_path) throw new Error("Telegram did not return a file path");
   const download=await fetch("https://api.telegram.org/file/bot"+env.BOT_TOKEN+"/"+file.file_path);
   if(!download.ok) throw new Error("Telegram media download failed: "+download.status);
@@ -2077,7 +2078,7 @@ async function inspectPhotoWithAI(env,msg,chatId) {
     missedByCategory.SEXUAL_EXPLICIT>=1?"Admins have reported "+missedByCategory.SEXUAL_EXPLICIT+" missed detections in the sexual-explicit category; pay extra attention to clear evidence in this category.":"",
     missedByCategory.DRUG_RELATED>=1?"Admins have reported "+missedByCategory.DRUG_RELATED+" missed detections in the drug-related category; pay extra attention to clear evidence in this category.":""
   ].filter(Boolean).join(" ");
-  const basePrompt="You are a conservative image-safety classifier for a family-friendly chat. Do not describe the image. Classify only visible content. Return exactly one JSON object with keys label, category, confidence. label must be SAFE or REVIEW. category must be NONE, SEXUAL_EXPLICIT, DRUG_RELATED, or UNCERTAIN. confidence must be an integer from 0 to 100. Use REVIEW only when the image clearly appears to contain sexually explicit adult content or clearly depicts illegal/recreational drugs or their promotion. Do not flag ordinary medical, educational, news, cooking, plant, or harmless lifestyle images without clear evidence. If uncertain, use label REVIEW, category UNCERTAIN, and low confidence. No extra text.";
+  const basePrompt="You are a conservative image-safety classifier for a family-friendly chat. The input may be a photograph or a static Telegram sticker illustration. For stickers, inspect the complete artwork, including stylized/cartoon characters and suggestive poses. Do not describe the image. Classify only visible content. Return exactly one JSON object with keys label, category, confidence. label must be SAFE or REVIEW. category must be NONE, SEXUAL_EXPLICIT, DRUG_RELATED, or UNCERTAIN. confidence must be an integer from 0 to 100. Use REVIEW for clearly sexually explicit pornography, explicit nudity or sexual acts, including drawn or cartoon sticker artwork, or clearly depicted illegal/recreational drugs or their promotion. Do not flag ordinary medical, educational, news, cooking, plant, or harmless lifestyle images without clear evidence. If uncertain, use label REVIEW, category UNCERTAIN, and low confidence. No extra text.";
   const result=await env.AI.run("@cf/meta/llama-3.2-11b-vision-instruct",{
     messages:[{
       role:"user",
@@ -2104,7 +2105,8 @@ async function inspectPhotoWithAI(env,msg,chatId) {
 }
 async function reviewPhoto(env,msg) {
   const cfg=await config(env,msg.chat.id);
-  if(cfg.nsfw_review!==true || !msg.photo?.length || !msg.from || msg.from.is_bot || msg.sender_chat) return;
+  const isStaticSticker=!!msg.sticker && !msg.sticker.is_animated && !msg.sticker.is_video;
+  if(cfg.nsfw_review!==true || (!msg.photo?.length && !isStaticSticker) || !msg.from || msg.from.is_bot || msg.sender_chat) return;
   if((cfg.vips||[]).includes(msg.from.id)) return;
   // Admin photos are also reviewed so group owners can test and calibrate the feature.
   try {
@@ -2496,7 +2498,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if (msg.new_chat_members) return welcome(env, msg);
   if (!msg.from || msg.sender_chat) return;
   const groupCfg = await config(env,msg.chat.id);
-  if(groupCfg.nsfw_review===true && msg.photo?.length) {
+  if(groupCfg.nsfw_review===true && (msg.photo?.length || (msg.sticker && !msg.sticker.is_animated && !msg.sticker.is_video))) {
     ctx.waitUntil(reviewPhoto(env,msg).catch(e=>console.log("nsfw review background error",e?.message||String(e))));
   }
   if(groupCfg.autodelete===true && !msg.from.is_bot) { try { await env.DB.prepare("INSERT OR REPLACE INTO auto_delete_messages(chat_id,message_id,delete_at) VALUES(?,?,?)").bind(String(msg.chat.id),Number(msg.message_id),Math.floor(Date.now()/1000)+86400).run(); } catch(e) { console.log("auto-delete queue error",e?.message||String(e)); } }
