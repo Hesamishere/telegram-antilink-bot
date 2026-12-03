@@ -2304,9 +2304,25 @@ async function inspectPhotoWithAI(env,msg,chatId) {
     const raw=(typeof rawValue==="string"?rawValue:JSON.stringify(rawValue??"")).trim();
     rawSamples.push(raw.slice(0,500));
     console.log("nsfw model raw output frame "+(index+1),raw.slice(0,600));
-    const json=raw.match(/\{[\s\S]*\}/);
-    let parsed;
-    try { parsed=json?JSON.parse(json[0]):null; } catch {}
+    // Accept JSON embedded in Markdown/prose, but never greedily combine multiple frame classifications.
+    let parsed=null;
+    const jsonCandidates=raw.match(/\{[^{}]*\}/g)||[];
+    for(const candidate of jsonCandidates) {
+      try {
+        const value=JSON.parse(candidate);
+        if(value&&typeof value==="object"&&["SAFE","REVIEW"].includes(String(value.label||"").trim().toUpperCase())&&categories.includes(String(value.category||"").trim().toUpperCase())&&Number.isFinite(Number(value.confidence))) {
+          parsed={...value,label:String(value.label).trim().toUpperCase(),category:String(value.category).trim().toUpperCase()};
+          break;
+        }
+      } catch {}
+    }
+    // Some vision responses ignore the JSON-only instruction and return a labelled Markdown report.
+    if(!parsed) {
+      const labelMatch=raw.match(/(?:label|content\s+classification|classification)\s*[:*]+\s*(SAFE|REVIEW)\b/i);
+      const categoryMatch=raw.match(/category\s*[:*]+\s*(NONE|SEXUAL_EXPLICIT|DRUG_RELATED|UNCERTAIN)\b/i);
+      const confidenceMatch=raw.match(/confidence(?:\s+level)?\s*[:*]+\s*(\d{1,3})\s*%?/i);
+      if(labelMatch&&categoryMatch&&confidenceMatch) parsed={label:labelMatch[1].toUpperCase(),category:categoryMatch[1].toUpperCase(),confidence:Number(confidenceMatch[1])};
+    }
     if(parsed&&typeof parsed==="object") {
       const labelText=String(parsed.label??"").trim().toUpperCase();
       const categoryText=String(parsed.category??"").trim().toUpperCase();
