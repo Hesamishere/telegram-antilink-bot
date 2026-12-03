@@ -590,16 +590,20 @@ async function mediaSizeReport(env,chatId,replyMsg,commandMessageId=null) {
 }
 
 function panelKeyboard(cfg) {
-  const state=(key,fallback=false)=>(cfg[key]===undefined?fallback:!!cfg[key])?"روشن 🟢":"خاموش 🔴";
+  const state=(key,fallback=false)=>(cfg[key]===undefined?fallback:!!cfg[key])?"فعال":"خاموش";
+  const heading=text=>[{text,callback_data:"p:noop"}];
   return {inline_keyboard:[
-    [{text:"ضدلینک: "+state("antilink"),callback_data:"p:antilink"},{text:"ضدفحش: "+state("antiswear"),callback_data:"p:antiswear"}],
-    [{text:"ضداسپم: "+state("antispam"),callback_data:"p:antispam"},{text:"خوش‌آمد: "+state("welcome"),callback_data:"p:welcome"}],
-    [{text:"کپچا: "+state("captcha",false),callback_data:"p:captcha"},{text:"ضدریل: "+state("antiraid",false),callback_data:"p:antiraid"}],
-    [{text:"فوروارد: "+state("antiforward"),callback_data:"p:antiforward"},{text:"ضدفیشینگ: "+state("antiphishing"),callback_data:"p:antiphishing"}],
-    [{text:"ضدربات: "+state("antibot"),callback_data:"p:antibot"},{text:"حذف خودکار: "+state("autodelete"),callback_data:"p:autodelete"}],
-    [{text:"گزارش روزانه: "+state("dailyreport"),callback_data:"p:dailyreport"}],
-    [{text:"بررسی هوشمند عکس: "+state("nsfw_review"),callback_data:"p:nsfw_review"}],
-    [{text:"تنظیم قفل محتوا",callback_data:"p:locks"},{text:"آمار گروه",callback_data:"p:stats"}]
+    ...heading("🛡️ محافظت و امنیت"),
+    [{text:"🔗 لینک: "+state("antilink"),callback_data:"p:antilink"},{text:"🚫 فحش: "+state("antiswear"),callback_data:"p:antiswear"}],
+    [{text:"📨 اسپم: "+state("antispam"),callback_data:"p:antispam"},{text:"🎣 فیشینگ: "+state("antiphishing"),callback_data:"p:antiphishing"}],
+    [{text:"🤖 ربات: "+state("antibot"),callback_data:"p:antibot"},{text:"👥 ضدریل: "+state("antiraid",false),callback_data:"p:antiraid"}],
+    ...heading("⚙️ مدیریت پیام‌ها"),
+    [{text:"↪️ فوروارد: "+state("antiforward"),callback_data:"p:antiforward"},{text:"🧹 حذف خودکار: "+state("autodelete"),callback_data:"p:autodelete"}],
+    [{text:"👋 خوش‌آمد: "+state("welcome"),callback_data:"p:welcome"},{text:"🔐 کپچا: "+state("captcha",false),callback_data:"p:captcha"}],
+    ...heading("📊 گزارش و ابزارها"),
+    [{text:"📅 گزارش روزانه: "+state("dailyreport"),callback_data:"p:dailyreport"},{text:"🧠 بررسی هوشمند مدیا: "+state("nsfw_review"),callback_data:"p:nsfw_review"}],
+    [{text:"🔒 قفل محتوا",callback_data:"p:locks"},{text:"📈 آمار گروه",callback_data:"p:stats"}],
+    [{text:"✖️ بستن پنل",callback_data:"p:close"}]
   ]};
 }
 function nsfwSettingsKeyboard(cfg) {
@@ -979,7 +983,12 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط ادمین‌ها می‌توانند تنظیمات را تغییر دهند.",show_alert:true}); return true;
     }
     const cfg=await config(env,chatId);
-    if(data==="p:home") {
+    if(data==="p:close") {
+      await tg(env,"deleteMessage",{chat_id:chatId,message_id:q.message.message_id});
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"پنل بسته شد."}); return true;
+    } else if(data==="p:noop") {
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
+    } else if(data==="p:home") {
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"⚙️ پنل مدیریت گروه",reply_markup:panelKeyboard(cfg)});
     } else if(data==="nsfw:media") {
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:mediaSettingsText(cfg),parse_mode:"HTML",reply_markup:mediaSettingsKeyboard(cfg)});
