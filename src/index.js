@@ -515,6 +515,14 @@ function panelKeyboard(cfg) {
     [{text:"تنظیم قفل محتوا",callback_data:"p:locks"},{text:"آمار گروه",callback_data:"p:stats"}]
   ]};
 }
+function nsfwSettingsKeyboard(cfg) {
+  const current=[25,50,75,100].includes(Number(cfg.nsfw_sensitivity))?Number(cfg.nsfw_sensitivity):50;
+  return {inline_keyboard:[
+    [{text:"وضعیت بررسی: "+(cfg.nsfw_review===true?"🟢 روشن":"🔴 خاموش"),callback_data:"nsfw:toggle"}],
+    [25,50,75,100].map(v=>({text:(v===current?"✅ ":"")+v+"٪",callback_data:"nsfw:set:"+v})),
+    [{text:"⬅️ بازگشت به پنل",callback_data:"p:home"}]
+  ]};
+}
 function locksKeyboard(cfg) {
   const items=[["can_send_messages","متن"],["can_send_photos","عکس"],["can_send_videos","ویدئو"],["can_send_audios","صوت"],["can_send_documents","فایل"],["can_send_polls","نظرسنجی"],["can_send_other_messages","استیکر و گیف"],["can_add_web_page_previews","پیش‌نمایش لینک"],["can_invite_users","دعوت عضو"]];
   return {inline_keyboard:items.map(([key,label])=>[{text:label+((cfg.locks?.[key]===false)?" 🔒":" 🔓"),callback_data:"l:"+key}]).concat([[{text:"بازگشت به پنل",callback_data:"p:home"}]])};
@@ -695,13 +703,28 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     const cfg=await config(env,chatId);
     if(data==="p:home") {
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"⚙️ پنل مدیریت گروه",reply_markup:panelKeyboard(cfg)});
+    } else if(data==="p:nsfw_review") {
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🧪 <b>تنظیمات بررسی هوشمند عکس</b>\n\nحساسیت فعلی: <b>"+( [25,50,75,100].includes(Number(cfg.nsfw_sensitivity))?Number(cfg.nsfw_sensitivity):50 )+"٪</b>\nعدد بالاتر یعنی تصاویر بیشتری برای بررسی گزارش می‌شوند.",parse_mode:"HTML",reply_markup:nsfwSettingsKeyboard(cfg)});
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
+    } else if(data==="nsfw:toggle") {
+      cfg.nsfw_review=cfg.nsfw_review!==true;
+      await saveConfig(env,chatId,cfg);
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🧪 <b>تنظیمات بررسی هوشمند عکس</b>\n\nحساسیت فعلی: <b>"+( [25,50,75,100].includes(Number(cfg.nsfw_sensitivity))?Number(cfg.nsfw_sensitivity):50 )+"٪</b>\nعدد بالاتر یعنی تصاویر بیشتری برای بررسی گزارش می‌شوند.",parse_mode:"HTML",reply_markup:nsfwSettingsKeyboard(cfg)});
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:cfg.nsfw_review?"بررسی هوشمند عکس روشن شد.":"بررسی هوشمند عکس خاموش شد."}); return true;
+    } else if(data.startsWith("nsfw:set:")) {
+      const value=Number(data.slice("nsfw:set:".length));
+      if(![25,50,75,100].includes(value)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"درصد نامعتبر است.",show_alert:true}); return true; }
+      cfg.nsfw_sensitivity=value;
+      await saveConfig(env,chatId,cfg);
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🧪 <b>تنظیمات بررسی هوشمند عکس</b>\n\nحساسیت فعلی: <b>"+value+"٪</b>\nعدد بالاتر یعنی تصاویر بیشتری برای بررسی گزارش می‌شوند.",parse_mode:"HTML",reply_markup:nsfwSettingsKeyboard(cfg)});
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"حساسیت روی "+value+"٪ ذخیره شد."}); return true;
     } else if(data==="p:locks") {
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🔐 تنظیم قفل انواع پیام\nروی هر مورد بزن تا مجوز ارسال تغییر کند.",reply_markup:locksKeyboard(cfg)});
     } else if(data==="p:stats") {
       const totals=await env.DB.prepare("SELECT COALESCE(SUM(messages),0) AS messages,COUNT(*) AS users FROM group_stats WHERE chat_id=?").bind(String(chatId)).first();
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:(totals?.messages||0)+" پیام | "+(totals?.users||0)+" کاربر",show_alert:true}); return true;
     } else if(data.startsWith("p:")) {
-      const key=data.slice(2), allowed=["antilink","antiswear","antispam","welcome","captcha","antiraid","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw_review"];
+      const key=data.slice(2), allowed=["antilink","antiswear","antispam","welcome","captcha","antiraid","antiforward","antiphishing","antibot","autodelete","dailyreport"];
       if(!allowed.includes(key)) return true;
       cfg[key]=!(cfg[key]===undefined?false:cfg[key]);
       await saveConfig(env,chatId,cfg);
