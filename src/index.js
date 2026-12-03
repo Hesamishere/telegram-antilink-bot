@@ -584,7 +584,7 @@ async function sendQuizRound(env,chatId,sessionId,roundNo,questionId) {
   const keyboard=item[1].map((choice,i)=>[{text:choice,callback_data:"q:"+sessionId+":"+roundNo+":"+i}]);
   keyboard.push([{text:"⏭ رد شدن از سؤال (فقط میزبان)",callback_data:"qs:"+sessionId+":"+roundNo}]);
   keyboard.push([{text:"🏁 پایان مسابقه (فقط میزبان)",callback_data:"qf:"+sessionId+":"+roundNo}]);
-  return send(env,chatId,"❓ سؤال "+(roundNo+1)+" از مسابقه\\n\\n"+item[0],{reply_markup:{inline_keyboard:keyboard}});
+  return send(env,chatId,"❓ سؤال "+(roundNo+1)+" از مسابقه\n\n"+item[0],{reply_markup:{inline_keyboard:keyboard}});
 }
 async function finishQuiz(env,session) {
   const updated=await env.DB.prepare("UPDATE quiz_sessions SET status='finished' WHERE id=? AND status='active'").bind(session.id).run();
@@ -1443,13 +1443,13 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       const sessionId=Array.from(crypto.getRandomValues(new Uint8Array(5)),b=>b.toString(16).padStart(2,"0")).join("");
       await env.DB.prepare("INSERT INTO quiz_sessions(id,chat_id,host_id,host_name,total_questions,question_ids,current_round,status,created_at) VALUES(?,?,?,?,?,?,0,'active',?)").bind(sessionId,String(chatId),String(msg.from.id),msg.from.first_name||msg.from.username||"میزبان",total,JSON.stringify(selected),Math.floor(Date.now()/1000)).run();
       await env.DB.batch(selected.map(id=>env.DB.prepare("INSERT OR REPLACE INTO quiz_recent_questions(chat_id,question_id,used_at) VALUES(?,?,?)").bind(String(chatId),id,Math.floor(Date.now()/1000))));
-      await reply("👋 سلام به همه اعضای گروه!\\n\\n🎉 آماده‌اید یک مسابقه جذاب رو شروع کنیم؟\\n\\n🎮 <b>مسابقهٔ گروهی کوییز رسماً آغاز شد!</b>\\n📚 تعداد سؤال‌ها: <b>"+total+"</b>\\n🎙 میزبان: "+mention(msg.from)+"\\n\\n⏱️ در هر سؤال هر نفر فقط یک بار فرصت پاسخ دارد. اولین پاسخ درست امتیاز می‌گیرد.\\n\\nبرای همه آرزوی موفقیت می‌کنیم! 🏆",{parse_mode:"HTML"});
+      await reply("👋 سلام به همه اعضای گروه!\n\n🎉 آماده‌اید یک مسابقه جذاب رو شروع کنیم؟\n\n🎮 <b>مسابقهٔ گروهی کوییز رسماً آغاز شد!</b>\n📚 تعداد سؤال‌ها: <b>"+total+"</b>\n🎙 میزبان: "+mention(msg.from)+"\n\n⏱️ در هر سؤال هر نفر فقط یک بار فرصت پاسخ دارد. اولین پاسخ درست امتیاز می‌گیرد.\n\nبرای همه آرزوی موفقیت می‌کنیم! 🏆",{parse_mode:"HTML"});
       try {
         return await sendQuizRound(env,chatId,sessionId,0,selected[0]);
       } catch(error) {
         console.log("quiz first question send failed",error?.message||String(error));
         await env.DB.prepare("UPDATE quiz_sessions SET status='failed' WHERE id=? AND status='active'").bind(sessionId).run();
-        return reply("⚠️ مسابقه ساخته شد، اما ارسال سؤال اول ناموفق بود. مطمئن شو ربات اجازه ارسال پیام در گروه را دارد.\\nخطا: "+escapeHtml(error?.message||"خطای تلگرام"),{parse_mode:"HTML"});
+        return reply("⚠️ مسابقه ساخته شد، اما ارسال سؤال اول ناموفق بود. مطمئن شو ربات اجازه ارسال پیام در گروه را دارد.\nخطا: "+escapeHtml(error?.message||"خطای تلگرام"),{parse_mode:"HTML"});
       }
     }
     case "word": {
