@@ -1127,7 +1127,7 @@ async function groupRules(env,chatId,cfg,reply) {
   return reply("📜 برای مشاهده قوانین گروه روی دکمه زیر بزن.",{reply_markup:{inline_keyboard:[[{text:"مشاهده قوانین",url:cfg.rules_url}]]}});
 }
 async function reportToAdmins(env,msg,target,reason) {
-  const admins=await tg(env,"getChatAdministrators",{chat_id:msg.chat.id});
+  const admins=await tg(env,"getChatAdministrators",{chat_id:target});
   const mentions=(admins||[]).filter(a=>a.user&&!a.user.is_bot).slice(0,8).map(a=>mention(a.user));
   const reporter=msg.from?mention(msg.from):"مدیر ناشناس";
   const text="🚨 <b>گزارش عضو</b>\nگزارش‌شده: "+mention(target)+"\nگزارش‌دهنده: "+reporter+"\nدلیل: "+escapeHtml(reason||"بدون توضیح")+
