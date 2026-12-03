@@ -576,11 +576,23 @@ async function ensureQuizTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_scores (session_id TEXT NOT NULL,user_id TEXT NOT NULL,first_name TEXT NOT NULL,username TEXT,correct_count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(session_id,user_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_attempts (session_id TEXT NOT NULL,round_no INTEGER NOT NULL,user_id TEXT NOT NULL,attempted_at INTEGER NOT NULL,PRIMARY KEY(session_id,round_no,user_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_drafts (id TEXT PRIMARY KEY,chat_id TEXT NOT NULL,host_id TEXT NOT NULL,host_name TEXT NOT NULL,total_questions INTEGER NOT NULL,created_at INTEGER NOT NULL)"),
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_recent_questions (chat_id TEXT NOT NULL,question_id INTEGER NOT NULL,used_at INTEGER NOT NULL,PRIMARY KEY(chat_id,question_id))")
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_recent_questions (chat_id TEXT NOT NULL,question_id INTEGER NOT NULL,used_at INTEGER NOT NULL,PRIMARY KEY(chat_id,question_id))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_questions (id INTEGER PRIMARY KEY,question TEXT NOT NULL,choices_json TEXT NOT NULL,correct_index INTEGER NOT NULL,genre TEXT NOT NULL)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_meta (key TEXT PRIMARY KEY,value TEXT NOT NULL)")
   ]);
+  const seeded=await env.DB.prepare("SELECT value FROM quiz_meta WHERE key='questions_v1'").first();
+  if(!seeded) {
+    for(let i=0;i<QUIZ_QUESTIONS.length;i+=50) {
+      const chunk=QUIZ_QUESTIONS.slice(i,i+50);
+      await env.DB.batch(chunk.map((item,j)=>env.DB.prepare("INSERT OR REPLACE INTO quiz_questions(id,question,choices_json,correct_index,genre) VALUES(?,?,?,?,?)")
+        .bind(i+j,item[0],JSON.stringify(item[1]),Number(item[2]),item[3]||"general")));
+    }
+    await env.DB.prepare("INSERT OR REPLACE INTO quiz_meta(key,value) VALUES('questions_v1',?)").bind(String(QUIZ_QUESTIONS.length)).run();
+  }
 }
 async function sendQuizRound(env,chatId,sessionId,roundNo,questionId) {
-  const item=QUIZ_QUESTIONS[questionId];
+  const row=await env.DB.prepare("SELECT question,choices_json,correct_index FROM quiz_questions WHERE id=?").bind(questionId).first();
+  const item=row?[row.question,JSON.parse(row.choices_json),Number(row.correct_index)]:null;
   if(!item || !Array.isArray(item[1]) || item[1].length<2) throw new Error("سؤال کوییز نامعتبر است.");
   await env.DB.prepare("INSERT OR REPLACE INTO quiz_rounds(session_id,round_no,question_id,answered_by,answered_name) VALUES(?,?,?,NULL,NULL)").bind(sessionId,roundNo,questionId).run();
   const keyboard=item[1].map((choice,i)=>[{text:choice,callback_data:"q:"+sessionId+":"+roundNo+":"+i}]);
@@ -613,8 +625,10 @@ async function finishQuiz(env,session) {
 }
 
 async function startQuizFromDraft(env,chatId,draft,genre) {
-  const all=QUIZ_QUESTIONS;
-  const eligible=all.map((item,i)=>i).filter(i=>genre==="mixed" || all[i][3]===genre);
+  const rows=genre==="mixed"
+    ? await env.DB.prepare("SELECT id FROM quiz_questions ORDER BY id").all()
+    : await env.DB.prepare("SELECT id FROM quiz_questions WHERE genre=? ORDER BY id").bind(genre).all();
+  const eligible=(rows.results||[]).map(x=>Number(x.id));
   if(eligible.length<Number(draft.total_questions)) {
     await send(env,chatId,"⚠️ در این ژانر فعلاً فقط "+eligible.length+" سؤال موجود است. تعداد سؤال را کمتر کن یا ژانر ترکیبی را انتخاب کن.");
     return;
@@ -743,7 +757,8 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     await ensureQuizTables(env);
     const session=await env.DB.prepare("SELECT * FROM quiz_sessions WHERE id=?").bind(sessionId).first();
     const round=await env.DB.prepare("SELECT question_id,answered_by FROM quiz_rounds WHERE session_id=? AND round_no=?").bind(sessionId,roundNo).first();
-    const item=round?QUIZ_QUESTIONS[Number(round.question_id)]:null;
+    const questionRow=round?await env.DB.prepare("SELECT question,choices_json,correct_index FROM quiz_questions WHERE id=?").bind(Number(round.question_id)).first():null;
+    const item=questionRow?[questionRow.question,JSON.parse(questionRow.choices_json),Number(questionRow.correct_index)]:null;
     if(!session || session.status!=="active" || !round || !item || choice<0 || choice>=item[1].length) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این سؤال معتبر یا فعال نیست.",show_alert:true}); return true; }
     if(round.answered_by) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این سؤال قبلاً پاسخ داده شده است."}); return true; }
     const attempt=await env.DB.prepare("INSERT OR IGNORE INTO quiz_attempts(session_id,round_no,user_id,attempted_at) VALUES(?,?,?,?)")
