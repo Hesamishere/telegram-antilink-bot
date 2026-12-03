@@ -573,7 +573,8 @@ async function ensureQuizTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_sessions (id TEXT PRIMARY KEY,chat_id TEXT NOT NULL,host_id TEXT NOT NULL,host_name TEXT NOT NULL,total_questions INTEGER NOT NULL,question_ids TEXT NOT NULL,current_round INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'active',created_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS quiz_sessions_chat_status ON quiz_sessions(chat_id,status)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_rounds (session_id TEXT NOT NULL,round_no INTEGER NOT NULL,question_id INTEGER NOT NULL,answered_by TEXT,answered_name TEXT,PRIMARY KEY(session_id,round_no))"),
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_scores (session_id TEXT NOT NULL,user_id TEXT NOT NULL,first_name TEXT NOT NULL,username TEXT,correct_count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(session_id,user_id))")
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_scores (session_id TEXT NOT NULL,user_id TEXT NOT NULL,first_name TEXT NOT NULL,username TEXT,correct_count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(session_id,user_id))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_attempts (session_id TEXT NOT NULL,round_no INTEGER NOT NULL,user_id TEXT NOT NULL,attempted_at INTEGER NOT NULL,PRIMARY KEY(session_id,round_no,user_id))")
   ]);
 }
 async function sendQuizRound(env,chatId,sessionId,roundNo,questionId) {
@@ -581,7 +582,13 @@ async function sendQuizRound(env,chatId,sessionId,roundNo,questionId) {
   await env.DB.prepare("INSERT OR REPLACE INTO quiz_rounds(session_id,round_no,question_id,answered_by,answered_name) VALUES(?,?,?,NULL,NULL)").bind(sessionId,roundNo,questionId).run();
   const keyboard=item[1].map((choice,i)=>[{text:choice,callback_data:"q:"+sessionId+":"+roundNo+":"+i}]);
   keyboard.push([{text:"⏭ رد شدن از سؤال (فقط میزبان)",callback_data:"qs:"+sessionId+":"+roundNo}]);
-  return send(env,chatId,"❓ <b>سؤال "+(roundNo+1)+"</b>\n\n"+item[0],{parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});
+  const payload={reply_markup:{inline_keyboard:keyboard}};
+  try {
+    return await send(env,chatId,"❓ <b>سؤال "+(roundNo+1)+"</b>\\n\\n"+escapeHtml(item[0]),{...payload,parse_mode:"HTML"});
+  } catch(error) {
+    console.log("quiz question send failed; retrying without HTML",error?.message||String(error));
+    return send(env,chatId,"❓ سؤال "+(roundNo+1)+"\\n\\n"+item[0],payload);
+  }
 }
 async function finishQuiz(env,session) {
   const updated=await env.DB.prepare("UPDATE quiz_sessions SET status='finished' WHERE id=? AND status='active'").bind(session.id).run();
@@ -655,7 +662,16 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     const item=round?QUIZ_QUESTIONS[Number(round.question_id)]:null;
     if(!session || session.status!=="active" || !round || !item || choice<0 || choice>=item[1].length) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این سؤال معتبر یا فعال نیست.",show_alert:true}); return true; }
     if(round.answered_by) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این سؤال قبلاً پاسخ داده شده است."}); return true; }
-    if(choice!==item[2]) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این گزینه درست نیست؛ دوباره امتحان کن."}); return true; }
+    const attempt=await env.DB.prepare("INSERT OR IGNORE INTO quiz_attempts(session_id,round_no,user_id,attempted_at) VALUES(?,?,?,?)")
+      .bind(sessionId,roundNo,String(q.from.id),Math.floor(Date.now()/1000)).run();
+    if(Number(attempt?.meta?.changes||0)===0) {
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"برای این سؤال قبلاً جواب دادی؛ تا سؤال بعدی صبر کن.",show_alert:true});
+      return true;
+    }
+    if(choice!==item[2]) {
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"❌ جواب اشتباه بود. فرصتت برای این سؤال تمام شد؛ تا سؤال بعدی صبر کن.",show_alert:true});
+      return true;
+    }
     const claim=await env.DB.prepare("UPDATE quiz_rounds SET answered_by=?,answered_name=? WHERE session_id=? AND round_no=? AND answered_by IS NULL").bind(String(q.from.id),q.from.first_name||q.from.username||"کاربر",sessionId,roundNo).run();
     if(Number(claim?.meta?.changes||0)===0) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"یک نفر زودتر جواب درست را ثبت کرد."}); return true; }
     await env.DB.prepare("INSERT INTO quiz_scores(session_id,user_id,first_name,username,correct_count) VALUES(?,?,?,?,1) ON CONFLICT(session_id,user_id) DO UPDATE SET first_name=excluded.first_name,username=excluded.username,correct_count=correct_count+1").bind(sessionId,String(q.from.id),q.from.first_name||"کاربر",q.from.username||null).run();
@@ -1413,7 +1429,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       const sessionId=Array.from(crypto.getRandomValues(new Uint8Array(5)),b=>b.toString(16).padStart(2,"0")).join("");
       await env.DB.prepare("INSERT INTO quiz_sessions(id,chat_id,host_id,host_name,total_questions,question_ids,current_round,status,created_at) VALUES(?,?,?,?,?,?,0,'active',?)").bind(sessionId,String(chatId),String(msg.from.id),msg.from.first_name||msg.from.username||"میزبان",total,JSON.stringify(selected),Math.floor(Date.now()/1000)).run();
       await env.DB.batch(selected.map(id=>env.DB.prepare("INSERT OR REPLACE INTO quiz_recent_questions(chat_id,question_id,used_at) VALUES(?,?,?)").bind(String(chatId),id,Math.floor(Date.now()/1000))));
-      await reply("🎮 <b>مسابقهٔ گروهی کوییز آغاز شد!</b>\n\n📚 تعداد سؤال‌ها: <b>"+total+"</b>\n🎙 میزبان: "+mention(msg.from)+"\n\nهر سؤال را اولین نفری که درست جواب بدهد، امتیاز می‌گیرد. موفق باشید! 🎉",{parse_mode:"HTML"});
+      await reply("👋 سلام به همه اعضای گروه!\\n\\n🎉 آماده‌اید یک مسابقه جذاب رو شروع کنیم؟\\n\\n🎮 <b>مسابقهٔ گروهی کوییز رسماً آغاز شد!</b>\\n📚 تعداد سؤال‌ها: <b>"+total+"</b>\\n🎙 میزبان: "+mention(msg.from)+"\\n\\n⏱️ در هر سؤال هر نفر فقط یک بار فرصت پاسخ دارد. اولین پاسخ درست امتیاز می‌گیرد.\\n\\nبرای همه آرزوی موفقیت می‌کنیم! 🏆",{parse_mode:"HTML"});
       return sendQuizRound(env,chatId,sessionId,0,selected[0]);
     }
     case "word": {
