@@ -1719,9 +1719,17 @@ async function reviewPhoto(env,msg) {
     if(String(target)===String(msg.chat.id)) extra.reply_parameters={message_id:msg.message_id,allow_sending_without_reply:true};
     await send(env,target,text,extra);
   } catch(e) {
-    console.log("nsfw photo review error",e?.stack||e?.message||String(e));
+    const rawError=String(e?.message||e||"Unknown error");
+    console.log("nsfw photo review error",e?.stack||rawError);
+    // Keep diagnostics useful without exposing bot credentials or long URLs in group reports.
+    const safeError=rawError
+      .replaceAll(String(env.BOT_TOKEN||""),"[BOT_TOKEN]")
+      .replace(/https?:\\/\\/[^\\s]+/g,"[URL]")
+      .slice(0,240);
     const target=cfg.audit_channel||msg.chat.id;
-    try { await send(env,target,"⚠️ بررسی هوشمند تصویر انجام نشد. تنظیم Workers AI و سهمیه مدل را بررسی کن."); } catch {}
+    try {
+      await send(env,target,"⚠️ بررسی هوشمند تصویر انجام نشد.\\nعلت فنی: "+safeError);
+    } catch {}
   }
 }
 async function moderate(env, ctx, msg) {
