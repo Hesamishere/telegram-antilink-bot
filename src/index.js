@@ -596,7 +596,7 @@ async function advanceQuizRound(env,session,next) {
   } catch(error) {
     console.log("quiz next question send failed",error?.message||String(error));
     await env.DB.prepare("UPDATE quiz_sessions SET status='failed' WHERE id=? AND status='active'").bind(session.id).run();
-    return send(env,session.chat_id,"⚠️ ارسال سؤال بعدی ناموفق شد و مسابقه متوقف شد.\\nخطا: "+String(error?.message||"خطای تلگرام").slice(0,250));
+    return send(env,session.chat_id,"⚠️ ارسال سؤال بعدی ناموفق شد و مسابقه متوقف شد.\nخطا: "+String(error?.message||"خطای تلگرام").slice(0,250));
   }
 }
 
