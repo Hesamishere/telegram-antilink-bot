@@ -574,7 +574,9 @@ async function ensureQuizTables(env) {
     env.DB.prepare("CREATE INDEX IF NOT EXISTS quiz_sessions_chat_status ON quiz_sessions(chat_id,status)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_rounds (session_id TEXT NOT NULL,round_no INTEGER NOT NULL,question_id INTEGER NOT NULL,answered_by TEXT,answered_name TEXT,PRIMARY KEY(session_id,round_no))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_scores (session_id TEXT NOT NULL,user_id TEXT NOT NULL,first_name TEXT NOT NULL,username TEXT,correct_count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(session_id,user_id))"),
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_attempts (session_id TEXT NOT NULL,round_no INTEGER NOT NULL,user_id TEXT NOT NULL,attempted_at INTEGER NOT NULL,PRIMARY KEY(session_id,round_no,user_id))")
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_attempts (session_id TEXT NOT NULL,round_no INTEGER NOT NULL,user_id TEXT NOT NULL,attempted_at INTEGER NOT NULL,PRIMARY KEY(session_id,round_no,user_id))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_drafts (id TEXT PRIMARY KEY,chat_id TEXT NOT NULL,host_id TEXT NOT NULL,host_name TEXT NOT NULL,total_questions INTEGER NOT NULL,created_at INTEGER NOT NULL)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_recent_questions (chat_id TEXT NOT NULL,question_id INTEGER NOT NULL,used_at INTEGER NOT NULL,PRIMARY KEY(chat_id,question_id))")
   ]);
 }
 async function sendQuizRound(env,chatId,sessionId,roundNo,questionId) {
