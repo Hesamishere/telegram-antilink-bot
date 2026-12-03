@@ -1690,15 +1690,18 @@ async function inspectPhotoWithAI(env,msg) {
     max_tokens:100,
     temperature:0
   });
-  const raw=String(result?.response||result?.result||"").trim();
+  const rawValue=result?.response??result?.result??result?.output??result?.generated_text??"";
+  const raw=(typeof rawValue==="string"?rawValue:JSON.stringify(rawValue??"")).trim();
+  console.log("nsfw model raw output",raw.slice(0,1200));
   const json=raw.match(/\{[\s\S]*\}/);
   let parsed;
   try { parsed=json?JSON.parse(json[0]):null; } catch {}
   const categories=["NONE","SEXUAL_EXPLICIT","DRUG_RELATED","UNCERTAIN"];
-  const category=categories.includes(parsed?.category)?parsed.category:"UNCERTAIN";
-  const confidence=Math.max(0,Math.min(100,Math.round(Number(parsed?.confidence)||0)));
-  const label=parsed?.label==="SAFE"&&category==="NONE"?"SAFE":"REVIEW";
-  return {label,category,confidence,model:"@cf/meta/llama-3.2-11b-vision-instruct"};
+  const parseOk=!!parsed&&categories.includes(parsed.category)&&Number.isFinite(Number(parsed.confidence));
+  const category=parseOk?parsed.category:"UNCERTAIN";
+  const confidence=parseOk?Math.max(0,Math.min(100,Math.round(Number(parsed.confidence)))):0;
+  const label=parseOk&&parsed.label==="SAFE"&&category==="NONE"?"SAFE":"REVIEW";
+  return {label,category,confidence,parseOk,model:"@cf/meta/llama-3.2-11b-vision-instruct"};
 }
 async function reviewPhoto(env,msg) {
   const cfg=await config(env,msg.chat.id);
@@ -1711,7 +1714,7 @@ async function reviewPhoto(env,msg) {
     await env.DB.prepare("INSERT INTO nsfw_review_events(chat_id,message_id,user_id,category,confidence,label,created_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(chat_id,message_id) DO UPDATE SET category=excluded.category,confidence=excluded.confidence,label=excluded.label,review_status='pending',created_at=excluded.created_at")
       .bind(String(msg.chat.id),Number(msg.message_id),String(msg.from.id),result.category,result.confidence,result.label,now).run();
     const categoryNames={NONE:"مورد مشکوکی تشخیص داده نشد",SEXUAL_EXPLICIT:"محتوای جنسی صریح",DRUG_RELATED:"محتوای مرتبط با مواد مخدر",UNCERTAIN:"نیازمند بررسی دستی"};
-    const status=result.label==="SAFE"?"🟢 نتیجه مدل: بدون مورد مشکوک":"🟠 نتیجه مدل: نیازمند بررسی";
+    const status=!result.parseOk?"⚠️ پاسخ مدل قابل‌خواندن نبود؛ نتیجه نامعتبر است":(result.label==="SAFE"?"🟢 نتیجه مدل: بدون مورد مشکوک":"🟠 نتیجه مدل: نیازمند بررسی");
     const text="🧪 <b>گزارش آزمایشی بررسی تصویر</b>\n"+status+"\nدسته: "+categoryNames[result.category]+"\nاطمینان مدل: "+result.confidence+"٪\nفرستنده: "+mention(msg.from)+"\n\n⚠️ این فقط پیشنهاد هوش مصنوعی است؛ هیچ پیامی حذف نشده است.";
     const target=cfg.audit_channel||msg.chat.id;
     const keyboard={inline_keyboard:[[{text:"✅ تشخیص درست بود",callback_data:"nr:"+msg.chat.id+":"+msg.message_id+":ok"},{text:"❌ تشخیص اشتباه بود",callback_data:"nr:"+msg.chat.id+":"+msg.message_id+":wrong"}]]};
