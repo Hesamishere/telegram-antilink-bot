@@ -75,12 +75,12 @@ function response(data,status,origin) {
   }});
 }
 async function loadRow(env,id) { return env.DB.prepare("SELECT * FROM arena_sessions WHERE id=?").bind(id).first(); }
-async function notifyArenaWinner(env,row) {
+async function notifyArenaWinner(env,row,apiOrigin) {
   const claim=await env.DB.prepare("UPDATE arena_sessions SET winner_notified=-1 WHERE id=? AND status='finished' AND winner_notified=0").bind(row.id).run();
   if(!claim.meta||claim.meta.changes!==1)return;
   try {
     const message="🏆 <b>برنده Arena!</b>\\n\\n🎉 <b>"+esc(row.winner_name)+"</b> برنده این دور شد!\\n\\n🏟️ پخش زنده بازی به پایان رسید.";
-    const link=await launchLink(env,row.id,APP_URL.replace(/\\/$/,""));
+    const link=await launchLink(env,row.id,apiOrigin);
     const markup={inline_keyboard:[[{text:"🏟️ مشاهده نتیجه Arena",url:link}]]};
     try {
       if(!row.announcement_message_id)throw new Error("Original announcement message is missing");
@@ -109,7 +109,7 @@ export async function handleArenaApi(request,env) {
       const id=(url.searchParams.get("id")||"").replace(/[^a-f0-9]/gi,"").slice(0,40);
       if(!id)return response({error:"شناسه Arena نامعتبر است."},400,origin);
       let row=await loadRow(env,id);if(!row)return response({error:"Arena پیدا نشد."},404,origin);
-      if(row.status==="finished"&&Number(row.winner_notified||0)===0) { try { await notifyArenaWinner(env,row); row=await loadRow(env,id); } catch(error) { console.log("arena winner notification retry failed",error?.message||String(error)); } }
+      if(row.status==="finished"&&Number(row.winner_notified||0)===0) { try { await notifyArenaWinner(env,row,new URL(request.url).origin); row=await loadRow(env,id); } catch(error) { console.log("arena winner notification retry failed",error?.message||String(error)); } }
       if(String(row.creator_id)==="0") {
         const member=await tg(env,"getChatMember",{chat_id:row.chat_id,user_id:user.id}).catch(()=>null);
         if(!member||!["administrator","creator"].includes(member.status))return response({error:"فقط ادمین کانال می‌تواند Arena را مدیریت کند."},403,origin);
@@ -165,7 +165,7 @@ export async function handleArenaApi(request,env) {
         if(!result.meta||result.meta.changes!==1)return response({error:"نتیجه قبلاً ثبت شده است."},409,origin);
         const finishedRow=await loadRow(env,id);
         let notificationPending=false;
-        try { await notifyArenaWinner(env,finishedRow); }
+        try { await notifyArenaWinner(env,finishedRow,new URL(request.url).origin); }
         catch(error) { notificationPending=true; console.log("arena winner notification failed",error?.message||String(error)); }
         return response({ok:true,winnerName,notificationPending},200,origin);
       }
