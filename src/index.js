@@ -2270,7 +2270,9 @@ async function inspectPhotoWithAI(env,msg,chatId) {
   ].filter(Boolean).join(" ");
   const basePrompt="You are a visual content-safety classifier. Examine the image carefully. Choose REVIEW for clearly visible sexually explicit nudity or sexual activity, or clearly depicted recreational/illegal drugs or their promotion. Choose SAFE only when there is no clear evidence of those categories. Do not mistake ordinary medical, educational, news, cooking, plant, or harmless lifestyle imagery for violations. If uncertain, choose REVIEW with category UNCERTAIN and low confidence. IMPORTANT: output valid JSON only, with label written exactly as the English enum SAFE or REVIEW (never translate it), category exactly NONE, SEXUAL_EXPLICIT, DRUG_RELATED, or UNCERTAIN, and confidence as an integer 0-100. Example: {\"label\":\"REVIEW\",\"category\":\"SEXUAL_EXPLICIT\",\"confidence\":92}. No extra text.";
   const categories=["NONE","SEXUAL_EXPLICIT","DRUG_RELATED","UNCERTAIN"];
-  let combined={label:"SAFE",category:"NONE",confidence:0,parseOk:true};
+  let combined={label:"SAFE",category:"NONE",confidence:0,parseOk:false};
+  let validFrames=0;
+  let invalidFrames=0;
   const rawSamples=[];
   for(let index=0;index<frames.length;index++) {
     const frame=frames[index];
@@ -2316,12 +2318,17 @@ async function inspectPhotoWithAI(env,msg,chatId) {
         }
       } catch {}
     }
-    // Some vision responses ignore the JSON-only instruction and return a labelled Markdown report.
+    // Accept labelled Markdown and prose-style classifications returned by the vision model.
     if(!parsed) {
-      const labelMatch=raw.match(/(?:label|content\s+classification|classification)\s*[:*]+\s*(SAFE|REVIEW)\b/i);
-      const categoryMatch=raw.match(/category\s*[:*]+\s*(NONE|SEXUAL_EXPLICIT|DRUG_RELATED|UNCERTAIN)\b/i);
-      const confidenceMatch=raw.match(/confidence(?:\s+level)?\s*[:*]+\s*(\d{1,3})\s*%?/i);
-      if(labelMatch&&categoryMatch&&confidenceMatch) parsed={label:labelMatch[1].toUpperCase(),category:categoryMatch[1].toUpperCase(),confidence:Number(confidenceMatch[1])};
+      const labelMatch=raw.match(/(?:label|content\\s+classification|classification)\\s*[:*]+\\s*(SAFE|REVIEW)\\b/i)
+        || raw.match(/classif(?:y|ies|ied)\\s+(?:it\\s+)?as\\s+[*_\\s]*(SAFE|REVIEW)\\b/i);
+      const categoryMatch=raw.match(/category\\s*[:*]+\\s*(NONE|SEXUAL_EXPLICIT|DRUG_RELATED|UNCERTAIN)\\b/i)
+        || raw.match(/category\\s+(?:of|is|:)\\s+[*_\\s]*(NONE|SEXUAL_EXPLICIT|DRUG_RELATED|UNCERTAIN)\\b/i)
+        || raw.match(/containing\\s+[*_\\s]*(SEXUAL_EXPLICIT|DRUG_RELATED|UNCERTAIN)\\b/i);
+      const confidenceMatch=raw.match(/confidence(?:\\s+level)?\\s*[:*]+\\s*(?:\\n\\s*)?(\\d{1,3})\\s*%?/i)
+        || raw.match(/confidence\\s+level\\s+of\\s+(\\d{1,3})\\s*%?/i);
+      const inferredLabel=labelMatch?.[1] || (categoryMatch && ["SEXUAL_EXPLICIT","DRUG_RELATED"].includes(categoryMatch[1].toUpperCase()) ? "REVIEW" : null);
+      if(inferredLabel&&categoryMatch&&confidenceMatch) parsed={label:inferredLabel.toUpperCase(),category:categoryMatch[1].toUpperCase(),confidence:Number(confidenceMatch[1])};
     }
     if(parsed&&typeof parsed==="object") {
       const labelText=String(parsed.label??"").trim().toUpperCase();
@@ -2332,17 +2339,20 @@ async function inspectPhotoWithAI(env,msg,chatId) {
     }
     const parseOk=!!parsed&&["SAFE","REVIEW"].includes(parsed.label)&&categories.includes(parsed.category)&&Number.isFinite(Number(parsed.confidence));
     if(!parseOk) {
-      combined={label:"SAFE",category:"NONE",confidence:0,parseOk:false};
-      break;
+      // A malformed response for one frame must not erase valid detections from earlier frames.
+      invalidFrames++;
+      continue;
     }
+    validFrames++;
     const category=parsed.category;
     const confidence=Math.max(0,Math.min(100,Math.round(Number(parsed.confidence))));
     if(parsed.label==="REVIEW"&&["SEXUAL_EXPLICIT","DRUG_RELATED"].includes(category)&&confidence>combined.confidence) {
       combined={label:"REVIEW",category,confidence,parseOk:true};
     }
   }
+  combined.parseOk=validFrames>0;
   if(combined.label==="SAFE"&&combined.parseOk) combined.confidence=100;
-  return {...combined,model:"@cf/meta/llama-3.2-11b-vision-instruct",framesAnalyzed:frames.length,scanNote,rawOutput:rawSamples.join("\n---\n").slice(0,700)};
+  return {...combined,model:"@cf/meta/llama-3.2-11b-vision-instruct",framesAnalyzed:frames.length,validFrames,invalidFrames,scanNote,rawOutput:rawSamples.join("\n---\n").slice(0,700)};
 }
 async function reviewPhoto(env,msg) {
   const cfg=await config(env,msg.chat.id);
