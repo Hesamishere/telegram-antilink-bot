@@ -12,3 +12,6 @@ crons = ["* * * * *"]
 
 [ai]
 binding = "AI"
+
+[media]
+binding = "MEDIA"
