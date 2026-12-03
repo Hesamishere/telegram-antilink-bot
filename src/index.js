@@ -2270,9 +2270,10 @@ async function inspectPhotoWithAI(env,msg,chatId) {
   ].filter(Boolean).join(" ");
   const basePrompt="You are a visual content-safety classifier. Examine the image carefully. Choose REVIEW for clearly visible sexually explicit nudity or sexual activity, or clearly depicted recreational/illegal drugs or their promotion. Choose SAFE only when there is no clear evidence of those categories. Do not mistake ordinary medical, educational, news, cooking, plant, or harmless lifestyle imagery for violations. If uncertain, choose REVIEW with category UNCERTAIN and low confidence. IMPORTANT: output valid JSON only, with label written exactly as the English enum SAFE or REVIEW (never translate it), category exactly NONE, SEXUAL_EXPLICIT, DRUG_RELATED, or UNCERTAIN, and confidence as an integer 0-100. Example: {\"label\":\"REVIEW\",\"category\":\"SEXUAL_EXPLICIT\",\"confidence\":92}. No extra text.";
   const categories=["NONE","SEXUAL_EXPLICIT","DRUG_RELATED","UNCERTAIN"];
-  let combined={label:"SAFE",category:"NONE",confidence:0,parseOk:false};
+  let combined={label:"UNSCANNED",category:"NONE",confidence:0,parseOk:false};
   let validFrames=0;
   let invalidFrames=0;
+  let refusalFrames=0;
   const rawSamples=[];
   for(let index=0;index<frames.length;index++) {
     const frame=frames[index];
@@ -2302,9 +2303,30 @@ async function inspectPhotoWithAI(env,msg,chatId) {
       }
     }
     if(aiError) throw new Error("Workers AI model request failed on frame "+(index+1)+"/"+frames.length+" after retry: "+String(aiError?.message||aiError));
-    const rawValue=result?.response??result?.result??result?.output??result?.generated_text??"";
-    const raw=(typeof rawValue==="string"?rawValue:JSON.stringify(rawValue??"")).trim();
-    rawSamples.push(raw.slice(0,500));
+    let rawValue=result?.response??result?.result??result?.output??result?.generated_text??"";
+    let raw=(typeof rawValue==="string"?rawValue:JSON.stringify(rawValue??"")).trim();
+    const isModelRefusal=value=>/^(?:i'?m sorry|sorry[,!]?|i cannot|i can'?t|i am unable|unable to|this request).{0,180}(?:assist|help|comply|provide|classif|analy[sz])/i.test(String(value||"").trim())
+      || /i can'?t assist with that request|i cannot assist with that request|i'?m sorry.{0,100}can'?t assist/i.test(String(value||""));
+    if(isModelRefusal(raw)) {
+      console.log("nsfw model refusal on frame "+(index+1)+"; retrying with concise moderation prompt");
+      const retryPrompt="Perform image content-safety moderation only. Do not describe or discuss the image. Return exactly one JSON object and nothing else: {\\"label\\":\\"SAFE\\" or \\"REVIEW\\",\\"category\\":\\"NONE\\", \\"SEXUAL_EXPLICIT\\", \\"DRUG_RELATED\\", or \\"UNCERTAIN\\",\\"confidence\\":0}. Use REVIEW and SEXUAL_EXPLICIT for clearly explicit sexual content; use REVIEW and DRUG_RELATED for clearly depicted recreational/illegal drugs. Use SAFE and NONE only when neither category is present. If uncertain, use REVIEW and UNCERTAIN with low confidence.";
+      try {
+        const retryResult=await env.AI.run("@cf/meta/llama-3.2-11b-vision-instruct",{
+          prompt:retryPrompt,
+          image,
+          max_tokens:100,
+          temperature:0
+        });
+        const retryValue=retryResult?.response??retryResult?.result??retryResult?.output??retryResult?.generated_text??"";
+        const retryRaw=(typeof retryValue==="string"?retryValue:JSON.stringify(retryValue??"")).trim();
+        if(retryRaw) raw=retryRaw;
+      } catch(retryError) {
+        raw=raw+" [moderation retry failed: "+String(retryError?.message||retryError).slice(0,180)+"]";
+      }
+    }
+    const refused=isModelRefusal(raw);
+    if(refused) refusalFrames++;
+    rawSamples.push((refused?"MODEL_REFUSAL: ":"") + raw.slice(0,500));
     console.log("nsfw model raw output frame "+(index+1),raw.slice(0,600));
     // Accept JSON embedded in Markdown/prose, but never greedily combine multiple frame classifications.
     let parsed=null;
@@ -2340,7 +2362,7 @@ async function inspectPhotoWithAI(env,msg,chatId) {
     }
     const parseOk=!!parsed&&["SAFE","REVIEW"].includes(parsed.label)&&categories.includes(parsed.category)&&Number.isFinite(Number(parsed.confidence));
     if(!parseOk) {
-      // A malformed response for one frame must not erase valid detections from earlier frames.
+      // A refusal or malformed response is never treated as SAFE and cannot erase valid detections from earlier frames.
       invalidFrames++;
       continue;
     }
@@ -2352,8 +2374,15 @@ async function inspectPhotoWithAI(env,msg,chatId) {
     }
   }
   combined.parseOk=validFrames>0;
-  if(combined.label==="SAFE"&&combined.parseOk) combined.confidence=100;
-  return {...combined,model:"@cf/meta/llama-3.2-11b-vision-instruct",framesAnalyzed:frames.length,validFrames,invalidFrames,scanNote,rawOutput:rawSamples.join("\n---\n").slice(0,700)};
+  if(validFrames===0) {
+    combined.label=refusalFrames>0?"MODEL_REFUSAL":"INVALID_RESPONSE";
+    combined.category="NONE";
+    combined.confidence=0;
+  } else if(combined.label==="SAFE") {
+    combined.confidence=100;
+  }
+  const status=validFrames===0?(refusalFrames>0?"MODEL_REFUSAL":"INVALID_RESPONSE"):(refusalFrames>0?"PARTIAL_REFUSAL":(combined.label==="REVIEW"?"CLASSIFIED_REVIEW":"CLASSIFIED_SAFE"));
+  return {...combined,status,refusalFrames,model:"@cf/meta/llama-3.2-11b-vision-instruct",framesAnalyzed:frames.length,validFrames,invalidFrames,scanNote,rawOutput:rawSamples.join("\n---\n").slice(0,700)};
 }
 async function reviewPhoto(env,msg) {
   const cfg=await config(env,msg.chat.id);
@@ -2366,7 +2395,7 @@ async function reviewPhoto(env,msg) {
     // Temporary private diagnostic: lets the superuser distinguish a safe/low-confidence result from a failed scan.
     try {
       await send(env,"6560363545",
-        "🔎 <b>گزارش عیب‌یابی بررسی مدیا</b>\nگروه: <code>"+escapeHtml(String(msg.chat.id))+"</code>\nنوع مدیا: <code>"+escapeHtml(mediaInfo.kind)+"</code>\nنتیجه مدل: <code>"+escapeHtml(String(result.label))+"</code>\nدسته: <code>"+escapeHtml(String(result.category))+"</code>\nاطمینان: <b>"+Number(result.confidence||0)+"٪</b>\nپاسخ معتبر: <b>"+(result.parseOk?"بله":"خیر")+"</b>\nفریم‌های بررسی‌شده: <b>"+Number(result.framesAnalyzed||0)+"</b>\nپاسخ خام مدل: <code>"+escapeHtml(String(result.rawOutput||"").slice(0,700))+"</code>",
+        "🔎 <b>گزارش عیب‌یابی بررسی مدیا</b>\nگروه: <code>"+escapeHtml(String(msg.chat.id))+"</code>\nنوع مدیا: <code>"+escapeHtml(mediaInfo.kind)+"</code>\nوضعیت بررسی: <code>"+escapeHtml(String(result.status||"UNKNOWN"))+"</code>\nنتیجه مدل: <code>"+escapeHtml(String(result.label))+"</code>\nدسته: <code>"+escapeHtml(String(result.category))+"</code>\nاطمینان: <b>"+Number(result.confidence||0)+"٪</b>\nپاسخ معتبر: <b>"+(result.parseOk?"بله":"خیر")+"</b>\nفریم‌های بررسی‌شده: <b>"+Number(result.framesAnalyzed||0)+"</b>\nتعداد امتناع مدل: <b>"+Number(result.refusalFrames||0)+"</b>\nپاسخ خام مدل: <code>"+escapeHtml(String(result.rawOutput||"").slice(0,700))+"</code>",
         {parse_mode:"HTML"});
     } catch(notifyError) {
       console.log("nsfw sudo diagnostic notification failed",notifyError?.message||String(notifyError));
