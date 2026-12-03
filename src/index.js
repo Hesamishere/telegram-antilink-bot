@@ -2276,7 +2276,7 @@ async function reviewPhoto(env,msg) {
       .slice(0,240);
     const target=cfg.audit_channel||msg.chat.id;
     try {
-      await send(env,target,"⚠️ بررسی هوشمند تصویر انجام نشد.\nعلت فنی: "+safeError);
+      await send(env,target,"⚠️ بررسی هوشمند مدیا انجام نشد.\nعلت فنی: "+safeError);
     } catch {}
   }
 }
