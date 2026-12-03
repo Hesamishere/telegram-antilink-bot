@@ -57,9 +57,17 @@ async function isAdmin(env, chatId, userId) {
 }
 
 async function adminOnly(env, msg) {
+  // Anonymous administrators post on behalf of the group itself.
   if (msg.sender_chat && String(msg.sender_chat.id) === String(msg.chat.id)) return true;
-  if (!msg.from) return false;
-  return isAdmin(env, msg.chat.id, msg.from.id);
+  if (!msg.from || !["group","supergroup"].includes(msg.chat?.type)) return false;
+  // Do not apply the bot's global superuser bypass here: these commands
+  // must be limited to actual administrators of this specific group.
+  try {
+    const member = await tg(env, "getChatMember", { chat_id: msg.chat.id, user_id: msg.from.id });
+    return ["administrator","creator"].includes(member.status);
+  } catch {
+    return false;
+  }
 }
 
 function mention(user) {
@@ -1411,7 +1419,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
     }
 
     case "arena": {
-      if (!(await adminOnly(env, msg))) return reply("⛔ فقط ادمین‌های گروه می‌توانند Arena بسازند.");
+      if (!(await adminOnly(env, msg))) return reply("⛔ فقط ادمین‌های همین گروه می‌توانند Arena بسازند.");
       if (!msg.from) return reply("برای ساخت Arena باید با حساب شخصی دستور را اجرا کنی.");
       try {
         return await createArenaSession(env, chatId, msg.from, apiOrigin);
@@ -1420,7 +1428,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       }
     }
     case "spin": {
-      if (!(await adminOnly(env, msg))) return reply("⛔ فقط ادمین‌های گروه می‌توانند گردونه بسازند.");
+      if (!(await adminOnly(env, msg))) return reply("⛔ فقط ادمین‌های همین گروه می‌توانند گردونه بسازند.");
       if (!msg.from) return reply("برای ساخت گردونه باید با حساب شخصی دستور را اجرا کنی.");
       try {
         return await createWheelSession(env, chatId, msg.from, apiOrigin);
