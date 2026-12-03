@@ -579,16 +579,12 @@ async function ensureQuizTables(env) {
 }
 async function sendQuizRound(env,chatId,sessionId,roundNo,questionId) {
   const item=QUIZ_QUESTIONS[questionId];
+  if(!item || !Array.isArray(item[1]) || item[1].length<2) throw new Error("سؤال کوییز نامعتبر است.");
   await env.DB.prepare("INSERT OR REPLACE INTO quiz_rounds(session_id,round_no,question_id,answered_by,answered_name) VALUES(?,?,?,NULL,NULL)").bind(sessionId,roundNo,questionId).run();
   const keyboard=item[1].map((choice,i)=>[{text:choice,callback_data:"q:"+sessionId+":"+roundNo+":"+i}]);
   keyboard.push([{text:"⏭ رد شدن از سؤال (فقط میزبان)",callback_data:"qs:"+sessionId+":"+roundNo}]);
-  const payload={reply_markup:{inline_keyboard:keyboard}};
-  try {
-    return await send(env,chatId,"❓ <b>سؤال "+(roundNo+1)+"</b>\\n\\n"+escapeHtml(item[0]),{...payload,parse_mode:"HTML"});
-  } catch(error) {
-    console.log("quiz question send failed; retrying without HTML",error?.message||String(error));
-    return send(env,chatId,"❓ سؤال "+(roundNo+1)+"\\n\\n"+item[0],payload);
-  }
+  keyboard.push([{text:"🏁 پایان مسابقه (فقط میزبان)",callback_data:"qf:"+sessionId+":"+roundNo}]);
+  return send(env,chatId,"❓ سؤال "+(roundNo+1)+" از مسابقه\\n\\n"+item[0],{reply_markup:{inline_keyboard:keyboard}});
 }
 async function finishQuiz(env,session) {
   const updated=await env.DB.prepare("UPDATE quiz_sessions SET status='finished' WHERE id=? AND status='active'").bind(session.id).run();
@@ -634,6 +630,23 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       console.log("nsfw review callback error",e?.message||String(e));
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"ثبت بازخورد انجام نشد.",show_alert:true});
     }
+    return true;
+  }
+  if(data.startsWith("qf:")) {
+    const parts=data.split(":"),sessionId=parts[1],roundNo=Number(parts[2]);
+    await ensureQuizTables(env);
+    const session=await env.DB.prepare("SELECT * FROM quiz_sessions WHERE id=?").bind(sessionId).first();
+    if(!session || session.status!=="active" || Number(session.host_id)!==Number(q.from.id)) {
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط میزبان مسابقه می‌تواند آن را تمام کند.",show_alert:true});
+      return true;
+    }
+    await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"مسابقه در حال پایان یافتن است."});
+    try {
+      if(q.message?.chat?.id && q.message?.message_id) {
+        await tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:"🏁 این مسابقه با درخواست میزبان به پایان رسید.",reply_markup:{inline_keyboard:[]}});
+      }
+    } catch(error) { console.log("quiz finish question cleanup error",error?.message||String(error)); }
+    await finishQuiz(env,session);
     return true;
   }
   if(data.startsWith("qs:")) {
@@ -1411,7 +1424,8 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
     }
     case "quiz": {
       if(!["group","supergroup"].includes(msg.chat.type)) return reply("این بازی فقط داخل گروه قابل اجراست.");
-      const total=Number(args[0]||10);
+      const rawTotal=String(args[0]||"10").replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d));
+      const total=Number(rawTotal);
       if(!Number.isInteger(total)||total<1||total>50) return reply("تعداد سؤال باید بین ۱ تا ۵۰ باشد. مثال: <code>/quiz 10</code>",{parse_mode:"HTML"});
       await ensureQuizTables(env);
       const active=await env.DB.prepare("SELECT id FROM quiz_sessions WHERE chat_id=? AND status='active' LIMIT 1").bind(String(chatId)).first();
@@ -1430,7 +1444,13 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       await env.DB.prepare("INSERT INTO quiz_sessions(id,chat_id,host_id,host_name,total_questions,question_ids,current_round,status,created_at) VALUES(?,?,?,?,?,?,0,'active',?)").bind(sessionId,String(chatId),String(msg.from.id),msg.from.first_name||msg.from.username||"میزبان",total,JSON.stringify(selected),Math.floor(Date.now()/1000)).run();
       await env.DB.batch(selected.map(id=>env.DB.prepare("INSERT OR REPLACE INTO quiz_recent_questions(chat_id,question_id,used_at) VALUES(?,?,?)").bind(String(chatId),id,Math.floor(Date.now()/1000))));
       await reply("👋 سلام به همه اعضای گروه!\\n\\n🎉 آماده‌اید یک مسابقه جذاب رو شروع کنیم؟\\n\\n🎮 <b>مسابقهٔ گروهی کوییز رسماً آغاز شد!</b>\\n📚 تعداد سؤال‌ها: <b>"+total+"</b>\\n🎙 میزبان: "+mention(msg.from)+"\\n\\n⏱️ در هر سؤال هر نفر فقط یک بار فرصت پاسخ دارد. اولین پاسخ درست امتیاز می‌گیرد.\\n\\nبرای همه آرزوی موفقیت می‌کنیم! 🏆",{parse_mode:"HTML"});
-      return sendQuizRound(env,chatId,sessionId,0,selected[0]);
+      try {
+        return await sendQuizRound(env,chatId,sessionId,0,selected[0]);
+      } catch(error) {
+        console.log("quiz first question send failed",error?.message||String(error));
+        await env.DB.prepare("UPDATE quiz_sessions SET status='failed' WHERE id=? AND status='active'").bind(sessionId).run();
+        return reply("⚠️ مسابقه ساخته شد، اما ارسال سؤال اول ناموفق بود. مطمئن شو ربات اجازه ارسال پیام در گروه را دارد.\\nخطا: "+escapeHtml(error?.message||"خطای تلگرام"),{parse_mode:"HTML"});
+      }
     }
     case "word": {
       const words=["کهکشان","برنامه","تلگرام","کامپیوتر","آسمان","دریا"];
