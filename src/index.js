@@ -1232,7 +1232,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       await saveConfig(env,chatId,cfg);
       return reply((cmd.name==="allowdomain"?"✅ دامنه مجاز شد: ":"🗑 دامنه حذف شد: ")+raw);
     }
-    case "domains": return reply("🌐 دامنه‌های مجاز:\n"+((cfg.allowed_domains||[]).join("\\n")||"هیچ دامنه‌ای ثبت نشده است."));
+    case "domains": return reply("🌐 دامنه‌های مجاز:\n"+((cfg.allowed_domains||[]).join("\n")||"هیچ دامنه‌ای ثبت نشده است."));
     case "setrules": {
       const url=args[0]||"";
       if(!/^https:\/\//i.test(url)) return reply("استفاده: تنظیم_قوانین https://example.com/rules");
