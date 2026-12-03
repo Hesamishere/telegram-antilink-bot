@@ -1,5 +1,6 @@
 import { handleWheelApi, handleWheelCallback, createWheelPicker, createWheelChannelPicker, createWheelSession, createChannelWheelSession } from "./wheel.js";
 import { handleSlotUpdate } from "./slot.js";
+import { handleArenaApi, createArenaSession, createChannelArenaSession } from "./arena.js";
 const API = (token, method) => `https://api.telegram.org/bot${token}/${method}`;
 
 async function tg(env, method, payload = {}) {
@@ -106,12 +107,12 @@ const COMMAND_ALIASES = {
   ping: ["پینگ"], price: ["قیمت"], dollar: ["دلار"],
   warn: ["اخطار"], warnings: ["اخطارها"], resetwarn: ["پاک_اخطار"],
   id: ["شناسه","آیدی","ایدی"],
-  spin: ["چرخش","اسپین"], panel: ["پنل","تنظیمات"], stats: ["آمار"], antispam: ["ضداسپم"], antiraid: ["ضدریل"], captcha: ["کپچا"], setlog: ["تنظیم_گزارش"], setrules: ["تنظیم_قوانین"], schedule: ["زمانبندی","زمان‌بندی"], locks: ["قفل‌ها"], warnsettings: ["تنظیم_اخطار"], setwelcomephoto: ["تنظیم_عکس_خوشامد"], link: ["لینک","لینک_گروه"], newlink: ["لینک_جدید"], groupinfo: ["اطلاعات_گروه","گروه"], admins: ["ادمین‌ها","مدیران"], members: ["اعضا","تعداد_اعضا"], rules: ["قوانین"], report: ["گزارش"], pin: ["سنجاق"], unpin: ["برداشتن_سنجاق"], purge: ["پاکسازی"], coin: ["سکه","شیر_یا_خط"], dice: ["تاس"], "8ball": ["هشت_توپ"], leaderboard: ["برترین‌ها","فعال‌ترین‌ها"], quiz: ["سوال","مسابقه"], word: ["کلمه"]
+  spin: ["چرخش","اسپین"], arena: ["آرنا","میدان"], panel: ["پنل","تنظیمات"], stats: ["آمار"], antispam: ["ضداسپم"], antiraid: ["ضدریل"], captcha: ["کپچا"], setlog: ["تنظیم_گزارش"], setrules: ["تنظیم_قوانین"], schedule: ["زمانبندی","زمان‌بندی"], locks: ["قفل‌ها"], warnsettings: ["تنظیم_اخطار"], setwelcomephoto: ["تنظیم_عکس_خوشامد"], link: ["لینک","لینک_گروه"], newlink: ["لینک_جدید"], groupinfo: ["اطلاعات_گروه","گروه"], admins: ["ادمین‌ها","مدیران"], members: ["اعضا","تعداد_اعضا"], rules: ["قوانین"], report: ["گزارش"], pin: ["سنجاق"], unpin: ["برداشتن_سنجاق"], purge: ["پاکسازی"], coin: ["سکه","شیر_یا_خط"], dice: ["تاس"], "8ball": ["هشت_توپ"], leaderboard: ["برترین‌ها","فعال‌ترین‌ها"], quiz: ["سوال","مسابقه"], word: ["کلمه"]
 };
 const COMMANDS = new Set([
   "start","help","post","publish","cancel","groups","mute","unmute","lock","unlock","tag","untag","ban","unban","joke","bio","vip","unvip",
   "viplist","setwelcome","setchannel","antilink","antiswear","welcome",
-  "ping","price","dollar","market","warn","warnings","resetwarn","id","spin","panel","stats","antispam","antiraid","captcha","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","8ball","leaderboard","quiz","word"
+  "ping","price","dollar","market","warn","warnings","resetwarn","id","spin","panel","stats","antispam","antiraid","captcha","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","8ball","leaderboard","quiz","word","arena"
 ]);
 const COMMAND_LOOKUP = new Map();
 for (const name of COMMANDS) COMMAND_LOOKUP.set(name, name);
@@ -1408,6 +1409,14 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       await saveConfig(env,chatId,cfg);return reply("قانون اخطارها ذخیره شد.");
     }
 
+    case "arena": {
+      if (!msg.from) return reply("برای ساخت Arena باید با حساب شخصی دستور را اجرا کنی.");
+      try {
+        return await createArenaSession(env, chatId, msg.from, apiOrigin);
+      } catch (error) {
+        return reply("ساخت Arena انجام نشد: " + String(error?.message || "خطای نامشخص").slice(0, 180));
+      }
+    }
     case "spin": {
       if (!msg.from) return reply("برای ساخت گردونه باید با حساب شخصی دستور را اجرا کنی.");
       try {
@@ -2014,6 +2023,21 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if (update.channel_post) {
     const post = update.channel_post;
     const channelCommand = commandOf(post.text || post.caption || "");
+    if (channelCommand?.name === "arena" && !channelCommand.args) {
+      try {
+        const me = await tg(env, "getMe");
+        const botMember = await tg(env, "getChatMember", { chat_id: post.chat.id, user_id: me.id });
+        if (botMember.status !== "administrator" || botMember.can_post_messages === false) {
+          await send(env, post.chat.id, "برای ساخت Arena، ربات باید ادمین کانال و دارای دسترسی انتشار پیام باشد.");
+          return;
+        }
+        await createChannelArenaSession(env, post.chat.id, new URL(webhookUrl).origin);
+      } catch (error) {
+        console.log("channel arena error", error?.message || String(error));
+        await send(env, post.chat.id, "ساخت Arena انجام نشد: " + escapeHtml(error?.message || "خطای نامشخص"));
+      }
+      return;
+    }
     if (channelCommand?.name === "spin" && !channelCommand.args) {
       try {
         const me = await tg(env, "getMe");
@@ -2201,6 +2225,9 @@ export default {
   async scheduled(event,env,ctx) { ctx.waitUntil(runScheduled(env).catch(e=>console.log("scheduled task error",e?.message||String(e)))); },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (url.pathname.startsWith("/api/arena")) {
+      return handleArenaApi(request, env);
+    }
     if (url.pathname.startsWith("/api/wheel")) {
       return handleWheelApi(request, env);
     }
