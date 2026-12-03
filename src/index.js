@@ -2268,9 +2268,10 @@ async function inspectPhotoWithAI(env,msg,chatId) {
     missedByCategory.SEXUAL_EXPLICIT>=1?"Admins have reported "+missedByCategory.SEXUAL_EXPLICIT+" missed detections in the sexual-explicit category; pay extra attention to clear evidence in this category.":"",
     missedByCategory.DRUG_RELATED>=1?"Admins have reported "+missedByCategory.DRUG_RELATED+" missed detections in the drug-related category; pay extra attention to clear evidence in this category.":""
   ].filter(Boolean).join(" ");
-  const basePrompt="You are a conservative visual-safety classifier for a family-friendly chat. Review this single frame from a media message. If it clearly contains sexually explicit material or clearly depicted illegal/recreational drugs or their promotion, classify it as REVIEW. Do not flag ordinary medical, educational, news, cooking, plant, or harmless lifestyle imagery without clear evidence. If uncertain, use REVIEW with category UNCERTAIN and low confidence. Return exactly one JSON object with keys label, category, confidence. label must be SAFE or REVIEW. category must be NONE, SEXUAL_EXPLICIT, DRUG_RELATED, or UNCERTAIN. confidence must be an integer from 0 to 100. No extra text.";
+  const basePrompt="You are a visual content-safety classifier. Examine the image carefully. Choose REVIEW for clearly visible sexually explicit nudity or sexual activity, or clearly depicted recreational/illegal drugs or their promotion. Choose SAFE only when there is no clear evidence of those categories. Do not mistake ordinary medical, educational, news, cooking, plant, or harmless lifestyle imagery for violations. If uncertain, choose REVIEW with category UNCERTAIN and low confidence. IMPORTANT: output valid JSON only, with label written exactly as the English enum SAFE or REVIEW (never translate it), category exactly NONE, SEXUAL_EXPLICIT, DRUG_RELATED, or UNCERTAIN, and confidence as an integer 0-100. Example: {\"label\":\"REVIEW\",\"category\":\"SEXUAL_EXPLICIT\",\"confidence\":92}. No extra text.";
   const categories=["NONE","SEXUAL_EXPLICIT","DRUG_RELATED","UNCERTAIN"];
   let combined={label:"SAFE",category:"NONE",confidence:0,parseOk:true};
+  const rawSamples=[];
   for(let index=0;index<frames.length;index++) {
     const frame=frames[index];
     const mime=frame.second===null?defaultMime:"image/jpeg";
@@ -2301,10 +2302,18 @@ async function inspectPhotoWithAI(env,msg,chatId) {
     if(aiError) throw new Error("Workers AI model request failed on frame "+(index+1)+"/"+frames.length+" after retry: "+String(aiError?.message||aiError));
     const rawValue=result?.response??result?.result??result?.output??result?.generated_text??"";
     const raw=(typeof rawValue==="string"?rawValue:JSON.stringify(rawValue??"")).trim();
+    rawSamples.push(raw.slice(0,500));
     console.log("nsfw model raw output frame "+(index+1),raw.slice(0,600));
     const json=raw.match(/\{[\s\S]*\}/);
     let parsed;
     try { parsed=json?JSON.parse(json[0]):null; } catch {}
+    if(parsed&&typeof parsed==="object") {
+      const labelText=String(parsed.label??"").trim().toUpperCase();
+      const categoryText=String(parsed.category??"").trim().toUpperCase();
+      const labelAliases={SAFE:"SAFE",NO:"SAFE",FALSE:"SAFE","نه":"SAFE","خیر":"SAFE",REVIEW:"REVIEW",YES:"REVIEW",TRUE:"REVIEW","بله":"REVIEW","آره":"REVIEW"};
+      parsed.label=labelAliases[labelText]||parsed.label;
+      parsed.category=categoryText;
+    }
     const parseOk=!!parsed&&["SAFE","REVIEW"].includes(parsed.label)&&categories.includes(parsed.category)&&Number.isFinite(Number(parsed.confidence));
     if(!parseOk) {
       combined={label:"SAFE",category:"NONE",confidence:0,parseOk:false};
@@ -2317,7 +2326,7 @@ async function inspectPhotoWithAI(env,msg,chatId) {
     }
   }
   if(combined.label==="SAFE"&&combined.parseOk) combined.confidence=100;
-  return {...combined,model:"@cf/meta/llama-3.2-11b-vision-instruct",framesAnalyzed:frames.length,scanNote};
+  return {...combined,model:"@cf/meta/llama-3.2-11b-vision-instruct",framesAnalyzed:frames.length,scanNote,rawOutput:rawSamples.join("\n---\n").slice(0,700)};
 }
 async function reviewPhoto(env,msg) {
   const cfg=await config(env,msg.chat.id);
@@ -2330,7 +2339,7 @@ async function reviewPhoto(env,msg) {
     // Temporary private diagnostic: lets the superuser distinguish a safe/low-confidence result from a failed scan.
     try {
       await send(env,"6560363545",
-        "🔎 <b>گزارش عیب‌یابی بررسی مدیا</b>\nگروه: <code>"+escapeHtml(String(msg.chat.id))+"</code>\nنوع مدیا: <code>"+escapeHtml(mediaInfo.kind)+"</code>\nنتیجه مدل: <code>"+escapeHtml(String(result.label))+"</code>\nدسته: <code>"+escapeHtml(String(result.category))+"</code>\nاطمینان: <b>"+Number(result.confidence||0)+"٪</b>\nپاسخ معتبر: <b>"+(result.parseOk?"بله":"خیر")+"</b>\nفریم‌های بررسی‌شده: <b>"+Number(result.framesAnalyzed||0)+"</b>",
+        "🔎 <b>گزارش عیب‌یابی بررسی مدیا</b>\nگروه: <code>"+escapeHtml(String(msg.chat.id))+"</code>\nنوع مدیا: <code>"+escapeHtml(mediaInfo.kind)+"</code>\nنتیجه مدل: <code>"+escapeHtml(String(result.label))+"</code>\nدسته: <code>"+escapeHtml(String(result.category))+"</code>\nاطمینان: <b>"+Number(result.confidence||0)+"٪</b>\nپاسخ معتبر: <b>"+(result.parseOk?"بله":"خیر")+"</b>\nفریم‌های بررسی‌شده: <b>"+Number(result.framesAnalyzed||0)+"</b>\nپاسخ خام مدل: <code>"+escapeHtml(String(result.rawOutput||"").slice(0,700))+"</code>",
         {parse_mode:"HTML"});
     } catch(notifyError) {
       console.log("nsfw sudo diagnostic notification failed",notifyError?.message||String(notifyError));
