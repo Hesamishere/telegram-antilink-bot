@@ -591,7 +591,7 @@ async function mediaSizeReport(env,chatId,replyMsg,commandMessageId=null) {
 
 function panelKeyboard(cfg) {
   const state=(key,fallback=false)=>(cfg[key]===undefined?fallback:!!cfg[key])?"فعال":"خاموش";
-  const heading=text=>[{text,callback_data:"p:noop"}];
+  const heading=text=>[[{text,callback_data:"p:noop"}]];
   return {inline_keyboard:[
     ...heading("🛡️ محافظت و امنیت"),
     [{text:"🔗 لینک: "+state("antilink"),callback_data:"p:antilink"},{text:"🚫 فحش: "+state("antiswear"),callback_data:"p:antiswear"}],
