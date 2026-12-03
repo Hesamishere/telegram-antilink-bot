@@ -2074,8 +2074,8 @@ function nsfwMediaInfo(msg) {
 }
 function nsfwSampleTimes(duration) {
   const safeDuration = Math.max(1, Math.min(600, Math.floor(Number(duration) || 1)));
-  // Sample up to 12 evenly distributed moments instead of flooding Media Transformations.
-  const count = Math.min(12, safeDuration);
+  // Keep the number of frames small because each frame is analyzed separately by Workers AI.
+  const count = Math.min(4, safeDuration);
   if (count === 1) return [0];
   return Array.from({ length: count }, (_, index) =>
     Math.min(safeDuration - 1, Math.round(index * (safeDuration - 1) / (count - 1)))
@@ -2168,46 +2168,62 @@ async function inspectPhotoWithAI(env,msg,chatId) {
     missedByCategory.SEXUAL_EXPLICIT>=1?"Admins have reported "+missedByCategory.SEXUAL_EXPLICIT+" missed detections in the sexual-explicit category; pay extra attention to clear evidence in this category.":"",
     missedByCategory.DRUG_RELATED>=1?"Admins have reported "+missedByCategory.DRUG_RELATED+" missed detections in the drug-related category; pay extra attention to clear evidence in this category.":""
   ].filter(Boolean).join(" ");
-  const basePrompt="You are a conservative visual-safety classifier for a family-friendly chat. The input contains "+frames.length+" frame(s) from one media message. Review every supplied frame; if any frame clearly contains sexually explicit material or clearly depicted illegal/recreational drugs or their promotion, classify the entire media as REVIEW. Also review static photos and sticker artwork. Do not describe the images. Return exactly one JSON object with keys label, category, confidence. label must be SAFE or REVIEW. category must be NONE, SEXUAL_EXPLICIT, DRUG_RELATED, or UNCERTAIN. confidence must be an integer from 0 to 100. Use REVIEW for clear evidence; do not flag ordinary medical, educational, news, cooking, plant, or harmless lifestyle imagery without clear evidence. If uncertain, use label REVIEW, category UNCERTAIN, and low confidence. No extra text.";
-  const content=[{type:"text",text:basePrompt+(learningHint?" "+learningHint:"")}];
-  for(const frame of frames) {
+  const basePrompt="You are a conservative visual-safety classifier for a family-friendly chat. Review this single frame from a media message. If it clearly contains sexually explicit material or clearly depicted illegal/recreational drugs or their promotion, classify it as REVIEW. Do not flag ordinary medical, educational, news, cooking, plant, or harmless lifestyle imagery without clear evidence. If uncertain, use REVIEW with category UNCERTAIN and low confidence. Return exactly one JSON object with keys label, category, confidence. label must be SAFE or REVIEW. category must be NONE, SEXUAL_EXPLICIT, DRUG_RELATED, or UNCERTAIN. confidence must be an integer from 0 to 100. No extra text.";
+  const categories=["NONE","SEXUAL_EXPLICIT","DRUG_RELATED","UNCERTAIN"];
+  let combined={label:"SAFE",category:"NONE",confidence:100,parseOk:true};
+  for(let index=0;index<frames.length;index++) {
+    const frame=frames[index];
     const mime=frame.second===null?defaultMime:"image/jpeg";
-    content.push({type:"image_url",image_url:{url:"data:"+mime+";base64,"+bytesToBase64(frame.bytes)}});
-  }
-  let result;
-  let aiError;
-  for(let attempt=0;attempt<2;attempt++) {
-    try {
-      result=await env.AI.run("@cf/meta/llama-3.2-11b-vision-instruct",{
-        messages:[{role:"user",content}],
-        max_tokens:100,
-        temperature:0
-      });
-      aiError=null;
-      break;
-    } catch(error) {
-      aiError=error;
-      const message=String(error?.message||error||"");
-      if(attempt===0 && /3030|internal server error|temporar|5\\d\\d/i.test(message)) {
-        await new Promise(resolve=>setTimeout(resolve,700));
-        continue;
+    const image="data:"+mime+";base64,"+bytesToBase64(frame.bytes);
+    let result;
+    let aiError;
+    for(let attempt=0;attempt<2;attempt++) {
+      try {
+        // Use the model's documented prompt + image input instead of a multi-image chat payload.
+        result=await env.AI.run("@cf/meta/llama-3.2-11b-vision-instruct",{
+          prompt:basePrompt+(learningHint?" "+learningHint:""),
+          image,
+          max_tokens:100,
+          temperature:0
+        });
+        aiError=null;
+        break;
+      } catch(error) {
+        aiError=error;
+        const message=String(error?.message||error||"");
+        if(attempt===0 && /3030|internal server error|temporar|5\\d\\d/i.test(message)) {
+          await new Promise(resolve=>setTimeout(resolve,900));
+          continue;
+        }
+        break;
       }
+    }
+    if(aiError) throw new Error("Workers AI model request failed on frame "+(index+1)+"/"+frames.length+" after retry: "+String(aiError?.message||aiError));
+    const rawValue=result?.response??result?.result??result?.output??result?.generated_text??"";
+    const raw=(typeof rawValue==="string"?rawValue:JSON.stringify(rawValue??"")).trim();
+    console.log("nsfw model raw output frame "+(index+1),raw.slice(0,600));
+    const json=raw.match(/\\{[\\s\\S]*\\}/);
+    let parsed;
+    try { parsed=json?JSON.parse(json[0]):null; } catch {}
+    const parseOk=!!parsed&&categories.includes(parsed.category)&&Number.isFinite(Number(parsed.confidence));
+    if(!parseOk) {
+      combined={label:"REVIEW",category:"UNCERTAIN",confidence:0,parseOk:false};
+      break;
+    }
+    const category=parsed.category;
+    const confidence=Math.max(0,Math.min(100,Math.round(Number(parsed.confidence))));
+    const label=parsed.label==="SAFE"&&category==="NONE"?"SAFE":"REVIEW";
+    if(label==="REVIEW") {
+      combined={label,category,confidence,parseOk:true};
       break;
     }
   }
-  if(aiError) throw new Error("Workers AI model request failed after retry: "+String(aiError?.message||aiError));
-  const rawValue=result?.response??result?.result??result?.output??result?.generated_text??"";
-  const raw=(typeof rawValue==="string"?rawValue:JSON.stringify(rawValue??"")).trim();
-  console.log("nsfw model raw output",raw.slice(0,1200));
-  const json=raw.match(/\{[\s\S]*\}/);
-  let parsed;
-  try { parsed=json?JSON.parse(json[0]):null; } catch {}
   const categories=["NONE","SEXUAL_EXPLICIT","DRUG_RELATED","UNCERTAIN"];
   const parseOk=!!parsed&&categories.includes(parsed.category)&&Number.isFinite(Number(parsed.confidence));
   const category=parseOk?parsed.category:"UNCERTAIN";
   const confidence=parseOk?Math.max(0,Math.min(100,Math.round(Number(parsed.confidence)))):0;
   const label=parseOk&&parsed.label==="SAFE"&&category==="NONE"?"SAFE":"REVIEW";
-  return {label,category,confidence,parseOk,model:"@cf/meta/llama-3.2-11b-vision-instruct",framesAnalyzed:frames.length,scanNote};
+  return {...combined,model:"@cf/meta/llama-3.2-11b-vision-instruct",framesAnalyzed:frames.length,scanNote};
 }
 async function reviewPhoto(env,msg) {
   const cfg=await config(env,msg.chat.id);
