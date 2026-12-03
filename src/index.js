@@ -1724,11 +1724,11 @@ async function reviewPhoto(env,msg) {
     // Keep diagnostics useful without exposing bot credentials or long URLs in group reports.
     const safeError=rawError
       .replaceAll(String(env.BOT_TOKEN||""),"[BOT_TOKEN]")
-      .replace(/https?:\\/\\/[^\\s]+/g,"[URL]")
+      .replace(/https?:\/\/[^\s]+/g,"[URL]")
       .slice(0,240);
     const target=cfg.audit_channel||msg.chat.id;
     try {
-      await send(env,target,"⚠️ بررسی هوشمند تصویر انجام نشد.\\nعلت فنی: "+safeError);
+      await send(env,target,"⚠️ بررسی هوشمند تصویر انجام نشد.\nعلت فنی: "+safeError);
     } catch {}
   }
 }
