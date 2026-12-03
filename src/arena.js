@@ -79,7 +79,7 @@ async function notifyArenaWinner(env,row,apiOrigin) {
   const claim=await env.DB.prepare("UPDATE arena_sessions SET winner_notified=-1 WHERE id=? AND status='finished' AND winner_notified=0").bind(row.id).run();
   if(!claim.meta||claim.meta.changes!==1)return;
   try {
-    const message="🏆 <b>برنده Arena!</b>\\n\\n🎉 <b>"+esc(row.winner_name)+"</b> برنده این دور شد!\\n\\n🏟️ پخش زنده بازی به پایان رسید.";
+    const message="🏆 <b>برنده Arena!</b>\n\n🎉 <b>"+esc(row.winner_name)+"</b> برنده این دور شد!\n\n🏟️ پخش زنده بازی به پایان رسید.";
     const link=await launchLink(env,row.id,apiOrigin);
     const markup={inline_keyboard:[[{text:"🏟️ مشاهده نتیجه Arena",url:link}]]};
     try {
