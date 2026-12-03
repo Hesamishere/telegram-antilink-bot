@@ -116,6 +116,14 @@ const MARKET_ALIASES = [
   { re: /^(?:قیمت[ ]+)?(?:تون|تون[ ]*کوین)$/u, currency: "ton" },
   { re: /^(?:قیمت[ ]+)?(?:کاردانو|آدا|ادا)$/u, currency: "ada" },
   { re: /^(?:قیمت[ ]+)?(?:لایت[ ]*کوین|لایتکوین)$/u, currency: "ltc" },
+  { re: /^(?:قیمت[ ]+)?(?:گرام|gram)$/iu, currency: "gram" },
+  { re: /^(?:قیمت[ ]+)?(?:پولکادات|dot)$/iu, currency: "dot" },
+  { re: /^(?:قیمت[ ]+)?(?:آوالانچ|avax)$/iu, currency: "avax" },
+  { re: /^(?:قیمت[ ]+)?(?:چین لینک|link)$/iu, currency: "link" },
+  { re: /^(?:قیمت[ ]+)?(?:شیبا|shib)$/iu, currency: "shib" },
+  { re: /^(?:قیمت[ ]+)?(?:بیت کوین کش|bch)$/iu, currency: "bch" },
+  { re: /^(?:قیمت[ ]+)?(?:استلار|xlm)$/iu, currency: "xlm" },
+  { re: /^(?:قیمت[ ]+)?(?:مونرو|xmr)$/iu, currency: "xmr" },
 ];
 function commandOf(text = "") {
   const raw = String(text).trim().replaceAll("ي", "ی").replaceAll("ك", "ک");
@@ -1200,6 +1208,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       return reply(`🏓 پینگ ربات: ${ms} میلی‌ثانیه`);
     }
     case "price":
+      return marketPrice(env, chatId, msg.message_id, (cmd.args || "usdt").trim().toLowerCase());
     case "dollar":
       return marketPrice(env, chatId, msg.message_id, "usdt");
     case "market":
@@ -1219,6 +1228,14 @@ const MARKET_INFO = {
   ton: { symbol: "TONIRT", key: "ton-rls", name: "تون", ticker: "TON" },
   ada: { symbol: "ADAIRT", key: "ada-rls", name: "کاردانو", ticker: "ADA" },
   ltc: { symbol: "LTCIRT", key: "ltc-rls", name: "لایت‌کوین", ticker: "LTC" },
+  gram: { symbol: "GRAMIRT", key: "gram-rls", name: "گرام", ticker: "GRAM" },
+  dot: { symbol: "DOTIRT", key: "dot-rls", name: "پولکادات", ticker: "DOT" },
+  avax: { symbol: "AVAXIRT", key: "avax-rls", name: "آوالانچ", ticker: "AVAX" },
+  link: { symbol: "LINKIRT", key: "link-rls", name: "چین‌لینک", ticker: "LINK" },
+  shib: { symbol: "SHIBIRT", key: "shib-rls", name: "شیبا اینو", ticker: "SHIB" },
+  bch: { symbol: "BCHIRT", key: "bch-rls", name: "بیت‌کوین کش", ticker: "BCH" },
+  xlm: { symbol: "XLMIRT", key: "xlm-rls", name: "استلار", ticker: "XLM" },
+  xmr: { symbol: "XMRIRT", key: "xmr-rls", name: "مونرو", ticker: "XMR" },
 };
 
 async function sendChartPhoto(env, chatId, imageBytes, caption, messageId) {
@@ -1240,8 +1257,9 @@ async function sendChartPhoto(env, chatId, imageBytes, caption, messageId) {
 }
 
 async function marketPrice(env, chatId, messageId, currency) {
-  const info = MARKET_INFO[currency];
-  if (!info) return send(env, chatId, "این ارز پشتیبانی نمی‌شود.");
+  const code = String(currency || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (!/^[a-z0-9]{2,12}$/.test(code)) return send(env, chatId, "نماد ارز معتبر نیست. نمونه: /price gram یا /price btc");
+  const info = MARKET_INFO[code] || { symbol: code.toUpperCase() + "IRT", key: code + "-rls", name: code.toUpperCase(), ticker: code.toUpperCase() };
   const hosts = ["https://apiv2.nobitex.ir", "https://api.nobitex.ir"];
   try {
     let stats = null;
