@@ -182,7 +182,8 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS referral_events (channel_id TEXT NOT NULL, joined_user_id TEXT NOT NULL, referrer_id TEXT NOT NULL, invite_link TEXT NOT NULL, points INTEGER NOT NULL DEFAULT 2, joined_at INTEGER NOT NULL, joined_first_name TEXT, joined_last_name TEXT, joined_username TEXT, status TEXT NOT NULL DEFAULT 'approved', PRIMARY KEY(channel_id,joined_user_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS bot_users (user_id TEXT PRIMARY KEY, first_name TEXT, username TEXT, first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS referral_events_referrer ON referral_events(referrer_id,joined_at)"),
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS auto_delete_messages (chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,delete_at INTEGER NOT NULL,PRIMARY KEY(chat_id,message_id))")
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS auto_delete_messages (chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,delete_at INTEGER NOT NULL,PRIMARY KEY(chat_id,message_id))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS group_daily_stats (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,day TEXT NOT NULL,messages INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(chat_id,user_id,day))")
   ]);
   for (const column of ["joined_first_name TEXT","joined_last_name TEXT","joined_username TEXT","status TEXT NOT NULL DEFAULT 'approved'"]) { try { await env.DB.prepare("ALTER TABLE referral_events ADD COLUMN "+column).run(); } catch {} }
   featureTablesReady = true;
@@ -481,8 +482,11 @@ async function audit(env,chatId,text) {
 }
 async function recordGroupMessage(env,msg) {
   if (!msg.from || msg.from.is_bot || msg.sender_chat) return;
-  await env.DB.prepare("INSERT INTO group_stats(chat_id,user_id,messages,last_message) VALUES(?,?,1,?) ON CONFLICT(chat_id,user_id) DO UPDATE SET messages=messages+1,last_message=excluded.last_message")
-    .bind(String(msg.chat.id),String(msg.from.id),Math.floor(Date.now()/1000)).run();
+  const now=Math.floor(Date.now()/1000), day=new Date(now*1000).toISOString().slice(0,10);
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO group_stats(chat_id,user_id,messages,last_message) VALUES(?,?,1,?) ON CONFLICT(chat_id,user_id) DO UPDATE SET messages=messages+1,last_message=excluded.last_message").bind(String(msg.chat.id),String(msg.from.id),now),
+    env.DB.prepare("INSERT INTO group_daily_stats(chat_id,user_id,day,messages) VALUES(?,?,?,1) ON CONFLICT(chat_id,user_id,day) DO UPDATE SET messages=messages+1").bind(String(msg.chat.id),String(msg.from.id),day)
+  ]);
 }
 function panelKeyboard(cfg) {
   const state=(key,fallback=false)=>(cfg[key]===undefined?fallback:!!cfg[key])?"روشن 🟢":"خاموش 🔴";
@@ -691,7 +695,7 @@ async function runScheduled(env) {
   }
   const groups=await env.DB.prepare("SELECT chat_id,config_json FROM group_settings").all();
   const utc=new Date(now*1000), day=utc.toISOString().slice(0,10);
-  if(utc.getUTCHours()===20) for(const row of groups.results||[]) { try { const cfg=JSON.parse(row.config_json||"{}"); if(cfg.dailyreport===true && cfg.daily_report_date!==day) { const stats=await env.DB.prepare("SELECT COALESCE(SUM(messages),0) AS messages,COUNT(*) AS users FROM group_stats WHERE chat_id=? AND last_message>=?").bind(String(row.chat_id),now-86400).first(); await send(env,row.chat_id,"📊 <b>گزارش روزانه گروه</b>\n\nپیام‌های ۲۴ ساعت اخیر: "+Number(stats?.messages||0)+"\nکاربران فعال: "+Number(stats?.users||0),{parse_mode:"HTML"}); cfg.daily_report_date=day; await saveConfig(env,row.chat_id,cfg); } } catch(e) { console.log("daily report error",e?.message||String(e)); } }
+  if(utc.getUTCHours()===20) for(const row of groups.results||[]) { try { const cfg=JSON.parse(row.config_json||"{}"); if(cfg.dailyreport===true && cfg.daily_report_date!==day) { const stats=await env.DB.prepare("SELECT COALESCE(SUM(messages),0) AS messages,COUNT(DISTINCT user_id) AS users FROM group_daily_stats WHERE chat_id=? AND day=?").bind(String(row.chat_id),day).first(); await send(env,row.chat_id,"📊 <b>گزارش روزانه گروه</b>\n\nپیام‌های امروز (UTC): "+Number(stats?.messages||0)+"\nکاربران فعال: "+Number(stats?.users||0),{parse_mode:"HTML"}); cfg.daily_report_date=day; await saveConfig(env,row.chat_id,cfg); } } catch(e) { console.log("daily report error",e?.message||String(e)); } }
   const dueDeletes=await env.DB.prepare("SELECT chat_id,message_id FROM auto_delete_messages WHERE delete_at<=? ORDER BY delete_at LIMIT 100").bind(now).all();
   for(const item of dueDeletes.results||[]) { try { await tg(env,"deleteMessage",{chat_id:item.chat_id,message_id:item.message_id}); } catch {} await env.DB.prepare("DELETE FROM auto_delete_messages WHERE chat_id=? AND message_id=?").bind(item.chat_id,item.message_id).run(); }
   const expired=await env.DB.prepare("SELECT token,chat_id,user_id FROM captcha_pending WHERE expires_at<=?").bind(now).all();
