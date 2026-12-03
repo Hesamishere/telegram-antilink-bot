@@ -190,7 +190,8 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS bot_users (user_id TEXT PRIMARY KEY, first_name TEXT, username TEXT, first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS referral_events_referrer ON referral_events(referrer_id,joined_at)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS auto_delete_messages (chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,delete_at INTEGER NOT NULL,PRIMARY KEY(chat_id,message_id))"),
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS group_daily_stats (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,day TEXT NOT NULL,messages INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(chat_id,user_id,day))")
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS group_daily_stats (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,day TEXT NOT NULL,messages INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(chat_id,user_id,day))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS active_word_games (chat_id TEXT PRIMARY KEY,word TEXT NOT NULL,created_at INTEGER NOT NULL)")
   ]);
   for (const column of ["joined_first_name TEXT","joined_last_name TEXT","joined_username TEXT","status TEXT NOT NULL DEFAULT 'approved'"]) { try { await env.DB.prepare("ALTER TABLE referral_events ADD COLUMN "+column).run(); } catch {} }
   featureTablesReady = true;
@@ -1186,7 +1187,11 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
     case "word": {
       const words=["کهکشان","برنامه","تلگرام","کامپیوتر","آسمان","دریا"];
       const word=words[randomIndex(words.length)];
-      const scrambled=[...word].sort(()=>Math.random()-0.5).join(" ");
+      const letters=[...word];
+      for(let i=letters.length-1;i>0;i--){const j=randomIndex(i+1);[letters[i],letters[j]]=[letters[j],letters[i]];}
+      if(letters.join("")===word) letters.push(letters.shift());
+      const scrambled=letters.join(" ");
+      await env.DB.prepare("INSERT OR REPLACE INTO active_word_games(chat_id,word,created_at) VALUES(?,?,?)").bind(String(chatId),word,Math.floor(Date.now()/1000)).run();
       return reply("🔤 <b>حدس کلمه</b>\n\nحروف را مرتب کن:\n<code>"+escapeHtml(scrambled)+"</code>\n\nاولین نفری که کلمه را درست حدس بزند برنده است!",{parse_mode:"HTML"});
     }
     case "leaderboard": {
@@ -1852,6 +1857,13 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   try { await recordGroupMessage(env,msg); } catch(e) { console.log("stats record error",e?.message||String(e)); }
   const cmd = commandOf(msg.text || "");
   if (cmd) return handleCommand(env, ctx, msg, cmd, new URL(webhookUrl).origin);
+  if(msg.from && !msg.from.is_bot && msg.text) {
+    const game=await env.DB.prepare("SELECT word FROM active_word_games WHERE chat_id=?").bind(String(msg.chat.id)).first();
+    if(game && msg.text.trim().toLowerCase()===String(game.word).toLowerCase()) {
+      await env.DB.prepare("DELETE FROM active_word_games WHERE chat_id=?").bind(String(msg.chat.id)).run();
+      return send(env,msg.chat.id,"🏆 آفرین "+mention(msg.from)+"! کلمه را درست حدس زدی: <b>"+escapeHtml(game.word)+"</b>",{parse_mode:"HTML",reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
+    }
+  }
   if (msg.new_chat_members) return welcome(env, msg);
   if (!msg.from || msg.sender_chat) return;
   const groupCfg = await config(env,msg.chat.id);
