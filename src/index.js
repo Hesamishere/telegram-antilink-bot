@@ -2270,7 +2270,7 @@ async function inspectPhotoWithAI(env,msg,chatId) {
   ].filter(Boolean).join(" ");
   const basePrompt="You are a conservative visual-safety classifier for a family-friendly chat. Review this single frame from a media message. If it clearly contains sexually explicit material or clearly depicted illegal/recreational drugs or their promotion, classify it as REVIEW. Do not flag ordinary medical, educational, news, cooking, plant, or harmless lifestyle imagery without clear evidence. If uncertain, use REVIEW with category UNCERTAIN and low confidence. Return exactly one JSON object with keys label, category, confidence. label must be SAFE or REVIEW. category must be NONE, SEXUAL_EXPLICIT, DRUG_RELATED, or UNCERTAIN. confidence must be an integer from 0 to 100. No extra text.";
   const categories=["NONE","SEXUAL_EXPLICIT","DRUG_RELATED","UNCERTAIN"];
-  let combined={label:"SAFE",category:"NONE",confidence:100,parseOk:true};
+  let combined={label:"SAFE",category:"NONE",confidence:0,parseOk:true};
   for(let index=0;index<frames.length;index++) {
     const frame=frames[index];
     const mime=frame.second===null?defaultMime:"image/jpeg";
@@ -2316,6 +2316,7 @@ async function inspectPhotoWithAI(env,msg,chatId) {
       combined={label:"REVIEW",category,confidence,parseOk:true};
     }
   }
+  if(combined.label==="SAFE"&&combined.parseOk) combined.confidence=100;
   return {...combined,model:"@cf/meta/llama-3.2-11b-vision-instruct",framesAnalyzed:frames.length,scanNote};
 }
 async function reviewPhoto(env,msg) {
