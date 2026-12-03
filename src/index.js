@@ -2074,30 +2074,42 @@ function nsfwMediaInfo(msg) {
 }
 function nsfwSampleTimes(duration) {
   const safeDuration = Math.max(1, Math.min(600, Math.floor(Number(duration) || 1)));
-  const interval = safeDuration <= 60 ? 10 : 60;
-  const times = [];
-  for (let t = 0; t < safeDuration && times.length < 60; t += interval) times.push(t);
-  const last = Math.max(0, safeDuration - 1);
-  if (times.length && last - times[times.length - 1] >= Math.max(2, Math.floor(interval / 2))) times.push(last);
-  return times;
+  // Sample up to 12 evenly distributed moments instead of flooding Media Transformations.
+  const count = Math.min(12, safeDuration);
+  if (count === 1) return [0];
+  return Array.from({ length: count }, (_, index) =>
+    Math.min(safeDuration - 1, Math.round(index * (safeDuration - 1) / (count - 1)))
+  );
 }
 async function extractNsfwVideoFrames(env, videoBytes, duration) {
   if (!env.MEDIA?.input) throw new Error("Cloudflare Media Transformations binding (MEDIA) is not configured");
   const times = nsfwSampleTimes(duration);
   const frames = [];
-  for (let offset = 0; offset < times.length; offset += 5) {
-    const batch = await Promise.all(times.slice(offset, offset + 5).map(async second => {
-      const stream = new Response(videoBytes).body;
-      const transformed = env.MEDIA.input(stream)
-        .transform({ width: 512, height: 512, fit: "contain" })
-        .output({ mode: "frame", time: second + "s", format: "jpg" });
-      const response = await transformed.response();
-      if (!response.ok) throw new Error("Cloudflare frame extraction failed: " + response.status);
-      const frame = new Uint8Array(await response.arrayBuffer());
-      if (!frame.length) throw new Error("Cloudflare returned an empty video frame");
-      return { second, bytes: frame };
-    }));
-    frames.push(...batch);
+  // Process one frame at a time: parallel requests were causing intermittent 3030 errors.
+  for (const second of times) {
+    let lastError;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const stream = new Response(videoBytes).body;
+        const transformed = env.MEDIA.input(stream)
+          .transform({ width: 512, height: 512, fit: "contain" })
+          .output({ mode: "frame", time: second + "s", format: "jpg" });
+        const response = await transformed.response();
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        const frame = new Uint8Array(await response.arrayBuffer());
+        if (!frame.length) throw new Error("Cloudflare returned an empty video frame");
+        frames.push({ second, bytes: frame });
+        lastError = null;
+        break;
+      } catch (error) {
+        lastError = error;
+        if (attempt === 0) await new Promise(resolve => setTimeout(resolve, 500));
+      }
+    }
+    if (lastError) {
+      const code = lastError?.code ? " (code " + lastError.code + ")" : "";
+      throw new Error("VIDEO_FRAME_EXTRACTION failed at " + second + "s" + code + ": " + String(lastError?.message || lastError));
+    }
   }
   return frames;
 }
