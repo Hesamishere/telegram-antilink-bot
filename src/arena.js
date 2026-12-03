@@ -141,7 +141,7 @@ export async function handleArenaApi(request,env) {
         const result=await env.DB.prepare("UPDATE arena_sessions SET status='finished',winner_name=?,players_json='[]',state_json=?,finished_at=?,updated_at=? WHERE id=? AND status='running'")
           .bind(winnerName,JSON.stringify({...finalState,updatedAt:Date.now()}),now,now,id).run();
         if(!result.meta||result.meta.changes!==1)return response({error:"نتیجه قبلاً ثبت شده است."},409,origin);
-        const message="🏆 <b>برنده Arena!</b>\\n\\n🎉 <b>"+esc(winnerName)+"</b> برنده این دور شد!\\n\\n🏟️ پخش زنده بازی به پایان رسید.";
+        const message="🏆 <b>برنده Arena!</b>\n\n🎉 <b>"+esc(winnerName)+"</b> برنده این دور شد!\n\n🏟️ پخش زنده بازی به پایان رسید.";
         const link=await launchLink(env,id,new URL(request.url).origin);
         const markup={inline_keyboard:[[{text:"🏟️ مشاهده نتیجه Arena",url:link}]]};
         try {
