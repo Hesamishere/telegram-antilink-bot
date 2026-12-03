@@ -75,6 +75,13 @@ function hasSwear(text) {
     .replace(/\u200c/g, " ").replace(/[\u064b-\u065f\u0640]/g, "").toLowerCase();
   return [...t.matchAll(/[\p{L}\p{N}_]+/gu)].some(m => BAD.has(collapse(m[0])));
 }
+function hasAllowedDomain(msg,cfg) {
+  const allowed=Array.isArray(cfg.allowed_domains)?cfg.allowed_domains:[];
+  if(!allowed.length) return false;
+  const text=String(msg.text||msg.caption||"");
+  const urls=text.match(/https?:\\/\\/\\S+|www\\.\\S+|\\b[\\w-]+\\.[a-z]{2,63}\\b/giu)||[];
+  return urls.some(raw=>{try{const host=new URL(raw.startsWith("http")?raw:"https://"+raw).hostname.toLowerCase().replace(/^www\\./,"");return allowed.some(d=>host===d||host.endsWith("."+d));}catch{return false;}});
+}
 function isForwardedMessage(msg) { return !!(msg.forward_origin || msg.forward_from || msg.forward_from_chat || msg.forward_sender_name || msg.forward_date); }
 function isSuspiciousLink(text) {
   const urls=String(text||"").match(/https?:\/\/\S+|t\.me\/\S+|www\.\S+/giu)||[];
@@ -95,7 +102,7 @@ const COMMAND_ALIASES = {
   tag: ["لقب"], untag: ["حذف_لقب"], ban: ["بن","اخراج"], unban: ["آنبن","رفع_بن"], joke: ["جوک"], bio: ["بیو","بیوجنراتور"],
   vip: ["ویژه"], unvip: ["حذف_ویژه"], viplist: ["لیست_ویژه"],
   setwelcome: ["تنظیم_خوشامد"], setchannel: ["تنظیم_کانال"],
-  antilink: ["ضدلینک"], antiswear: ["ضدفحش"], welcome: ["خوشامد"], antiforward: ["ضدفوروارد"], antiphishing: ["ضدفیشینگ"], antibot: ["ضدربات"], autodelete: ["حذف_خودکار"], dailyreport: ["گزارش_روزانه"],
+  antilink: ["ضدلینک"], antiswear: ["ضدفحش"], welcome: ["خوشامد"], antiforward: ["ضدفوروارد"], antiphishing: ["ضدفیشینگ"], antibot: ["ضدربات"], autodelete: ["حذف_خودکار"], dailyreport: ["گزارش_روزانه"], allowdomain: ["مجاز_کردن_دامنه"], removedomain: ["حذف_دامنه"], domains: ["دامنه‌ها","دامنه_ها"],
   ping: ["پینگ"], price: ["قیمت"], dollar: ["دلار"],
   warn: ["اخطار"], warnings: ["اخطارها"], resetwarn: ["پاک_اخطار"],
   id: ["شناسه","آیدی","ایدی"],
@@ -104,7 +111,7 @@ const COMMAND_ALIASES = {
 const COMMANDS = new Set([
   "start","help","post","publish","cancel","groups","mute","unmute","lock","unlock","tag","untag","ban","unban","joke","bio","vip","unvip",
   "viplist","setwelcome","setchannel","antilink","antiswear","welcome",
-  "ping","price","dollar","market","warn","warnings","resetwarn","id","spin","panel","stats","antispam","antiraid","captcha","antiforward","antiphishing","antibot","autodelete","dailyreport","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","8ball","leaderboard","quiz","word"
+  "ping","price","dollar","market","warn","warnings","resetwarn","id","spin","panel","stats","antispam","antiraid","captcha","antiforward","antiphishing","antibot","autodelete","dailyreport","allowdomain","removedomain","domains","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","8ball","leaderboard","quiz","word"
 ]);
 const COMMAND_LOOKUP = new Map();
 for (const name of COMMANDS) COMMAND_LOOKUP.set(name, name);
@@ -868,7 +875,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
   const u = await commandTarget(env, msg);
   const adminCommands = new Set([
     "mute","unmute","lock","unlock","tag","untag","ban","unban","vip","unvip","viplist",
-    "warn","warnings","resetwarn","setwelcome","setchannel","antilink","antiswear","welcome","panel","stats","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings","antiforward","antiphishing","antibot","autodelete","dailyreport", "setwelcomephoto","link","newlink","pin","unpin","purge"
+    "warn","warnings","resetwarn","setwelcome","setchannel","antilink","antiswear","welcome","panel","stats","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings","antiforward","antiphishing","antibot","autodelete","dailyreport","allowdomain","removedomain","domains", "setwelcomephoto","link","newlink","pin","unpin","purge"
   ]);
   if (adminCommands.has(cmd.name) && !(await requireAdmin(env, msg))) return;
 
@@ -1215,6 +1222,17 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       await saveConfig(env,chatId,cfg);
       return reply("عکس خوش‌آمد ذخیره شد.");
     }
+    case "allowdomain":
+    case "removedomain": {
+      const raw=(args[0]||"").toLowerCase().replace(/^https?:\\/\\//,"").replace(/^www\\./,"").split(/[/:?#]/)[0];
+      if(!raw || !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$/.test(raw)) return reply("دامنه معتبر وارد کن؛ مثال: /allowdomain example.com");
+      cfg.allowed_domains=Array.isArray(cfg.allowed_domains)?cfg.allowed_domains:[];
+      if(cmd.name==="allowdomain") { if(!cfg.allowed_domains.includes(raw)) cfg.allowed_domains.push(raw); }
+      else cfg.allowed_domains=cfg.allowed_domains.filter(x=>x!==raw);
+      await saveConfig(env,chatId,cfg);
+      return reply((cmd.name==="allowdomain"?"✅ دامنه مجاز شد: ":"🗑 دامنه حذف شد: ")+raw);
+    }
+    case "domains": return reply("🌐 دامنه‌های مجاز:\\n"+((cfg.allowed_domains||[]).join("\\n")||"هیچ دامنه‌ای ثبت نشده است."));
     case "setrules": {
       const url=args[0]||"";
       if(!/^https:\/\//i.test(url)) return reply("استفاده: تنظیم_قوانین https://example.com/rules");
@@ -1610,7 +1628,7 @@ async function moderate(env, ctx, msg) {
 
   if (await detectSpam(env,msg,cfg)) { try { await tg(env,"deleteMessage",{chat_id:chatId,message_id:msg.message_id}); await warnAndDelete(env,ctx,chatId,user,"ارسال پیام تکراری یا اسپم",null); } catch(e) { console.log("anti-spam error",e?.message||String(e)); } return; }
   let reason = null, markup = null;
-  if (cfg.antilink === true && hasLink(msg)) reason = "لینک ممنوعه";
+  if (cfg.antilink === true && hasLink(msg) && !hasAllowedDomain(msg,cfg)) reason = "لینک ممنوعه";
   else if (cfg.antiphishing === true && hasLink(msg) && isSuspiciousLink(msg.text || msg.caption || "")) reason = "لینک مشکوک یا فیشینگ";
   else if (cfg.antiforward === true && isForwardedMessage(msg)) reason = "ارسال پیام فورواردی ممنوع است";
   else if (cfg.antiswear === true && hasSwear(msg.text || msg.caption || "")) reason = "فحش ممنوعه";
