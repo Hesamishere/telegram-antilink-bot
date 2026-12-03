@@ -1343,7 +1343,15 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
     }
     case "quiz": {
       const questions=QUIZ_QUESTIONS;
-      const qi=randomIndex(questions.length), q=questions[qi];
+      await env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_recent_questions (chat_id TEXT NOT NULL, question_id INTEGER NOT NULL, used_at INTEGER NOT NULL, PRIMARY KEY(chat_id,question_id))").run();
+      let seen=await env.DB.prepare("SELECT question_id FROM quiz_recent_questions WHERE chat_id=?").bind(String(chatId)).all();
+      let available=questions.map((_,i)=>i).filter(i=>!(seen.results||[]).some(x=>Number(x.question_id)===i));
+      if(!available.length) {
+        await env.DB.prepare("DELETE FROM quiz_recent_questions WHERE chat_id=?").bind(String(chatId)).run();
+        available=questions.map((_,i)=>i);
+      }
+      const qi=available[randomIndex(available.length)], q=questions[qi];
+      await env.DB.prepare("INSERT OR REPLACE INTO quiz_recent_questions(chat_id,question_id,used_at) VALUES(?,?,?)").bind(String(chatId),qi,Math.floor(Date.now()/1000)).run();
       return reply("🧠 <b>سؤال گروهی</b>\n\n"+q[0],{parse_mode:"HTML",reply_markup:{inline_keyboard:q[1].map((v,i)=>[{text:v,callback_data:"q:"+qi+":"+i}])}});
     }
     case "word": {
