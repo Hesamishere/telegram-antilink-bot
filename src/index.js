@@ -2202,7 +2202,7 @@ async function inspectPhotoWithAI(env,msg,chatId) {
     const rawValue=result?.response??result?.result??result?.output??result?.generated_text??"";
     const raw=(typeof rawValue==="string"?rawValue:JSON.stringify(rawValue??"")).trim();
     console.log("nsfw model raw output frame "+(index+1),raw.slice(0,600));
-    const json=raw.match(/\\{[\\s\\S]*\\}/);
+    const json=raw.match(/\{[\s\S]*\}/);
     let parsed;
     try { parsed=json?JSON.parse(json[0]):null; } catch {}
     const parseOk=!!parsed&&categories.includes(parsed.category)&&Number.isFinite(Number(parsed.confidence));
@@ -2218,11 +2218,6 @@ async function inspectPhotoWithAI(env,msg,chatId) {
       break;
     }
   }
-  const categories=["NONE","SEXUAL_EXPLICIT","DRUG_RELATED","UNCERTAIN"];
-  const parseOk=!!parsed&&categories.includes(parsed.category)&&Number.isFinite(Number(parsed.confidence));
-  const category=parseOk?parsed.category:"UNCERTAIN";
-  const confidence=parseOk?Math.max(0,Math.min(100,Math.round(Number(parsed.confidence)))):0;
-  const label=parseOk&&parsed.label==="SAFE"&&category==="NONE"?"SAFE":"REVIEW";
   return {...combined,model:"@cf/meta/llama-3.2-11b-vision-instruct",framesAnalyzed:frames.length,scanNote};
 }
 async function reviewPhoto(env,msg) {
