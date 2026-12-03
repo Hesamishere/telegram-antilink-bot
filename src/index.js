@@ -693,7 +693,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     }
     return true;
   }
-  if (!data.startsWith("p:")&&!data.startsWith("l:")) return false;
+  if (!data.startsWith("p:")&&!data.startsWith("l:")&&!data.startsWith("nsfw:")) return false;
   const chatId=q.message?.chat?.id;
   if(!chatId) return true;
   try {
