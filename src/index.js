@@ -1646,7 +1646,7 @@ async function welcome(env,msg) {
     if(member.is_bot && cfg.antibot===true) { try { await tg(env,"banChatMember",{chat_id:msg.chat.id,user_id:member.id}); await audit(env,msg.chat.id,"ربات تازه‌وارد مسدود شد: "+member.id); } catch(e) { console.log("anti-bot error",e?.message||String(e)); } continue; }
     if(member.is_bot) continue;
     if(cfg.captcha===true||raidActive) {try{await challengeNewMember(env,msg.chat.id,member);}catch(e){console.log("captcha challenge error",e?.message||String(e));}continue;}
-    if(cfg.welcome===false) continue;
+    if(cfg.welcome!==true) continue;
     let text=escapeHtml(cfg.welcome_text||DEFAULT_WELCOME);
     text=text.replaceAll("{name}",mention(member)).replaceAll("{group}",escapeHtml(msg.chat.title||""));
     const extra={parse_mode:"HTML"};
