@@ -691,7 +691,7 @@ async function runScheduled(env) {
   }
   const groups=await env.DB.prepare("SELECT chat_id,config_json FROM group_settings").all();
   const utc=new Date(now*1000), day=utc.toISOString().slice(0,10);
-  if(utc.getUTCHours()===20) for(const row of groups.results||[]) { try { const cfg=JSON.parse(row.config_json||"{}"); if(cfg.dailyreport===true && cfg.daily_report_date!==day) { const stats=await env.DB.prepare("SELECT COALESCE(SUM(messages),0) AS messages,COUNT(*) AS users FROM group_stats WHERE chat_id=? AND last_message>=?").bind(String(row.chat_id),now-86400).first(); await send(env,row.chat_id,"📊 <b>گزارش روزانه گروه</b>\\n\\nپیام‌های ۲۴ ساعت اخیر: "+Number(stats?.messages||0)+"\\nکاربران فعال: "+Number(stats?.users||0),{parse_mode:"HTML"}); cfg.daily_report_date=day; await saveConfig(env,row.chat_id,cfg); } } catch(e) { console.log("daily report error",e?.message||String(e)); } }
+  if(utc.getUTCHours()===20) for(const row of groups.results||[]) { try { const cfg=JSON.parse(row.config_json||"{}"); if(cfg.dailyreport===true && cfg.daily_report_date!==day) { const stats=await env.DB.prepare("SELECT COALESCE(SUM(messages),0) AS messages,COUNT(*) AS users FROM group_stats WHERE chat_id=? AND last_message>=?").bind(String(row.chat_id),now-86400).first(); await send(env,row.chat_id,"📊 <b>گزارش روزانه گروه</b>\n\nپیام‌های ۲۴ ساعت اخیر: "+Number(stats?.messages||0)+"\nکاربران فعال: "+Number(stats?.users||0),{parse_mode:"HTML"}); cfg.daily_report_date=day; await saveConfig(env,row.chat_id,cfg); } } catch(e) { console.log("daily report error",e?.message||String(e)); } }
   const dueDeletes=await env.DB.prepare("SELECT chat_id,message_id FROM auto_delete_messages WHERE delete_at<=? ORDER BY delete_at LIMIT 100").bind(now).all();
   for(const item of dueDeletes.results||[]) { try { await tg(env,"deleteMessage",{chat_id:item.chat_id,message_id:item.message_id}); } catch {} await env.DB.prepare("DELETE FROM auto_delete_messages WHERE chat_id=? AND message_id=?").bind(item.chat_id,item.message_id).run(); }
   const expired=await env.DB.prepare("SELECT token,chat_id,user_id FROM captcha_pending WHERE expires_at<=?").bind(now).all();
@@ -1160,13 +1160,13 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
     case "quiz": {
       const questions=[["کدام سیاره به سیاره سرخ معروف است؟",["مریخ","زهره","مشتری"],0],["بزرگ‌ترین اقیانوس جهان کدام است؟",["اطلس","آرام","هند"],1],["HTML مخفف چیست؟",["HyperText Markup Language","High Transfer Machine Language","Home Tool Markup Language"],0]];
       const q=questions[randomIndex(questions.length)];
-      return reply("🧠 <b>سؤال گروهی</b>\\n\\n"+q[0]+"\\n\\n"+q[1].map((v,i)=>(i+1)+") "+v).join("\\n")+"\\n\\nپاسخ: "+q[1][q[2]],{parse_mode:"HTML"});
+      return reply("🧠 <b>سؤال گروهی</b>\n\n"+q[0]+"\n\n"+q[1].map((v,i)=>(i+1)+") "+v).join("\\n")+"\n\nپاسخ: "+q[1][q[2]],{parse_mode:"HTML"});
     }
     case "word": {
       const words=["کهکشان","برنامه","تلگرام","کامپیوتر","آسمان","دریا"];
       const word=words[randomIndex(words.length)];
       const scrambled=[...word].sort(()=>Math.random()-0.5).join(" ");
-      return reply("🔤 <b>حدس کلمه</b>\\n\\nحروف را مرتب کن:\\n<code>"+escapeHtml(scrambled)+"</code>\\n\\nجواب را در گروه بفرست؛ پاسخ: "+word,{parse_mode:"HTML"});
+      return reply("🔤 <b>حدس کلمه</b>\n\nحروف را مرتب کن:\n<code>"+escapeHtml(scrambled)+"</code>\n\nجواب را در گروه بفرست؛ پاسخ: "+word,{parse_mode:"HTML"});
     }
     case "leaderboard": {
       const top=await env.DB.prepare("SELECT user_id,messages FROM group_stats WHERE chat_id=? ORDER BY messages DESC LIMIT 10").bind(String(chatId)).all();
