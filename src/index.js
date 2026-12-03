@@ -79,8 +79,8 @@ function hasAllowedDomain(msg,cfg) {
   const allowed=Array.isArray(cfg.allowed_domains)?cfg.allowed_domains:[];
   if(!allowed.length) return false;
   const text=String(msg.text||msg.caption||"");
-  const urls=text.match(/https?:\\/\\/\\S+|www\\.\\S+|\\b[\\w-]+\\.[a-z]{2,63}\\b/giu)||[];
-  return urls.some(raw=>{try{const host=new URL(raw.startsWith("http")?raw:"https://"+raw).hostname.toLowerCase().replace(/^www\\./,"");return allowed.some(d=>host===d||host.endsWith("."+d));}catch{return false;}});
+  const urls=text.match(/https?:\/\/\S+|www\.\S+|\b[\w-]+\.[a-z]{2,63}\b/giu)||[];
+  return urls.some(raw=>{try{const host=new URL(raw.startsWith("http")?raw:"https://"+raw).hostname.toLowerCase().replace(/^www\./,"");return allowed.some(d=>host===d||host.endsWith("."+d));}catch{return false;}});
 }
 function isForwardedMessage(msg) { return !!(msg.forward_origin || msg.forward_from || msg.forward_from_chat || msg.forward_sender_name || msg.forward_date); }
 function isSuspiciousLink(text) {
@@ -1171,7 +1171,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
     case "quiz": {
       const questions=[["کدام سیاره به سیاره سرخ معروف است؟",["مریخ","زهره","مشتری"],0],["بزرگ‌ترین اقیانوس جهان کدام است؟",["اطلس","آرام","هند"],1],["HTML مخفف چیست؟",["HyperText Markup Language","High Transfer Machine Language","Home Tool Markup Language"],0]];
       const q=questions[randomIndex(questions.length)];
-      return reply("🧠 <b>سؤال گروهی</b>\n\n"+q[0]+"\n\n"+q[1].map((v,i)=>(i+1)+") "+v).join("\\n")+"\n\nپاسخ: "+q[1][q[2]],{parse_mode:"HTML"});
+      return reply("🧠 <b>سؤال گروهی</b>\n\n"+q[0]+"\n\n"+q[1].map((v,i)=>(i+1)+") "+v).join("\n")+"\n\nپاسخ: "+q[1][q[2]],{parse_mode:"HTML"});
     }
     case "word": {
       const words=["کهکشان","برنامه","تلگرام","کامپیوتر","آسمان","دریا"];
@@ -1224,15 +1224,15 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
     }
     case "allowdomain":
     case "removedomain": {
-      const raw=(args[0]||"").toLowerCase().replace(/^https?:\\/\\//,"").replace(/^www\\./,"").split(/[/:?#]/)[0];
-      if(!raw || !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$/.test(raw)) return reply("دامنه معتبر وارد کن؛ مثال: /allowdomain example.com");
+      const raw=(args[0]||"").toLowerCase().replace(/^https?:\/\//,"").replace(/^www\./,"").split(/[/:?#]/)[0];
+      if(!raw || !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(raw)) return reply("دامنه معتبر وارد کن؛ مثال: /allowdomain example.com");
       cfg.allowed_domains=Array.isArray(cfg.allowed_domains)?cfg.allowed_domains:[];
       if(cmd.name==="allowdomain") { if(!cfg.allowed_domains.includes(raw)) cfg.allowed_domains.push(raw); }
       else cfg.allowed_domains=cfg.allowed_domains.filter(x=>x!==raw);
       await saveConfig(env,chatId,cfg);
       return reply((cmd.name==="allowdomain"?"✅ دامنه مجاز شد: ":"🗑 دامنه حذف شد: ")+raw);
     }
-    case "domains": return reply("🌐 دامنه‌های مجاز:\\n"+((cfg.allowed_domains||[]).join("\\n")||"هیچ دامنه‌ای ثبت نشده است."));
+    case "domains": return reply("🌐 دامنه‌های مجاز:\n"+((cfg.allowed_domains||[]).join("\\n")||"هیچ دامنه‌ای ثبت نشده است."));
     case "setrules": {
       const url=args[0]||"";
       if(!/^https:\/\//i.test(url)) return reply("استفاده: تنظیم_قوانین https://example.com/rules");
