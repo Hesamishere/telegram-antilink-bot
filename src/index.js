@@ -1832,7 +1832,7 @@ async function reviewPhoto(env,msg) {
     const now=Math.floor(Date.now()/1000);
     await env.DB.prepare("INSERT INTO nsfw_review_events(chat_id,message_id,user_id,category,confidence,label,created_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(chat_id,message_id) DO UPDATE SET category=excluded.category,confidence=excluded.confidence,label=excluded.label,review_status='pending',created_at=excluded.created_at")
       .bind(String(msg.chat.id),Number(msg.message_id),String(msg.from.id),result.category,result.confidence,result.label,now).run();
-     if(result.label==="SAFE") return;
+     if(result.parseOk && result.label==="SAFE") return;
      const sensitivity=[25,50,75,100].includes(Number(cfg.nsfw_sensitivity))?Number(cfg.nsfw_sensitivity):50;
      const minimumConfidence=100-sensitivity;
      const feedback=String(msg.chat.id)==="-1002513247827"
@@ -1845,11 +1845,11 @@ async function reviewPhoto(env,msg) {
        ? Math.max(-15,Math.min(15,Math.round((falsePositives/totalFeedback)*20-(confirmed/totalFeedback)*5-(missed/totalFeedback)*15)))
        : 0;
      const effectiveThreshold=Math.max(0,Math.min(100,minimumConfidence+learnedAdjustment));
-     if(result.confidence<effectiveThreshold) return;
+     if(result.parseOk && result.confidence<effectiveThreshold) return;
      const categoryNames={NONE:"مورد مشکوک",SEXUAL_EXPLICIT:"محتوای جنسی صریح",DRUG_RELATED:"محتوای مرتبط با مواد مخدر",UNCERTAIN:"نیازمند بررسی دستی"};
      const action=cfg.media_action||"report";
      let actionStatus="هیچ اقدامی انجام نشد؛ فقط گزارش.";
-     if(action!=="report" && result.parseOk && ["SEXUAL_EXPLICIT","DRUG_RELATED","UNCERTAIN"].includes(result.category)) {
+     if(action!=="report" && (!result.parseOk || ["SEXUAL_EXPLICIT","DRUG_RELATED","UNCERTAIN"].includes(result.category))) {
        let senderIsAdmin=true;
        try { senderIsAdmin=await isAdmin(env,msg.chat.id,msg.from.id); } catch {}
        if(senderIsAdmin) {
