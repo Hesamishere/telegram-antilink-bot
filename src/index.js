@@ -1963,6 +1963,35 @@ async function welcome(env,msg) {
 }
 
 function privateMenuKeyboard(userId){const rows=[[{text:"📖 راهنمای کامل ربات",callback_data:"menu:help"}],[{text:"🛠 مدیریت گروه‌ها",callback_data:"menu:managegroups"}]];if(isSuperuser(userId))rows.push([{text:"👥 فهرست گروه‌های شناخته‌شده",callback_data:"menu:groups"},{text:"📢 انتشار پست",callback_data:"menu:post"}]);return{inline_keyboard:rows};}
+const REQUIRED_CHANNEL_ID = "-1003208880881";
+
+async function isRequiredChannelMember(env,userId) {
+  try {
+    const member=await tg(env,"getChatMember",{chat_id:REQUIRED_CHANNEL_ID,user_id:userId});
+    return ["member","administrator","creator"].includes(member.status) ||
+      (member.status==="restricted" && member.is_member===true);
+  } catch(e) {
+    console.log("required channel membership check failed",e?.message||String(e));
+    return false;
+  }
+}
+
+async function promptRequiredChannel(env,chatId) {
+  let joinUrl="";
+  try {
+    const channel=await tg(env,"getChat",{chat_id:REQUIRED_CHANNEL_ID});
+    joinUrl=channel.username ? "https://t.me/"+channel.username :
+      (await tg(env,"createChatInviteLink",{chat_id:REQUIRED_CHANNEL_ID,name:"AntiLink required membership"})).invite_link;
+  } catch(e) {
+    console.log("required channel invite link error",e?.message||String(e));
+  }
+  const keyboard={inline_keyboard:[
+    ...(joinUrl?[[{text:"📢 عضویت در کانال",url:joinUrl}]]:[]),
+    [{text:"✅ عضو شدم؛ بررسی کن",callback_data:"required_join_check"}]
+  ]};
+  return send(env,chatId,"برای استفاده از ربات آنتی‌لینک، ابتدا باید عضو کانال اصلی بشی.",{reply_markup:keyboard});
+}
+
 async function showPrivateMenu(env,chatId,userId,firstName,isFirstStart=false) {
   const text = isFirstStart
     ? "سلام، به آنتی لینک خوش آمدید 👋\n\nاز دکمه‌های زیر برای استفاده از امکانات ربات استفاده کن."
@@ -2001,6 +2030,24 @@ async function processUpdate(env,ctx,update,webhookUrl) {
     }
     return;
   }
+  if(update.callback_query?.message?.chat?.type==="private") {
+    const q=update.callback_query;
+    if(q.data==="required_join_check") {
+      if(await isRequiredChannelMember(env,q.from.id)) {
+        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"عضویت تأیید شد."});
+        await showPrivateMenu(env,q.message.chat.id,q.from.id,q.from.first_name,false);
+      } else {
+        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"هنوز عضو کانال نشدی.",show_alert:true});
+        await promptRequiredChannel(env,q.message.chat.id);
+      }
+      return;
+    }
+    if(!(await isRequiredChannelMember(env,q.from.id))) {
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"ابتدا عضو کانال اصلی شو.",show_alert:true});
+      await promptRequiredChannel(env,q.message.chat.id);
+      return;
+    }
+  }
   if(update.callback_query&&await handleWheelCallback(env,update,new URL(webhookUrl).origin)) return;
   if(update.callback_query&&await handleFeatureCallback(env,update,webhookUrl)) return;
   const msg = update.message;
@@ -2024,6 +2071,10 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   }
   if (msg.chat?.type === "private") {
     if (!msg.from || msg.from.is_bot) return;
+    if(!(await isRequiredChannelMember(env,msg.from.id))) {
+      await promptRequiredChannel(env,msg.chat.id);
+      return;
+    }
     const cmd = commandOf(msg.text || "");
     if (cmd?.name === "spin") {
       // Ensure Telegram forwards channel_post updates to this webhook.
