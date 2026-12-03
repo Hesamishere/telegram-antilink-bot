@@ -138,14 +138,16 @@ export async function handleArenaApi(request,env) {
         if(!players.some(p=>p.name===winnerName))return response({error:"برنده جزو پلیرهای این بازی نیست."},400,origin);
         const finalState=body.state||parseJson(row.state_json,{});
         const now=Math.floor(Date.now()/1000);
-        const result=await env.DB.prepare("UPDATE arena_sessions SET status='finished',winner_name=?,state_json=?,finished_at=?,updated_at=? WHERE id=? AND status='running'")
+        const result=await env.DB.prepare("UPDATE arena_sessions SET status='finished',winner_name=?,players_json='[]',state_json=?,finished_at=?,updated_at=? WHERE id=? AND status='running'")
           .bind(winnerName,JSON.stringify({...finalState,updatedAt:Date.now()}),now,now,id).run();
         if(!result.meta||result.meta.changes!==1)return response({error:"نتیجه قبلاً ثبت شده است."},409,origin);
-        const message="🏆 <b>برنده Arena!</b>\n\n🎉 <b>"+esc(winnerName)+"</b> برنده این دور شد!\n\n🏟️ بازی زنده به پایان رسید.";
+        const message="🏆 <b>برنده Arena!</b>\\n\\n🎉 <b>"+esc(winnerName)+"</b> برنده این دور شد!\\n\\n🏟️ پخش زنده بازی به پایان رسید.";
+        const link=await launchLink(env,id,new URL(request.url).origin);
+        const markup={inline_keyboard:[[{text:"🏟️ مشاهده نتیجه Arena",url:link}]]};
         try {
-          await tg(env,"editMessageText",{chat_id:row.chat_id,message_id:row.announcement_message_id,text:message,parse_mode:"HTML"});
+          await tg(env,"editMessageText",{chat_id:row.chat_id,message_id:row.announcement_message_id,text:message,parse_mode:"HTML",reply_markup:markup});
         } catch {
-          await tg(env,"sendMessage",{chat_id:row.chat_id,text:message,parse_mode:"HTML"});
+          await tg(env,"sendMessage",{chat_id:row.chat_id,text:message,parse_mode:"HTML",reply_markup:markup});
         }
         return response({ok:true,winnerName},200,origin);
       }
