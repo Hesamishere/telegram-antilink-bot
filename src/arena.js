@@ -79,15 +79,8 @@ async function notifyArenaWinner(env,row,apiOrigin) {
   const claim=await env.DB.prepare("UPDATE arena_sessions SET winner_notified=-1 WHERE id=? AND status='finished' AND winner_notified=0").bind(row.id).run();
   if(!claim.meta||claim.meta.changes!==1)return;
   try {
-    const message="🏆 <b>برنده Arena!</b>\n\n🎉 <b>"+esc(row.winner_name)+"</b> برنده این دور شد!\n\n🏟️ پخش زنده بازی به پایان رسید.";
-    const link=await launchLink(env,row.id,apiOrigin);
-    const markup={inline_keyboard:[[{text:"🏟️ مشاهده نتیجه Arena",url:link}]]};
-    try {
-      if(!row.announcement_message_id)throw new Error("Original announcement message is missing");
-      await tg(env,"editMessageText",{chat_id:row.chat_id,message_id:row.announcement_message_id,text:message,parse_mode:"HTML",reply_markup:markup});
-    } catch {
-      await tg(env,"sendMessage",{chat_id:row.chat_id,text:message,parse_mode:"HTML",reply_markup:markup});
-    }
+    const message="🏆 <b>برنده Arena!</b>\\n\\n🎉 <b>"+esc(row.winner_name)+"</b> برنده این دور شد!\\n\\n🏟️ پخش زنده بازی به پایان رسید.";
+    await tg(env,"sendMessage",{chat_id:row.chat_id,text:message,parse_mode:"HTML"});
     await env.DB.prepare("UPDATE arena_sessions SET winner_notified=1 WHERE id=?").bind(row.id).run();
   } catch(error) {
     await env.DB.prepare("UPDATE arena_sessions SET winner_notified=0 WHERE id=? AND winner_notified=-1").bind(row.id).run();
