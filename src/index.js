@@ -102,7 +102,7 @@ const COMMAND_ALIASES = {
   tag: ["لقب"], untag: ["حذف_لقب"], ban: ["بن","اخراج"], unban: ["آنبن","رفع_بن"], joke: ["جوک"], bio: ["بیو","بیوجنراتور"],
   vip: ["ویژه"], unvip: ["حذف_ویژه"], viplist: ["لیست_ویژه"],
   setwelcome: ["تنظیم_خوشامد"], setchannel: ["تنظیم_کانال"],
-  antilink: ["ضدلینک"], antiswear: ["ضدفحش"], welcome: ["خوشامد"], antiforward: ["ضدفوروارد"], antiphishing: ["ضدفیشینگ"], antibot: ["ضدربات"], autodelete: ["حذف_خودکار"], dailyreport: ["گزارش_روزانه"], allowdomain: ["مجاز_کردن_دامنه"], removedomain: ["حذف_دامنه"], domains: ["دامنه‌ها","دامنه_ها"],
+  antilink: ["ضدلینک"], antiswear: ["ضدفحش"], welcome: ["خوشامد"], antiforward: ["ضدفوروارد"], antiphishing: ["ضدفیشینگ"], antibot: ["ضدربات"], autodelete: ["حذف_خودکار"], dailyreport: ["گزارش_روزانه"], nsfw: ["بررسی_تصویر","بررسی_عکس"], allowdomain: ["مجاز_کردن_دامنه"], removedomain: ["حذف_دامنه"], domains: ["دامنه‌ها","دامنه_ها"],
   ping: ["پینگ"], price: ["قیمت"], dollar: ["دلار"],
   warn: ["اخطار"], warnings: ["اخطارها"], resetwarn: ["پاک_اخطار"],
   id: ["شناسه","آیدی","ایدی"],
@@ -111,7 +111,7 @@ const COMMAND_ALIASES = {
 const COMMANDS = new Set([
   "start","help","post","publish","cancel","groups","mute","unmute","lock","unlock","tag","untag","ban","unban","joke","bio","vip","unvip",
   "viplist","setwelcome","setchannel","antilink","antiswear","welcome",
-  "ping","price","dollar","market","warn","warnings","resetwarn","id","spin","panel","stats","antispam","antiraid","captcha","antiforward","antiphishing","antibot","autodelete","dailyreport","allowdomain","removedomain","domains","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","8ball","leaderboard","quiz","word"
+  "ping","price","dollar","market","warn","warnings","resetwarn","id","spin","panel","stats","antispam","antiraid","captcha","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","8ball","leaderboard","quiz","word"
 ]);
 const COMMAND_LOOKUP = new Map();
 for (const name of COMMANDS) COMMAND_LOOKUP.set(name, name);
@@ -191,7 +191,8 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE INDEX IF NOT EXISTS referral_events_referrer ON referral_events(referrer_id,joined_at)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS auto_delete_messages (chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,delete_at INTEGER NOT NULL,PRIMARY KEY(chat_id,message_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS group_daily_stats (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,day TEXT NOT NULL,messages INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(chat_id,user_id,day))"),
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS active_word_games (chat_id TEXT PRIMARY KEY,word TEXT NOT NULL,created_at INTEGER NOT NULL)")
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS active_word_games (chat_id TEXT PRIMARY KEY,word TEXT NOT NULL,created_at INTEGER NOT NULL)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS nsfw_review_events (id INTEGER PRIMARY KEY AUTOINCREMENT,chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,user_id TEXT NOT NULL,category TEXT NOT NULL,confidence INTEGER NOT NULL,label TEXT NOT NULL,review_status TEXT NOT NULL DEFAULT 'pending',created_at INTEGER NOT NULL,UNIQUE(chat_id,message_id))")
   ]);
   for (const column of ["joined_first_name TEXT","joined_last_name TEXT","joined_username TEXT","status TEXT NOT NULL DEFAULT 'approved'"]) { try { await env.DB.prepare("ALTER TABLE referral_events ADD COLUMN "+column).run(); } catch {} }
   featureTablesReady = true;
@@ -505,6 +506,7 @@ function panelKeyboard(cfg) {
     [{text:"فوروارد: "+state("antiforward"),callback_data:"p:antiforward"},{text:"ضدفیشینگ: "+state("antiphishing"),callback_data:"p:antiphishing"}],
     [{text:"ضدربات: "+state("antibot"),callback_data:"p:antibot"},{text:"حذف خودکار: "+state("autodelete"),callback_data:"p:autodelete"}],
     [{text:"گزارش روزانه: "+state("dailyreport"),callback_data:"p:dailyreport"}],
+    [{text:"بررسی هوشمند عکس: "+state("nsfw_review"),callback_data:"p:nsfw_review"}],
     [{text:"تنظیم قفل محتوا",callback_data:"p:locks"},{text:"آمار گروه",callback_data:"p:stats"}]
   ]};
 }
@@ -525,11 +527,31 @@ async function trackModeration(env,chatId,user,kind,active=true,reason=null,expi
 async function moderationListText(env,chatId,kind){const labels={mute:"سکوت‌شده‌ها",restriction:"محدودیت‌ها",ban:"بن‌شده‌ها"},r=await env.DB.prepare("SELECT user_id,username,first_name,last_name,reason,expires_at FROM moderation_records WHERE chat_id=? AND kind=? AND active=1 ORDER BY updated_at DESC LIMIT 50").bind(String(chatId),kind).all(),lines=["📋 <b>"+labels[kind]+"</b>",""];if(!r.results?.length)lines.push("فعلاً مورد فعالی در این فهرست ثبت نشده است.");for(const u of r.results||[])lines.push("• <a href=\"tg://openmessage?user_id="+escapeHtml(u.user_id)+"\">"+escapeHtml([u.first_name,u.last_name].filter(Boolean).join(" ")||"کاربر")+"</a>"+(u.username?" (@"+escapeHtml(u.username)+")":"")+" · <code>"+escapeHtml(u.user_id)+"</code>"+(u.reason?"\n  "+escapeHtml(u.reason):"")+(u.expires_at?"\n  پایان: "+new Date(Number(u.expires_at)*1000).toLocaleString("fa-IR"):""));return lines.join("\n");}
 async function manageGroupsKeyboard(env,userId){const r=await env.DB.prepare("SELECT chat_id FROM known_groups UNION SELECT chat_id FROM group_users WHERE user_id=? LIMIT 200").bind(String(userId)).all(),k=[];for(const x of r.results||[])try{if(await isAdmin(env,x.chat_id,userId)){const c=await tg(env,"getChat",{chat_id:x.chat_id});k.push([{text:"🛠 "+String(c.title||c.username||x.chat_id).slice(0,55),callback_data:"mg:"+x.chat_id}]);}}catch{}k.push([{text:"⬅️ بازگشت",callback_data:"menu:home"}]);return k;}
 async function groupManagementKeyboard(env,id,userId){if(!(await isAdmin(env,id,userId)))return null;let title=String(id);try{const c=await tg(env,"getChat",{chat_id:id});title=c.title||title;}catch{}return{title,keyboard:[[{text:"🔇 لیست سکوت‌شده‌ها",callback_data:"ml:"+id+":mute"}],[{text:"🚧 لیست محدودیت‌ها",callback_data:"ml:"+id+":restriction"}],[{text:"⛔ لیست بن‌ها",callback_data:"ml:"+id+":ban"}],[{text:"ℹ️ اطلاعات گروه",callback_data:"mginfo:"+id}],[{text:"👮 فهرست ادمین‌ها",callback_data:"mgadmins:"+id}],[{text:"⚙️ راهنمای تنظیمات",callback_data:"mgpanel:"+id}],[{text:"📊 آمار گروه",callback_data:"mgstats:"+id}],[{text:"⬅️ بازگشت به گروه‌ها",callback_data:"menu:managegroups"}]]};}
-function fullHelpText(){return "📖 <b>راهنمای کامل آنتی‌لینک</b>\n\n<b>عمومی</b>\n/start /شروع — شروع · /help /راهنما — راهنما · /id /شناسه — اطلاعات کاربر (ریپلای برای دیگران) · /ping /پینگ — پینگ\n/joke /جوک — جوک · /bio /بیو — بیو جنراتور · /spin /چرخش — ساخت گردونه تعاملی؛ فقط سازنده اجازه ویرایش و چرخش دارد · /price /قیمت /dollar /دلار — قیمت ارزها · /coin /سکه — شیر یا خط · /dice /تاس — تاس · /8ball /هشت_توپ — پاسخ شانسی · /quiz — سؤال گروهی · /word — حدس کلمه · /leaderboard — رتبه‌بندی فعالیت\n\n<b>مدیریت اعضا (ادمین)</b>\n/mute /سکوت — سکوت دلخواه (ریپلای؛ 1m، 30m، 2h، 1d، forever) · /unmute /رفع_سکوت — رفع سکوت · /ban /بن — بن (ریپلای) · /unban /آنبن — دکمه آنبن\n/warn /اخطار · /warnings /اخطارها · /resetwarn /پاک_اخطار — همگی با ریپلای · /tag /لقب — تگ عضو · /untag /حذف_لقب · /vip /ویژه · /unvip /حذف_ویژه · /viplist /لیست_ویژه\n\n<b>امنیت و تنظیمات</b>\n/panel /پنل · /locks /قفل‌ها · /lock /قفل · /unlock /بازکردن_قفل · /antilink /ضدلینک روشن|خاموش · /antiswear /ضدفحش روشن|خاموش · /antispam /ضداسپم · /antiraid /ضدریل · /captcha /کپچا · /antiforward · /antiphishing · /antibot · /autodelete · /dailyreport · /antiforward · /antiphishing · /antibot · /autodelete · /dailyreport\n/welcome /خوشامد روشن|خاموش · /setwelcome /تنظیم_خوشامد متن · /setwelcomephoto /تنظیم_عکس_خوشامد · /allowdomain example.com · /removedomain example.com · /domains · /setrules /تنظیم_قوانین · /rules /قوانین · /setchannel /تنظیم_کانال @کانال یا off · /setlog /تنظیم_گزارش · /schedule /زمانبندی\n\n<b>ابزارهای گروه</b>\n/groupinfo /اطلاعات_گروه · /admins /ادمین‌ها · /members /اعضا · /link /لینک · /newlink /لینک_جدید · /report /گزارش · /pin /سنجاق · /unpin /برداشتن_سنجاق · /purge /پاکسازی · /stats /آمار\n\n<b>انتشار پست</b>\nدر پیوی /post یا /ارسال را بزن، مقصد را انتخاب کن و سپس متن یا فایل را بفرست.\n\nدستورها فارسی و انگلیسی‌اند. برای انتخاب کاربر روی پیام او ریپلای کن یا منشنش کن. بعضی قابلیت‌ها به دسترسی ادمین ربات نیاز دارند.";}
+function fullHelpText(){return "📖 <b>راهنمای کامل آنتی‌لینک</b>\n\n<b>عمومی</b>\n/start /شروع — شروع · /help /راهنما — راهنما · /id /شناسه — اطلاعات کاربر (ریپلای برای دیگران) · /ping /پینگ — پینگ\n/joke /جوک — جوک · /bio /بیو — بیو جنراتور · /spin /چرخش — ساخت گردونه تعاملی؛ فقط سازنده اجازه ویرایش و چرخش دارد · /price /قیمت /dollar /دلار — قیمت ارزها · /coin /سکه — شیر یا خط · /dice /تاس — تاس · /8ball /هشت_توپ — پاسخ شانسی · /quiz — سؤال گروهی · /word — حدس کلمه · /leaderboard — رتبه‌بندی فعالیت\n\n<b>مدیریت اعضا (ادمین)</b>\n/mute /سکوت — سکوت دلخواه (ریپلای؛ 1m، 30m، 2h، 1d، forever) · /unmute /رفع_سکوت — رفع سکوت · /ban /بن — بن (ریپلای) · /unban /آنبن — دکمه آنبن\n/warn /اخطار · /warnings /اخطارها · /resetwarn /پاک_اخطار — همگی با ریپلای · /tag /لقب — تگ عضو · /untag /حذف_لقب · /vip /ویژه · /unvip /حذف_ویژه · /viplist /لیست_ویژه\n\n<b>امنیت و تنظیمات</b>\n/panel /پنل · /locks /قفل‌ها · /lock /قفل · /unlock /بازکردن_قفل · /antilink /ضدلینک روشن|خاموش · /antiswear /ضدفحش روشن|خاموش · /antispam /ضداسپم · /antiraid /ضدریل · /captcha /کپچا · /antiforward · /antiphishing · /antibot · /autodelete · /dailyreport · /nsfw on|off (بررسی آزمایشی عکس) · /antiforward · /antiphishing · /antibot · /autodelete · /dailyreport\n/welcome /خوشامد روشن|خاموش · /setwelcome /تنظیم_خوشامد متن · /setwelcomephoto /تنظیم_عکس_خوشامد · /allowdomain example.com · /removedomain example.com · /domains · /setrules /تنظیم_قوانین · /rules /قوانین · /setchannel /تنظیم_کانال @کانال یا off · /setlog /تنظیم_گزارش · /schedule /زمانبندی\n\n<b>ابزارهای گروه</b>\n/groupinfo /اطلاعات_گروه · /admins /ادمین‌ها · /members /اعضا · /link /لینک · /newlink /لینک_جدید · /report /گزارش · /pin /سنجاق · /unpin /برداشتن_سنجاق · /purge /پاکسازی · /stats /آمار\n\n<b>انتشار پست</b>\nدر پیوی /post یا /ارسال را بزن، مقصد را انتخاب کن و سپس متن یا فایل را بفرست.\n\nدستورها فارسی و انگلیسی‌اند. برای انتخاب کاربر روی پیام او ریپلای کن یا منشنش کن. بعضی قابلیت‌ها به دسترسی ادمین ربات نیاز دارند.";}
 async function handleFeatureCallback(env,update,webhookUrl) {
   const q=update.callback_query;
   if (!q?.data) return false;
   const data=q.data;
+  if(data.startsWith("nr:")) {
+    const parts=data.split(":");
+    const chatId=parts[1], messageId=Number(parts[2]), verdict=parts[3];
+    if(!chatId || !Number.isSafeInteger(messageId) || !["ok","wrong"].includes(verdict)) {
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"درخواست نامعتبر است.",show_alert:true}); return true;
+    }
+    try {
+      if(!(await isAdmin(env,chatId,q.from.id))) {
+        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط ادمین همان گروه می‌تواند نتیجه را ثبت کند.",show_alert:true}); return true;
+      }
+      await env.DB.prepare("UPDATE nsfw_review_events SET review_status=? WHERE chat_id=? AND message_id=?")
+        .bind(verdict==="ok"?"confirmed":"false_positive",String(chatId),messageId).run();
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:verdict==="ok"?"تشخیص تأیید شد.":"به‌عنوان تشخیص اشتباه ثبت شد."});
+      try { await tg(env,"editMessageReplyMarkup",{chat_id:q.message.chat.id,message_id:q.message.message_id,reply_markup:{inline_keyboard:[]}}); } catch {}
+    } catch(e) {
+      console.log("nsfw review callback error",e?.message||String(e));
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"ثبت بازخورد انجام نشد.",show_alert:true});
+    }
+    return true;
+  }
   if(data.startsWith("q:")) {
     const parts=data.split(":"), qi=Number(parts[1]), choice=Number(parts[2]);
     const questions=[["کدام سیاره به سیاره سرخ معروف است؟",["مریخ","زهره","مشتری"],0],["بزرگ‌ترین اقیانوس جهان کدام است؟",["اطلس","آرام","هند"],1],["HTML مخفف چیست؟",["HyperText Markup Language","High Transfer Machine Language","Home Tool Markup Language"],0]];
@@ -661,7 +683,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       const totals=await env.DB.prepare("SELECT COALESCE(SUM(messages),0) AS messages,COUNT(*) AS users FROM group_stats WHERE chat_id=?").bind(String(chatId)).first();
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:(totals?.messages||0)+" پیام | "+(totals?.users||0)+" کاربر",show_alert:true}); return true;
     } else if(data.startsWith("p:")) {
-      const key=data.slice(2), allowed=["antilink","antiswear","antispam","welcome","captcha","antiraid","antiforward","antiphishing","antibot","autodelete","dailyreport"];
+      const key=data.slice(2), allowed=["antilink","antiswear","antispam","welcome","captcha","antiraid","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw_review"];
       if(!allowed.includes(key)) return true;
       cfg[key]=!(cfg[key]===undefined?false:cfg[key]);
       await saveConfig(env,chatId,cfg);
@@ -886,7 +908,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
   const u = await commandTarget(env, msg);
   const adminCommands = new Set([
     "mute","unmute","lock","unlock","tag","untag","ban","unban","vip","unvip","viplist",
-    "warn","warnings","resetwarn","setwelcome","setchannel","antilink","antiswear","welcome","panel","stats","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings","antiforward","antiphishing","antibot","autodelete","dailyreport","allowdomain","removedomain","domains", "setwelcomephoto","link","newlink","pin","unpin","purge"
+    "warn","warnings","resetwarn","setwelcome","setchannel","antilink","antiswear","welcome","panel","stats","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains", "setwelcomephoto","link","newlink","pin","unpin","purge"
   ]);
   if (adminCommands.has(cmd.name) && !(await requireAdmin(env, msg))) return;
 
@@ -1206,6 +1228,13 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       return showStats(env,chatId,reply);
     case "locks":
       return reply("🔐 تنظیم قفل انواع پیام",{reply_markup:locksKeyboard(cfg)});
+    case "nsfw": {
+      if(!["on","off"].includes(args[0])) return reply("استفاده: /nsfw on یا /nsfw off");
+      cfg.nsfw_review=args[0]==="on";
+      await saveConfig(env,chatId,cfg);
+      await audit(env,chatId,"بررسی آزمایشی تصویر "+(cfg.nsfw_review?"روشن":"خاموش")+" شد.");
+      return reply(cfg.nsfw_review?"🧪 بررسی آزمایشی عکس روشن شد؛ هیچ پیامی خودکار حذف نمی‌شود.":"بررسی آزمایشی عکس خاموش شد.");
+    }
     case "antispam":
     case "antiraid":
     case "captcha":
@@ -1632,6 +1661,69 @@ async function downloadTikTok(env, chatId, messageId, sourceUrl) {
   }
 }
 
+function bytesToBase64(bytes) {
+  let binary="";
+  for(let i=0;i<bytes.length;i+=0x8000) binary+=String.fromCharCode(...bytes.subarray(i,Math.min(i+0x8000,bytes.length)));
+  return btoa(binary);
+}
+async function inspectPhotoWithAI(env,msg) {
+  if(!env.AI?.run) throw new Error("Workers AI binding (AI) is not configured");
+  const photo=msg.photo?.[msg.photo.length-1];
+  if(!photo?.file_id) return;
+  const file=await tg(env,"getFile",{file_id:photo.file_id});
+  if(!file?.file_path) throw new Error("Telegram did not return a file path");
+  const download=await fetch("https://api.telegram.org/file/bot"+env.BOT_TOKEN+"/"+file.file_path);
+  if(!download.ok) throw new Error("Telegram media download failed: "+download.status);
+  const bytes=new Uint8Array(await download.arrayBuffer());
+  if(bytes.length>4*1024*1024) throw new Error("Image exceeds the 4 MB test limit");
+  const ext=(file.file_path.split(".").pop()||"jpg").toLowerCase();
+  const mime=ext==="png"?"image/png":ext==="webp"?"image/webp":"image/jpeg";
+  const imageData="data:"+mime+";base64,"+bytesToBase64(bytes);
+  const result=await env.AI.run("@cf/meta/llama-3.2-11b-vision-instruct",{
+    messages:[{
+      role:"user",
+      content:[
+        {type:"text",text:"You are a conservative image-safety classifier for a family-friendly chat. Do not describe the image. Classify only visible content. Return exactly one JSON object with keys label, category, confidence. label must be SAFE or REVIEW. category must be NONE, SEXUAL_EXPLICIT, DRUG_RELATED, or UNCERTAIN. confidence must be an integer from 0 to 100. Use REVIEW only when the image clearly appears to contain sexually explicit adult content or clearly depicts illegal/recreational drugs or their promotion. Do not flag ordinary medical, educational, news, cooking, plant, or harmless lifestyle images without clear evidence. If uncertain, use label REVIEW, category UNCERTAIN, and low confidence. No extra text."},
+        {type:"image_url",image_url:{url:imageData}}
+      ]
+    }],
+    max_tokens:100,
+    temperature:0
+  });
+  const raw=String(result?.response||result?.result||"").trim();
+  const json=raw.match(/\{[\s\S]*\}/);
+  let parsed;
+  try { parsed=json?JSON.parse(json[0]):null; } catch {}
+  const categories=["NONE","SEXUAL_EXPLICIT","DRUG_RELATED","UNCERTAIN"];
+  const category=categories.includes(parsed?.category)?parsed.category:"UNCERTAIN";
+  const confidence=Math.max(0,Math.min(100,Math.round(Number(parsed?.confidence)||0)));
+  const label=parsed?.label==="SAFE"&&category==="NONE"?"SAFE":"REVIEW";
+  return {label,category,confidence,model:"@cf/meta/llama-3.2-11b-vision-instruct"};
+}
+async function reviewPhoto(env,msg) {
+  const cfg=await config(env,msg.chat.id);
+  if(cfg.nsfw_review!==true || !msg.photo?.length || !msg.from || msg.from.is_bot || msg.sender_chat) return;
+  if((cfg.vips||[]).includes(msg.from.id)) return;
+  try { if(await isAdmin(env,msg.chat.id,msg.from.id)) return; } catch { return; }
+  try {
+    const result=await inspectPhotoWithAI(env,msg);
+    const now=Math.floor(Date.now()/1000);
+    await env.DB.prepare("INSERT INTO nsfw_review_events(chat_id,message_id,user_id,category,confidence,label,created_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(chat_id,message_id) DO UPDATE SET category=excluded.category,confidence=excluded.confidence,label=excluded.label,review_status='pending',created_at=excluded.created_at")
+      .bind(String(msg.chat.id),Number(msg.message_id),String(msg.from.id),result.category,result.confidence,result.label,now).run();
+    const categoryNames={NONE:"مورد مشکوکی تشخیص داده نشد",SEXUAL_EXPLICIT:"محتوای جنسی صریح",DRUG_RELATED:"محتوای مرتبط با مواد مخدر",UNCERTAIN:"نیازمند بررسی دستی"};
+    const status=result.label==="SAFE"?"🟢 نتیجه مدل: بدون مورد مشکوک":"🟠 نتیجه مدل: نیازمند بررسی";
+    const text="🧪 <b>گزارش آزمایشی بررسی تصویر</b>\n"+status+"\nدسته: "+categoryNames[result.category]+"\nاطمینان مدل: "+result.confidence+"٪\nفرستنده: "+mention(msg.from)+"\n\n⚠️ این فقط پیشنهاد هوش مصنوعی است؛ هیچ پیامی حذف نشده است.";
+    const target=cfg.audit_channel||msg.chat.id;
+    const keyboard={inline_keyboard:[[{text:"✅ تشخیص درست بود",callback_data:"nr:"+msg.chat.id+":"+msg.message_id+":ok"},{text:"❌ تشخیص اشتباه بود",callback_data:"nr:"+msg.chat.id+":"+msg.message_id+":wrong"}]]};
+    const extra={parse_mode:"HTML",reply_markup:keyboard};
+    if(String(target)===String(msg.chat.id)) extra.reply_parameters={message_id:msg.message_id,allow_sending_without_reply:true};
+    await send(env,target,text,extra);
+  } catch(e) {
+    console.log("nsfw photo review error",e?.stack||e?.message||String(e));
+    const target=cfg.audit_channel||msg.chat.id;
+    try { await send(env,target,"⚠️ بررسی هوشمند تصویر انجام نشد. تنظیم Workers AI و سهمیه مدل را بررسی کن."); } catch {}
+  }
+}
 async function moderate(env, ctx, msg) {
   if (!msg.from || msg.sender_chat) return;
   const chatId = msg.chat.id, user = msg.from;
@@ -1867,6 +1959,9 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if (msg.new_chat_members) return welcome(env, msg);
   if (!msg.from || msg.sender_chat) return;
   const groupCfg = await config(env,msg.chat.id);
+  if(groupCfg.nsfw_review===true && msg.photo?.length) {
+    ctx.waitUntil(reviewPhoto(env,msg).catch(e=>console.log("nsfw review background error",e?.message||String(e))));
+  }
   if(groupCfg.autodelete===true && !msg.from.is_bot) { try { await env.DB.prepare("INSERT OR REPLACE INTO auto_delete_messages(chat_id,message_id,delete_at) VALUES(?,?,?)").bind(String(msg.chat.id),Number(msg.message_id),Math.floor(Date.now()/1000)+86400).run(); } catch(e) { console.log("auto-delete queue error",e?.message||String(e)); } }
   const tiktokUrl = extractTikTokUrl(msg.text || msg.caption || "");
   if (tiktokUrl) return downloadTikTok(env, msg.chat.id, msg.message_id, tiktokUrl);
