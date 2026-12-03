@@ -586,6 +586,20 @@ async function sendQuizRound(env,chatId,sessionId,roundNo,questionId) {
   keyboard.push([{text:"🏁 پایان مسابقه (فقط میزبان)",callback_data:"qf:"+sessionId+":"+roundNo}]);
   return send(env,chatId,"❓ سؤال "+(roundNo+1)+" از مسابقه\n\n"+item[0],{reply_markup:{inline_keyboard:keyboard}});
 }
+
+async function advanceQuizRound(env,session,next) {
+  await env.DB.prepare("UPDATE quiz_sessions SET current_round=? WHERE id=? AND status='active'").bind(next,session.id).run();
+  if(next>=Number(session.total_questions)) return finishQuiz(env,session);
+  try {
+    const ids=JSON.parse(session.question_ids);
+    return await sendQuizRound(env,session.chat_id,session.id,next,ids[next]);
+  } catch(error) {
+    console.log("quiz next question send failed",error?.message||String(error));
+    await env.DB.prepare("UPDATE quiz_sessions SET status='failed' WHERE id=? AND status='active'").bind(session.id).run();
+    return send(env,session.chat_id,"⚠️ ارسال سؤال بعدی ناموفق شد و مسابقه متوقف شد.\\nخطا: "+String(error?.message||"خطای تلگرام").slice(0,250));
+  }
+}
+
 async function finishQuiz(env,session) {
   const updated=await env.DB.prepare("UPDATE quiz_sessions SET status='finished' WHERE id=? AND status='active'").bind(session.id).run();
   if(Number(updated?.meta?.changes||0)===0) return;
@@ -661,9 +675,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"سؤال رد شد."});
     try { await tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:"⏭ <b>این سؤال توسط میزبان رد شد.</b>",parse_mode:"HTML",reply_markup:{inline_keyboard:[]}}); } catch {}
     const next=roundNo+1;
-    await env.DB.prepare("UPDATE quiz_sessions SET current_round=? WHERE id=? AND status='active'").bind(next,sessionId).run();
-    if(next>=Number(session.total_questions)) await finishQuiz(env,session);
-    else await sendQuizRound(env,session.chat_id,sessionId,next,JSON.parse(session.question_ids)[next]);
+    await advanceQuizRound(env,session,next);
     return true;
   }
   if(data.startsWith("q:")) {
@@ -691,9 +703,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"آفرین! پاسخ درست ثبت شد 🎉"});
     try { await tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:"✅ <b>پاسخ درست ثبت شد!</b>\n\n"+mention(q.from)+" زودتر از بقیه جواب داد.\nپاسخ: <b>"+escapeHtml(item[1][item[2]])+"</b>",parse_mode:"HTML",reply_markup:{inline_keyboard:[]}}); } catch {}
     const next=roundNo+1;
-    await env.DB.prepare("UPDATE quiz_sessions SET current_round=? WHERE id=? AND status='active'").bind(next,sessionId).run();
-    if(next>=Number(session.total_questions)) await finishQuiz(env,session);
-    else await sendQuizRound(env,session.chat_id,sessionId,next,JSON.parse(session.question_ids)[next]);
+    await advanceQuizRound(env,session,next);
     return true;
   }
   if(data.startsWith("menu:")) {
