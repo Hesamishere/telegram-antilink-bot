@@ -1849,7 +1849,7 @@ async function reviewPhoto(env,msg) {
      const categoryNames={NONE:"مورد مشکوک",SEXUAL_EXPLICIT:"محتوای جنسی صریح",DRUG_RELATED:"محتوای مرتبط با مواد مخدر",UNCERTAIN:"نیازمند بررسی دستی"};
      const action=cfg.media_action||"report";
      let actionStatus="هیچ اقدامی انجام نشد؛ فقط گزارش.";
-     if(action!=="report" && result.parseOk && ["SEXUAL_EXPLICIT","DRUG_RELATED"].includes(result.category)) {
+     if(action!=="report" && result.parseOk && ["SEXUAL_EXPLICIT","DRUG_RELATED","UNCERTAIN"].includes(result.category)) {
        let senderIsAdmin=true;
        try { senderIsAdmin=await isAdmin(env,msg.chat.id,msg.from.id); } catch {}
        if(senderIsAdmin) {
