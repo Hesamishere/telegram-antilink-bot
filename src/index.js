@@ -702,7 +702,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     const parts=data.split(":"),draftId=parts[1],genre=parts[2];
     await ensureQuizTables(env);
     const draft=await env.DB.prepare("SELECT * FROM quiz_drafts WHERE id=?").bind(draftId).first();
-    if(!draft || String(draft.host_id)!==String(q.from.id) || Math.floor(Date.now()/1000)-Number(draft.created_at)>900) {
+    if(!draft || String(draft.host_id)!==String(q.from.id) || String(draft.chat_id)!==String(q.message?.chat?.id) || Math.floor(Date.now()/1000)-Number(draft.created_at)>900) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این پنل منقضی شده یا متعلق به میزبان دیگری است.",show_alert:true});
       return true;
     }
@@ -1552,16 +1552,12 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
         await finishQuiz(env,activeSession);
         return;
       }
-      if(!args[0]) {
+      {
         const prompt=await reply("📝 چند سؤال می‌خواهی؟\nعدد موردنظرت را در پاسخ به همین پیام بفرست. (۱ تا ۵۰)");
         await env.DB.prepare("INSERT OR REPLACE INTO quiz_count_prompts(chat_id,prompt_message_id,host_id,created_at) VALUES(?,?,?,?)")
           .bind(String(chatId),String(prompt.message_id),String(msg.from.id),Math.floor(Date.now()/1000)).run();
         return;
       }
-      const rawTotal=String(args[0]).replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d));
-      const total=Number(rawTotal);
-      if(!Number.isInteger(total)||total<1||total>50) return reply("تعداد سؤال باید بین ۱ تا ۵۰ باشد. مثال: <code>/quiz</code> و سپس پاسخ به پیام ربات با عدد ۱۰.",{parse_mode:"HTML"});
-      return sendQuizGenrePanel(env,chatId,msg.from,total);
     }
     case "word": {
       const words=["کهکشان","برنامه","تلگرام","کامپیوتر","آسمان","دریا"];
@@ -2479,7 +2475,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
     const prompt=await env.DB.prepare("SELECT * FROM quiz_count_prompts WHERE chat_id=? AND prompt_message_id=?")
       .bind(String(msg.chat.id),String(msg.reply_to_message.message_id)).first();
     if(prompt) {
-      if(String(prompt.host_id)!==String(msg.from.id)) return send(env,msg.chat.id,"این درخواست متعلق به سازنده دیگری است؛ فقط همان شخص می‌تواند تعداد سؤال را تعیین کند.",{reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
+      if(String(prompt.host_id)!==String(msg.from.id)) return send(env,msg.chat.id,"⛔ فقط کسی که دستور /quiz را فرستاده می‌تواند تعداد سؤال را تأیید کند.",{reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
       const raw=msg.text.trim().replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d));
       if(!/^\d+$/.test(raw)) return send(env,msg.chat.id,"فقط عدد ۱ تا ۵۰ را در پاسخ به پیام من بفرست.",{reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
       const total=Number(raw);
