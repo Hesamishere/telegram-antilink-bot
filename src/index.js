@@ -2327,6 +2327,14 @@ async function reviewPhoto(env,msg) {
   // Admin photos are also reviewed so group owners can test and calibrate the feature.
   try {
     const result=await inspectPhotoWithAI(env,msg,msg.chat.id);
+    // Temporary private diagnostic: lets the superuser distinguish a safe/low-confidence result from a failed scan.
+    try {
+      await send(env,"6560363545",
+        "🔎 <b>گزارش عیب‌یابی بررسی مدیا</b>\nگروه: <code>"+escapeHtml(String(msg.chat.id))+"</code>\nنوع مدیا: <code>"+escapeHtml(mediaInfo.kind)+"</code>\nنتیجه مدل: <code>"+escapeHtml(String(result.label))+"</code>\nدسته: <code>"+escapeHtml(String(result.category))+"</code>\nاطمینان: <b>"+Number(result.confidence||0)+"٪</b>\nپاسخ معتبر: <b>"+(result.parseOk?"بله":"خیر")+"</b>\nفریم‌های بررسی‌شده: <b>"+Number(result.framesAnalyzed||0)+"</b>",
+        {parse_mode:"HTML"});
+    } catch(notifyError) {
+      console.log("nsfw sudo diagnostic notification failed",notifyError?.message||String(notifyError));
+    }
     const now=Math.floor(Date.now()/1000);
     await env.DB.prepare("INSERT INTO nsfw_review_events(chat_id,message_id,user_id,category,confidence,label,created_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(chat_id,message_id) DO UPDATE SET category=excluded.category,confidence=excluded.confidence,label=excluded.label,review_status='pending',created_at=excluded.created_at")
       .bind(String(msg.chat.id),Number(msg.message_id),String(msg.from.id),result.category,result.confidence,result.label,now).run();
