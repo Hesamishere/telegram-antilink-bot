@@ -2110,7 +2110,9 @@ async function inspectPhotoWithAI(env,msg,chatId) {
   const download=await fetch("https://api.telegram.org/file/bot"+env.BOT_TOKEN+"/"+file.file_path);
   if(!download.ok) throw new Error("Telegram media download failed: "+download.status);
   let bytes=new Uint8Array(await download.arrayBuffer());
-  if(bytes.length>20*1024*1024) throw new Error("Media exceeds Telegram Bot API's 20 MB download limit");
+  const isOriginalVideo=["video","animation","video_sticker"].includes(info.kind);
+  const maxBytes=isOriginalVideo?20*1024*1024:4*1024*1024;
+  if(bytes.length>maxBytes) throw new Error(isOriginalVideo?"Media exceeds Telegram Bot API's 20 MB download limit":"Image exceeds the 4 MB image-review limit");
 
   let frames=[];
   let scanNote="";
@@ -2160,11 +2162,28 @@ async function inspectPhotoWithAI(env,msg,chatId) {
     const mime=frame.second===null?defaultMime:"image/jpeg";
     content.push({type:"image_url",image_url:{url:"data:"+mime+";base64,"+bytesToBase64(frame.bytes)}});
   }
-  const result=await env.AI.run("@cf/meta/llama-3.2-11b-vision-instruct",{
-    messages:[{role:"user",content}],
-    max_tokens:100,
-    temperature:0
-  });
+  let result;
+  let aiError;
+  for(let attempt=0;attempt<2;attempt++) {
+    try {
+      result=await env.AI.run("@cf/meta/llama-3.2-11b-vision-instruct",{
+        messages:[{role:"user",content}],
+        max_tokens:100,
+        temperature:0
+      });
+      aiError=null;
+      break;
+    } catch(error) {
+      aiError=error;
+      const message=String(error?.message||error||"");
+      if(attempt===0 && /3030|internal server error|temporar|5\\d\\d/i.test(message)) {
+        await new Promise(resolve=>setTimeout(resolve,700));
+        continue;
+      }
+      break;
+    }
+  }
+  if(aiError) throw new Error("Workers AI model request failed after retry: "+String(aiError?.message||aiError));
   const rawValue=result?.response??result?.result??result?.output??result?.generated_text??"";
   const raw=(typeof rawValue==="string"?rawValue:JSON.stringify(rawValue??"")).trim();
   console.log("nsfw model raw output",raw.slice(0,1200));
@@ -2249,7 +2268,7 @@ async function reviewPhoto(env,msg) {
     await send(env,target,text,extra);
   } catch(e) {
     const rawError=String(e?.message||e||"Unknown error");
-    console.log("nsfw photo review error",e?.stack||rawError);
+    console.log("nsfw media review error",e?.stack||rawError);
     // Keep diagnostics useful without exposing bot credentials or long URLs in group reports.
     const safeError=rawError
       .replaceAll(String(env.BOT_TOKEN||""),"[BOT_TOKEN]")
