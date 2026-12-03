@@ -2085,16 +2085,19 @@ async function extractNsfwVideoFrames(env, videoBytes, duration) {
   if (!env.MEDIA?.input) throw new Error("Cloudflare Media Transformations binding (MEDIA) is not configured");
   const times = nsfwSampleTimes(duration);
   const frames = [];
-  for (const second of times) {
-    const stream = new Response(videoBytes).body;
-    const transformed = env.MEDIA.input(stream)
-      .transform({ width: 512, height: 512, fit: "contain" })
-      .output({ mode: "frame", time: second + "s", format: "jpg" });
-    const response = await transformed.response();
-    if (!response.ok) throw new Error("Cloudflare frame extraction failed: " + response.status);
-    const frame = new Uint8Array(await response.arrayBuffer());
-    if (!frame.length) throw new Error("Cloudflare returned an empty video frame");
-    frames.push({ second, bytes: frame });
+  for (let offset = 0; offset < times.length; offset += 5) {
+    const batch = await Promise.all(times.slice(offset, offset + 5).map(async second => {
+      const stream = new Response(videoBytes).body;
+      const transformed = env.MEDIA.input(stream)
+        .transform({ width: 512, height: 512, fit: "contain" })
+        .output({ mode: "frame", time: second + "s", format: "jpg" });
+      const response = await transformed.response();
+      if (!response.ok) throw new Error("Cloudflare frame extraction failed: " + response.status);
+      const frame = new Uint8Array(await response.arrayBuffer());
+      if (!frame.length) throw new Error("Cloudflare returned an empty video frame");
+      return { second, bytes: frame };
+    }));
+    frames.push(...batch);
   }
   return frames;
 }
