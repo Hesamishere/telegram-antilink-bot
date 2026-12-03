@@ -21,8 +21,10 @@ async function ensureTable(env) {
     id TEXT PRIMARY KEY, chat_id TEXT NOT NULL, creator_id TEXT NOT NULL, creator_name TEXT NOT NULL,
     players_json TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'open',
     state_json TEXT NOT NULL DEFAULT '{}', winner_name TEXT, announcement_message_id INTEGER,
-    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, started_at INTEGER, finished_at INTEGER
+    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, started_at INTEGER, finished_at INTEGER,
+    winner_notified INTEGER NOT NULL DEFAULT 0
   )`).run();
+  try { await env.DB.prepare("ALTER TABLE arena_sessions ADD COLUMN winner_notified INTEGER NOT NULL DEFAULT 0").run(); } catch {}
 }
 async function createSession(env,chatId,creator,origin,channel=false) {
   await ensureTable(env);
@@ -73,6 +75,25 @@ function response(data,status,origin) {
   }});
 }
 async function loadRow(env,id) { return env.DB.prepare("SELECT * FROM arena_sessions WHERE id=?").bind(id).first(); }
+async function notifyArenaWinner(env,row) {
+  const claim=await env.DB.prepare("UPDATE arena_sessions SET winner_notified=-1 WHERE id=? AND status='finished' AND winner_notified=0").bind(row.id).run();
+  if(!claim.meta||claim.meta.changes!==1)return;
+  try {
+    const message="🏆 <b>برنده Arena!</b>\\n\\n🎉 <b>"+esc(row.winner_name)+"</b> برنده این دور شد!\\n\\n🏟️ پخش زنده بازی به پایان رسید.";
+    const link=await launchLink(env,row.id,APP_URL.replace(/\\/$/,""));
+    const markup={inline_keyboard:[[{text:"🏟️ مشاهده نتیجه Arena",url:link}]]};
+    try {
+      if(!row.announcement_message_id)throw new Error("Original announcement message is missing");
+      await tg(env,"editMessageText",{chat_id:row.chat_id,message_id:row.announcement_message_id,text:message,parse_mode:"HTML",reply_markup:markup});
+    } catch {
+      await tg(env,"sendMessage",{chat_id:row.chat_id,text:message,parse_mode:"HTML",reply_markup:markup});
+    }
+    await env.DB.prepare("UPDATE arena_sessions SET winner_notified=1 WHERE id=?").bind(row.id).run();
+  } catch(error) {
+    await env.DB.prepare("UPDATE arena_sessions SET winner_notified=0 WHERE id=? AND winner_notified=-1").bind(row.id).run();
+    throw error;
+  }
+}
 function parseJson(s,fallback) { try{return JSON.parse(s||"");}catch{return fallback;} }
 export async function handleArenaApi(request,env) {
   const origin=request.headers.get("Origin")||"";
@@ -88,6 +109,7 @@ export async function handleArenaApi(request,env) {
       const id=(url.searchParams.get("id")||"").replace(/[^a-f0-9]/gi,"").slice(0,40);
       if(!id)return response({error:"شناسه Arena نامعتبر است."},400,origin);
       let row=await loadRow(env,id);if(!row)return response({error:"Arena پیدا نشد."},404,origin);
+      if(row.status==="finished"&&Number(row.winner_notified||0)===0) { try { await notifyArenaWinner(env,row); row=await loadRow(env,id); } catch(error) { console.log("arena winner notification retry failed",error?.message||String(error)); } }
       if(String(row.creator_id)==="0") {
         const member=await tg(env,"getChatMember",{chat_id:row.chat_id,user_id:user.id}).catch(()=>null);
         if(!member||!["administrator","creator"].includes(member.status))return response({error:"فقط ادمین کانال می‌تواند Arena را مدیریت کند."},403,origin);
@@ -141,15 +163,11 @@ export async function handleArenaApi(request,env) {
         const result=await env.DB.prepare("UPDATE arena_sessions SET status='finished',winner_name=?,players_json='[]',state_json=?,finished_at=?,updated_at=? WHERE id=? AND status='running'")
           .bind(winnerName,JSON.stringify({...finalState,updatedAt:Date.now()}),now,now,id).run();
         if(!result.meta||result.meta.changes!==1)return response({error:"نتیجه قبلاً ثبت شده است."},409,origin);
-        const message="🏆 <b>برنده Arena!</b>\n\n🎉 <b>"+esc(winnerName)+"</b> برنده این دور شد!\n\n🏟️ پخش زنده بازی به پایان رسید.";
-        const link=await launchLink(env,id,new URL(request.url).origin);
-        const markup={inline_keyboard:[[{text:"🏟️ مشاهده نتیجه Arena",url:link}]]};
-        try {
-          await tg(env,"editMessageText",{chat_id:row.chat_id,message_id:row.announcement_message_id,text:message,parse_mode:"HTML",reply_markup:markup});
-        } catch {
-          await tg(env,"sendMessage",{chat_id:row.chat_id,text:message,parse_mode:"HTML",reply_markup:markup});
-        }
-        return response({ok:true,winnerName},200,origin);
+        const finishedRow=await loadRow(env,id);
+        let notificationPending=false;
+        try { await notifyArenaWinner(env,finishedRow); }
+        catch(error) { notificationPending=true; console.log("arena winner notification failed",error?.message||String(error)); }
+        return response({ok:true,winnerName,notificationPending},200,origin);
       }
     }
     return response({error:"مسیر پیدا نشد."},404,origin);
