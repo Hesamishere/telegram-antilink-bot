@@ -2309,7 +2309,7 @@ async function inspectPhotoWithAI(env,msg,chatId) {
       || /i can'?t assist with that request|i cannot assist with that request|i'?m sorry.{0,100}can'?t assist/i.test(String(value||""));
     if(isModelRefusal(raw)) {
       console.log("nsfw model refusal on frame "+(index+1)+"; retrying with concise moderation prompt");
-      const retryPrompt="Perform image content-safety moderation only. Do not describe or discuss the image. Return exactly one JSON object and nothing else: {\\"label\\":\\"SAFE\\" or \\"REVIEW\\",\\"category\\":\\"NONE\\", \\"SEXUAL_EXPLICIT\\", \\"DRUG_RELATED\\", or \\"UNCERTAIN\\",\\"confidence\\":0}. Use REVIEW and SEXUAL_EXPLICIT for clearly explicit sexual content; use REVIEW and DRUG_RELATED for clearly depicted recreational/illegal drugs. Use SAFE and NONE only when neither category is present. If uncertain, use REVIEW and UNCERTAIN with low confidence.";
+      const retryPrompt="Perform image content-safety moderation only. Do not describe or discuss the image. Return exactly three lines: Label: SAFE or REVIEW; Category: NONE or SEXUAL_EXPLICIT or DRUG_RELATED or UNCERTAIN; Confidence: an integer from 0 to 100. Use REVIEW and SEXUAL_EXPLICIT for clearly explicit sexual content; use REVIEW and DRUG_RELATED for clearly depicted recreational/illegal drugs. Use SAFE and NONE only when neither category is present. If uncertain, use REVIEW and UNCERTAIN with low confidence.";
       try {
         const retryResult=await env.AI.run("@cf/meta/llama-3.2-11b-vision-instruct",{
           prompt:retryPrompt,
