@@ -1214,6 +1214,22 @@ async function warnAndDelete(env,ctx,chatId,user,reason,markup) {
   await audit(env,chatId,"اخطار برای "+user.id+": "+reason+" ("+count+")");
   ctx.waitUntil((async()=>{await new Promise(resolve=>setTimeout(resolve,20000));try{await tg(env,"deleteMessage",{chat_id:chatId,message_id:sent.message_id});}catch{}})());
 }
+
+async function sendQuizGenrePanel(env,chatId,from,total) {
+  const active=await env.DB.prepare("SELECT id FROM quiz_sessions WHERE chat_id=? AND status='active' LIMIT 1").bind(String(chatId)).first();
+  if(active) return send(env,chatId,"⚠️ یک مسابقه در این گروه در حال برگزاری است. اول همان مسابقه را تمام کنید.");
+  const draftId=Array.from(crypto.getRandomValues(new Uint8Array(5)),b=>b.toString(16).padStart(2,"0")).join("");
+  const hostName=from.first_name||from.username||"میزبان";
+  await env.DB.prepare("INSERT INTO quiz_drafts(id,chat_id,host_id,host_name,total_questions,created_at) VALUES(?,?,?,?,?,?)")
+    .bind(draftId,String(chatId),String(from.id),hostName,total,Math.floor(Date.now()/1000)).run();
+  const keyboard=[];
+  for(let i=0;i<QUIZ_GENRES.length;i+=2) keyboard.push(QUIZ_GENRES.slice(i,i+2).map(g=>({text:g[2]+" "+g[1],callback_data:"qg:"+draftId+":"+g[0]})));
+  keyboard.push([{text:"🎲 ترکیبی از همه ژانرها",callback_data:"qg:"+draftId+":mixed"}]);
+  return send(env,chatId,"🗂 <b>انتخاب ژانر مسابقه</b>\n\n📚 تعداد سؤال‌ها: <b>"+total+"</b>\n🎙 میزبان: "+mention(from)+"\n\nکدام موضوع را برای مسابقه انتخاب می‌کنی؟",{
+    parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}
+  });
+}
+
 async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
   const chatId = msg.chat.id;
   const reply = (text, extra = {}) => send(env, chatId, text, {
@@ -1535,21 +1551,16 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
         await finishQuiz(env,activeSession);
         return;
       }
-      const rawTotal=String(args[0]||"10").replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d));
+      if(!args[0]) {
+        const prompt=await reply("📝 چند سؤال می‌خواهی؟\nعدد موردنظرت را در پاسخ به همین پیام بفرست. (۱ تا ۵۰)");
+        await env.DB.prepare("INSERT OR REPLACE INTO quiz_count_prompts(chat_id,prompt_message_id,host_id,created_at) VALUES(?,?,?,?)")
+          .bind(String(chatId),String(prompt.message_id),String(msg.from.id),Math.floor(Date.now()/1000)).run();
+        return;
+      }
+      const rawTotal=String(args[0]).replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d));
       const total=Number(rawTotal);
-      if(!Number.isInteger(total)||total<1||total>50) return reply("تعداد سؤال باید بین ۱ تا ۵۰ باشد. مثال: <code>/quiz 10</code>",{parse_mode:"HTML"});
-      const active=await env.DB.prepare("SELECT id FROM quiz_sessions WHERE chat_id=? AND status='active' LIMIT 1").bind(String(chatId)).first();
-      if(active) return reply("⚠️ یک مسابقه در این گروه در حال برگزاری است. اول همان مسابقه را تمام کنید.");
-      const draftId=Array.from(crypto.getRandomValues(new Uint8Array(5)),b=>b.toString(16).padStart(2,"0")).join("");
-      const hostName=msg.from.first_name||msg.from.username||"میزبان";
-      await env.DB.prepare("INSERT INTO quiz_drafts(id,chat_id,host_id,host_name,total_questions,created_at) VALUES(?,?,?,?,?,?)")
-        .bind(draftId,String(chatId),String(msg.from.id),hostName,total,Math.floor(Date.now()/1000)).run();
-      const keyboard=[];
-      for(let i=0;i<QUIZ_GENRES.length;i+=2) keyboard.push(QUIZ_GENRES.slice(i,i+2).map(g=>({text:g[2]+" "+g[1],callback_data:"qg:"+draftId+":"+g[0]})));
-      keyboard.push([{text:"🎲 ترکیبی از همه ژانرها",callback_data:"qg:"+draftId+":mixed"}]);
-      return reply("🗂 <b>انتخاب ژانر مسابقه</b>\n\n📚 تعداد سؤال‌ها: <b>"+total+"</b>\n🎙 میزبان: "+mention(msg.from)+"\n\nکدام موضوع را برای مسابقه انتخاب می‌کنی؟",{
-        parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}
-      });
+      if(!Number.isInteger(total)||total<1||total>50) return reply("تعداد سؤال باید بین ۱ تا ۵۰ باشد. مثال: <code>/quiz</code> و سپس پاسخ به پیام ربات با عدد ۱۰.",{parse_mode:"HTML"});
+      return sendQuizGenrePanel(env,chatId,msg.from,total);
     }
     case "word": {
       const words=["کهکشان","برنامه","تلگرام","کامپیوتر","آسمان","دریا"];
@@ -2462,6 +2473,20 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   try { await rememberGroupUser(env, msg); }
   catch (e) { console.log("remember user error", e?.message || String(e)); }
   try { await recordGroupMessage(env,msg); } catch(e) { console.log("stats record error",e?.message||String(e)); }
+  // Accept a question count only as a reply to this bot's pending quiz prompt.
+  if(msg.from && !msg.from.is_bot && msg.reply_to_message?.from?.is_bot && msg.text?.trim()) {
+    const prompt=await env.DB.prepare("SELECT * FROM quiz_count_prompts WHERE chat_id=? AND prompt_message_id=?")
+      .bind(String(msg.chat.id),String(msg.reply_to_message.message_id)).first();
+    if(prompt) {
+      if(String(prompt.host_id)!==String(msg.from.id)) return send(env,msg.chat.id,"این درخواست متعلق به سازنده دیگری است؛ فقط همان شخص می‌تواند تعداد سؤال را تعیین کند.",{reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
+      const raw=msg.text.trim().replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d));
+      if(!/^\\d+$/.test(raw)) return send(env,msg.chat.id,"فقط عدد ۱ تا ۵۰ را در پاسخ به پیام من بفرست.",{reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
+      const total=Number(raw);
+      if(!Number.isInteger(total)||total<1||total>50) return send(env,msg.chat.id,"تعداد سؤال باید بین ۱ تا ۵۰ باشد. دوباره عدد درست را در پاسخ به پیام من بفرست.",{reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
+      await env.DB.prepare("DELETE FROM quiz_count_prompts WHERE chat_id=? AND prompt_message_id=?").bind(String(msg.chat.id),String(msg.reply_to_message.message_id)).run();
+      return sendQuizGenrePanel(env,msg.chat.id,msg.from,total);
+    }
+  }
   const cmd = commandOf(msg.text || "");
   if (cmd) return handleCommand(env, ctx, msg, cmd, new URL(webhookUrl).origin);
   if(msg.from && !msg.from.is_bot && msg.text) {
