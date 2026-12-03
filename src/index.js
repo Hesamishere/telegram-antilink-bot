@@ -2061,7 +2061,10 @@ function nsfwMediaInfo(msg) {
   if (msg.animation?.file_id) return { media: msg.animation, kind: "animation", duration: Number(msg.animation.duration || 0) };
   if (msg.sticker?.file_id) {
     if (msg.sticker.is_video) return { media: msg.sticker, kind: "video_sticker", duration: 3 };
-    if (msg.sticker.is_animated) return { media: msg.sticker.thumbnail || msg.sticker.thumb || msg.sticker, kind: "tgs_sticker" };
+    if (msg.sticker.is_animated) {
+      const thumbnail=msg.sticker.thumbnail || msg.sticker.thumb;
+      return thumbnail?.file_id ? { media: thumbnail, kind: "tgs_sticker" } : null;
+    }
     return { media: msg.sticker, kind: "static_sticker" };
   }
   if (msg.document?.file_id && /^image\/gif$/i.test(msg.document.mime_type || "")) {
@@ -2111,7 +2114,10 @@ async function inspectPhotoWithAI(env,msg,chatId) {
   const isVideoLike=["video","animation","video_sticker"].includes(info.kind);
   if(isVideoLike) {
     let duration=Number(info.duration)||0;
-    if(!duration && info.kind==="animation") duration=10;
+    if(!duration && info.kind==="animation") {
+      duration=1;
+      scanNote="مدت GIF در پیام مشخص نبود؛ فقط فریم آغازین بررسی شد.";
+    }
     if(!duration && info.kind==="video_sticker") duration=3;
     if(!duration) throw new Error("Telegram did not provide the animation duration");
     if(duration>600) throw new Error("Video is longer than Cloudflare Media Transformations' 10-minute limit");
