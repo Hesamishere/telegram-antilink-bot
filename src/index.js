@@ -2321,7 +2321,8 @@ async function inspectPhotoWithAI(env,msg,chatId) {
     // Accept labelled Markdown and prose-style classifications returned by the vision model.
     if(!parsed) {
       const labelMatch=raw.match(/(?:label|content\\s+classification|classification)\\s*[:*]+\\s*(SAFE|REVIEW)\\b/i)
-        || raw.match(/classif(?:y|ies|ied)\\s+(?:it\\s+)?as\\s+[*_\\s]*(SAFE|REVIEW)\\b/i);
+        || raw.match(/classif(?:y|ies|ied)\\s+(?:it\\s+)?as\\s+[*_\\s]*(SAFE|REVIEW)\\b/i)
+        || ( /\\breview\\s+required\\b/i.test(raw) ? ["Review Required","REVIEW"] : null );
       const categoryMatch=raw.match(/category\\s*[:*]+\\s*(NONE|SEXUAL_EXPLICIT|DRUG_RELATED|UNCERTAIN)\\b/i)
         || raw.match(/category\\s+(?:of|is|:)\\s+[*_\\s]*(NONE|SEXUAL_EXPLICIT|DRUG_RELATED|UNCERTAIN)\\b/i)
         || raw.match(/containing\\s+[*_\\s]*(SEXUAL_EXPLICIT|DRUG_RELATED|UNCERTAIN)\\b/i);
