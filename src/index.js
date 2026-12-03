@@ -1434,6 +1434,15 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
     }
     case "quiz": {
       if(!["group","supergroup"].includes(msg.chat.type)) return reply("این بازی فقط داخل گروه قابل اجراست.");
+      await ensureQuizTables(env);
+      const quizAction=String(args[0]||"").trim().toLowerCase();
+      if(["end","stop","پایان","توقف","تمام"].includes(quizAction)) {
+        const activeSession=await env.DB.prepare("SELECT * FROM quiz_sessions WHERE chat_id=? AND status='active' ORDER BY created_at DESC LIMIT 1").bind(String(chatId)).first();
+        if(!activeSession) return reply("ℹ️ مسابقه فعالی برای پایان دادن وجود ندارد.");
+        if(String(activeSession.host_id)!==String(msg.from.id) && !(await isAdmin(env,chatId,msg.from.id))) return reply("⛔ فقط میزبان مسابقه یا ادمین گروه می‌تواند مسابقه را تمام کند.");
+        await finishQuiz(env,activeSession);
+        return;
+      }
       const rawTotal=String(args[0]||"10").replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d));
       const total=Number(rawTotal);
       if(!Number.isInteger(total)||total<1||total>50) return reply("تعداد سؤال باید بین ۱ تا ۵۰ باشد. مثال: <code>/quiz 10</code>",{parse_mode:"HTML"});
