@@ -529,6 +529,16 @@ async function handleFeatureCallback(env,update,webhookUrl) {
   const q=update.callback_query;
   if (!q?.data) return false;
   const data=q.data;
+  if(data.startsWith("q:")) {
+    const parts=data.split(":"), qi=Number(parts[1]), choice=Number(parts[2]);
+    const questions=[["کدام سیاره به سیاره سرخ معروف است؟",["مریخ","زهره","مشتری"],0],["بزرگ‌ترین اقیانوس جهان کدام است؟",["اطلس","آرام","هند"],1],["HTML مخفف چیست؟",["HyperText Markup Language","High Transfer Machine Language","Home Tool Markup Language"],0]];
+    const item=questions[qi];
+    if(!item||!Number.isInteger(choice)||choice<0||choice>=item[1].length) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این سؤال معتبر نیست.",show_alert:true}); return true; }
+    if(choice!==item[2]) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این گزینه درست نیست؛ دوباره امتحان کن."}); return true; }
+    await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"درست گفتی! 🎉"});
+    try { await tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:"🏆 پاسخ درست: "+item[1][item[2]]+"\nبرنده: "+mention(q.from),parse_mode:"HTML"}); } catch {}
+    return true;
+  }
   if(data.startsWith("menu:")) {
     const action=data.slice(5), chatId=q.message?.chat?.id;
     await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
@@ -1170,14 +1180,14 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
     }
     case "quiz": {
       const questions=[["کدام سیاره به سیاره سرخ معروف است؟",["مریخ","زهره","مشتری"],0],["بزرگ‌ترین اقیانوس جهان کدام است؟",["اطلس","آرام","هند"],1],["HTML مخفف چیست؟",["HyperText Markup Language","High Transfer Machine Language","Home Tool Markup Language"],0]];
-      const q=questions[randomIndex(questions.length)];
-      return reply("🧠 <b>سؤال گروهی</b>\n\n"+q[0]+"\n\n"+q[1].map((v,i)=>(i+1)+") "+v).join("\n")+"\n\nپاسخ: "+q[1][q[2]],{parse_mode:"HTML"});
+      const qi=randomIndex(questions.length), q=questions[qi];
+      return reply("🧠 <b>سؤال گروهی</b>\n\n"+q[0],{parse_mode:"HTML",reply_markup:{inline_keyboard:q[1].map((v,i)=>[{text:v,callback_data:"q:"+qi+":"+i}])}});
     }
     case "word": {
       const words=["کهکشان","برنامه","تلگرام","کامپیوتر","آسمان","دریا"];
       const word=words[randomIndex(words.length)];
       const scrambled=[...word].sort(()=>Math.random()-0.5).join(" ");
-      return reply("🔤 <b>حدس کلمه</b>\n\nحروف را مرتب کن:\n<code>"+escapeHtml(scrambled)+"</code>\n\nجواب را در گروه بفرست؛ پاسخ: "+word,{parse_mode:"HTML"});
+      return reply("🔤 <b>حدس کلمه</b>\n\nحروف را مرتب کن:\n<code>"+escapeHtml(scrambled)+"</code>\n\nاولین نفری که کلمه را درست حدس بزند برنده است!",{parse_mode:"HTML"});
     }
     case "leaderboard": {
       const top=await env.DB.prepare("SELECT user_id,messages FROM group_stats WHERE chat_id=? ORDER BY messages DESC LIMIT 10").bind(String(chatId)).all();
