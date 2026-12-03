@@ -2391,8 +2391,16 @@ async function reviewPhoto(env,msg) {
     if(String(target)===String(msg.chat.id)) extra.reply_parameters={message_id:msg.message_id,allow_sending_without_reply:true};
     await send(env,target,text,extra);
   } catch(e) {
-    // Technical failures are logged only; never send a warning for every media item.
-    console.log("nsfw media review error",e?.stack||e?.message||String(e));
+    // Low-confidence and safe results remain silent. Only technical failures are sent privately to the configured superuser.
+    const detail=String(e?.message||e||"Unknown error").slice(0,700);
+    console.log("nsfw media review error",e?.stack||detail);
+    try {
+      await send(env,"6560363545",
+        "⚠️ <b>خطای فنی بررسی مدیا</b>\nگروه: <code>"+escapeHtml(String(msg.chat.id))+"</code>\nپیام: <code>"+escapeHtml(String(msg.message_id))+"</code>\nفرستنده: "+escapeHtml(msg.from?.username||msg.from?.first_name||"نامشخص")+"\nخطا: <code>"+escapeHtml(detail)+"</code>",
+        {parse_mode:"HTML"});
+    } catch(notifyError) {
+      console.log("nsfw sudo diagnostic notification failed",notifyError?.message||String(notifyError));
+    }
   }
 }
 async function moderate(env, ctx, msg) {
