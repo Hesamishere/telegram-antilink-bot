@@ -60,16 +60,9 @@ async function adminOnly(env, msg) {
   // Anonymous administrators post on behalf of the group itself.
   if (msg.sender_chat && String(msg.sender_chat.id) === String(msg.chat.id)) return true;
   if (!msg.from || !["group","supergroup"].includes(msg.chat?.type)) return false;
-  // Do not apply the bot's global superuser bypass here: these commands
-  // must be limited to actual administrators of this specific group.
-  try {
-    const member = await tg(env, "getChatMember", { chat_id: msg.chat.id, user_id: msg.from.id });
-    return ["administrator","creator"].includes(member.status);
-  } catch {
-    return false;
-  }
+  // The configured bot sudo user has admin privileges in every group.
+  return isAdmin(env, msg.chat.id, msg.from.id);
 }
-
 function mention(user) {
   const name = [user.first_name, user.last_name].filter(Boolean).join(" ") || "کاربر";
   return `<a href="tg://openmessage?user_id=${user.id}">${escapeHtml(name)}</a>`;
