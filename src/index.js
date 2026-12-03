@@ -532,16 +532,20 @@ function mediaSettingsKeyboard(cfg) {
   const punishmentLabel={ban:"بن دائمی",mute_forever:"میوت دائمی",mute_timed:"میوت زمان‌دار"};
   const durationLabel={3600:"۱ ساعت",21600:"۶ ساعت",43200:"۱۲ ساعت",86400:"۱ روز",604800:"۷ روز",2592000:"۳۰ روز"};
   return {inline_keyboard:[
-    [{text:"رفتار فعلی: "+(actionLabel[action]||actionLabel.report),callback_data:"media:status"}],
     [{text:(action==="report"?"✅ ":"")+"فقط گزارش",callback_data:"media:action:report"},{text:(action==="delete"?"✅ ":"")+"حذف",callback_data:"media:action:delete"}],
     [{text:(action==="delete_restrict"?"✅ ":"")+"حذف + محدودیت",callback_data:"media:action:delete_restrict"}],
-    [{text:"نوع محدودیت: "+(punishmentLabel[punishment]||punishmentLabel.ban),callback_data:"media:status"}],
     [{text:(punishment==="ban"?"✅ ":"")+"بن دائمی",callback_data:"media:punishment:ban"},{text:(punishment==="mute_forever"?"✅ ":"")+"میوت دائمی",callback_data:"media:punishment:mute_forever"}],
     [{text:(punishment==="mute_timed"?"✅ ":"")+"میوت زمان‌دار",callback_data:"media:punishment:mute_timed"}],
-    [{text:"مدت میوت: "+durationLabel[duration],callback_data:"media:status"}],
     [3600,21600,43200,86400,604800,2592000].map(v=>({text:(v===duration?"✅ ":"")+durationLabel[v],callback_data:"media:duration:"+v})),
     [{text:"⬅️ بازگشت به بررسی هوشمند عکس",callback_data:"nsfw:home"}]
   ]};
+}
+function mediaSettingsText(cfg) {
+  const actionLabel={report:"فقط گزارش",delete:"حذف مدیا",delete_restrict:"حذف + محدودیت"};
+  const punishmentLabel={ban:"بن دائمی",mute_forever:"میوت دائمی",mute_timed:"میوت زمان‌دار"};
+  const durationLabel={3600:"۱ ساعت",21600:"۶ ساعت",43200:"۱۲ ساعت",86400:"۱ روز",604800:"۷ روز",2592000:"۳۰ روز"};
+  const duration=[3600,21600,43200,86400,604800,2592000].includes(Number(cfg.media_duration))?Number(cfg.media_duration):86400;
+  return "🧰 <b>مدیریت مدیا</b>\n\nرفتار فعلی: <b>"+(actionLabel[cfg.media_action||"report"]||actionLabel.report)+"</b>\nنوع محدودیت: <b>"+(punishmentLabel[cfg.media_punishment||"ban"]||punishmentLabel.ban)+"</b>\nمدت میوت: <b>"+durationLabel[duration]+"</b>\n\nتنظیمات فقط برای تصاویر بررسی‌شده توسط هوش مصنوعی اعمال می‌شود.";
 }
 function locksKeyboard(cfg) {
   const items=[["can_send_messages","متن"],["can_send_photos","عکس"],["can_send_videos","ویدئو"],["can_send_audios","صوت"],["can_send_documents","فایل"],["can_send_polls","نظرسنجی"],["can_send_other_messages","استیکر و گیف"],["can_add_web_page_previews","پیش‌نمایش لینک"],["can_invite_users","دعوت عضو"]];
@@ -724,12 +728,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     if(data==="p:home") {
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"⚙️ پنل مدیریت گروه",reply_markup:panelKeyboard(cfg)});
     } else if(data==="nsfw:media") {
-      const action=cfg.media_action||"report", punishment=cfg.media_punishment||"ban";
-      const duration=[3600,21600,43200,86400,604800,2592000].includes(Number(cfg.media_duration))?Number(cfg.media_duration):86400;
-      const actionLabel={report:"فقط گزارش",delete:"حذف مدیا",delete_restrict:"حذف + محدودیت"};
-      const punishmentLabel={ban:"بن دائمی",mute_forever:"میوت دائمی",mute_timed:"میوت زمان‌دار"};
-      const durationLabel={3600:"۱ ساعت",21600:"۶ ساعت",43200:"۱۲ ساعت",86400:"۱ روز",604800:"۷ روز",2592000:"۳۰ روز"};
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🧰 <b>مدیریت مدیا</b>\n\nاین تنظیمات برای عکس‌های مشکوکی است که بررسی هوشمند شناسایی می‌کند.\n\nرفتار فعلی: <b>"+actionLabel[action]+"</b>\nمحدودیت: <b>"+punishmentLabel[punishment]+"</b>\nمدت: <b>"+durationLabel[duration]+"</b>\n\nبرای محدودکردن کاربر، گزینه «حذف + محدودیت» را انتخاب کن.",parse_mode:"HTML",reply_markup:mediaSettingsKeyboard(cfg)});
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:mediaSettingsText(cfg),parse_mode:"HTML",reply_markup:mediaSettingsKeyboard(cfg)});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="nsfw:home") {
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🧪 <b>تنظیمات بررسی هوشمند عکس</b>\n\nحساسیت فعلی: <b>"+([25,50,75,100].includes(Number(cfg.nsfw_sensitivity))?Number(cfg.nsfw_sensitivity):50)+"٪</b>\nعدد بالاتر یعنی تصاویر بیشتری برای بررسی گزارش می‌شوند.",parse_mode:"HTML",reply_markup:nsfwSettingsKeyboard(cfg)});
@@ -739,10 +738,12 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       if(parts[1]==="action" && ["report","delete","delete_restrict"].includes(parts[2])) cfg.media_action=parts[2];
       else if(parts[1]==="punishment" && ["ban","mute_forever","mute_timed"].includes(parts[2])) cfg.media_punishment=parts[2];
       else if(parts[1]==="duration" && [3600,21600,43200,86400,604800,2592000].includes(Number(parts[2]))) cfg.media_duration=Number(parts[2]);
-      else if(parts[1]!=="status") { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"گزینه نامعتبر است.",show_alert:true}); return true; }
-      if(parts[1]!=="status") await saveConfig(env,chatId,cfg);
-      await tg(env,"editMessageReplyMarkup",{chat_id:chatId,message_id:q.message.message_id,reply_markup:mediaSettingsKeyboard(cfg)});
-      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:parts[1]==="status"?"": "تنظیم ذخیره شد."}); return true;
+      else { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"گزینه نامعتبر است.",show_alert:true}); return true; }
+      await saveConfig(env,chatId,cfg);
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"تنظیم ذخیره شد."});
+      try { await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:mediaSettingsText(cfg),parse_mode:"HTML",reply_markup:mediaSettingsKeyboard(cfg)}); }
+      catch(e) { if(!String(e?.message||e).toLowerCase().includes("message is not modified")) throw e; }
+      return true;
     } else if(data==="p:nsfw_review") {
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🧪 <b>تنظیمات بررسی هوشمند عکس</b>\n\nحساسیت فعلی: <b>"+( [25,50,75,100].includes(Number(cfg.nsfw_sensitivity))?Number(cfg.nsfw_sensitivity):50 )+"٪</b>\nعدد بالاتر یعنی تصاویر بیشتری برای بررسی گزارش می‌شوند.",parse_mode:"HTML",reply_markup:nsfwSettingsKeyboard(cfg)});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
