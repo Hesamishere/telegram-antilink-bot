@@ -2103,7 +2103,7 @@ async function inspectPhotoWithAI(env,msg,chatId) {
   if(!file?.file_path) throw new Error("Telegram did not return a file path");
   const download=await fetch("https://api.telegram.org/file/bot"+env.BOT_TOKEN+"/"+file.file_path);
   if(!download.ok) throw new Error("Telegram media download failed: "+download.status);
-  const bytes=new Uint8Array(await download.arrayBuffer());
+  let bytes=new Uint8Array(await download.arrayBuffer());
   if(bytes.length>20*1024*1024) throw new Error("Media exceeds Telegram Bot API's 20 MB download limit");
 
   let frames=[];
@@ -2114,7 +2114,21 @@ async function inspectPhotoWithAI(env,msg,chatId) {
     if(!duration && info.kind==="animation") duration=10;
     if(!duration && info.kind==="video_sticker") duration=3;
     if(!duration) throw new Error("Telegram did not provide the animation duration");
-    frames=await extractNsfwVideoFrames(env,bytes,duration);
+    if(duration>600) throw new Error("Video is longer than Cloudflare Media Transformations' 10-minute limit");
+    try {
+      frames=await extractNsfwVideoFrames(env,bytes,duration);
+    } catch(error) {
+      const thumbnail=info.kind==="video_sticker"?(msg.sticker.thumbnail||msg.sticker.thumb):null;
+      if(!thumbnail?.file_id) throw error;
+      const thumbFile=await tg(env,"getFile",{file_id:thumbnail.file_id});
+      if(!thumbFile?.file_path) throw error;
+      const thumbResponse=await fetch("https://api.telegram.org/file/bot"+env.BOT_TOKEN+"/"+thumbFile.file_path);
+      if(!thumbResponse.ok) throw error;
+      bytes=new Uint8Array(await thumbResponse.arrayBuffer());
+      file.file_path=thumbFile.file_path;
+      frames=[{second:null,bytes}];
+      scanNote="استخراج فریم از استیکر ویدیویی ممکن نشد؛ فقط تصویر بندانگشتی بررسی شد.";
+    }
   } else {
     frames=[{second:null,bytes}];
     if(info.kind==="tgs_sticker") scanNote="استیکر متحرک TGS: فقط تصویر بندانگشتی قابل بررسی بود.";
@@ -2216,9 +2230,9 @@ async function reviewPhoto(env,msg) {
        }
      }
      const status=!result.parseOk?"⚠️ پاسخ مدل قابل‌خواندن نبود؛ نتیجه نامعتبر است":"🟠 مورد مشکوک شناسایی شد";
-    const frameLine=result.framesAnalyzed>1?"\\nفریم‌های بررسی‌شده: "+result.framesAnalyzed:"";
-    const noteLine=result.scanNote?"\\nنکته: "+escapeHtml(result.scanNote):"";
-    const text="🧪 <b>گزارش بررسی هوشمند مدیا</b>\\n"+status+"\\nدسته: "+categoryNames[result.category]+"\\nاطمینان مدل: "+result.confidence+"٪"+frameLine+noteLine+"\\nفرستنده: "+mention(msg.from)+"\\nاقدام: "+escapeHtml(actionStatus);
+    const frameLine=result.framesAnalyzed>1?"\nفریم‌های بررسی‌شده: "+result.framesAnalyzed:"";
+    const noteLine=result.scanNote?"\nنکته: "+escapeHtml(result.scanNote):"";
+    const text="🧪 <b>گزارش بررسی هوشمند مدیا</b>\n"+status+"\nدسته: "+categoryNames[result.category]+"\nاطمینان مدل: "+result.confidence+"٪"+frameLine+noteLine+"\nفرستنده: "+mention(msg.from)+"\nاقدام: "+escapeHtml(actionStatus);
     const target=cfg.audit_channel||msg.chat.id;
     const keyboard={inline_keyboard:[[{text:"✅ تشخیص درست بود",callback_data:"nr:"+msg.chat.id+":"+msg.message_id+":ok"},{text:"❌ تشخیص اشتباه بود",callback_data:"nr:"+msg.chat.id+":"+msg.message_id+":wrong"}]]};
     const extra={parse_mode:"HTML",reply_markup:keyboard};
