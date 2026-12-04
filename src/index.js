@@ -2393,11 +2393,11 @@ async function inspectPhotoWithAI(env,msg,chatId) {
     // or explicit sexual content; never infer a violation from vague adult-context wording.
     if(!parsed) {
       const explicitNudity=
-        /\\b(?:breasts?|nipples?)\\b.{0,100}\\b(?:visible|exposed|uncovered|bare|showing)\\b/i.test(raw) ||
-        /\\b(?:visible|exposed|uncovered|bare)\\b.{0,100}\\b(?:breasts?|nipples?)\\b/i.test(raw) ||
-        /\\b(?:genitals?|genital\\s+nudit|nude\\s+genitals?)\\b.{0,80}\\b(?:visible|exposed|clearly|shown)\\b/i.test(raw) ||
-        /\\b(?:visible|exposed|clearly shown)\\b.{0,80}\\b(?:genitals?|genital\\s+nudit)\\b/i.test(raw);
-      const explicitActivity=/\\b(?:explicit sexual activity|sexual intercourse|sex act)\\b/i.test(raw);
+        /\b(?:breasts?|nipples?)\b.{0,100}\b(?:visible|exposed|uncovered|bare|showing)\b/i.test(raw) ||
+        /\b(?:visible|exposed|uncovered|bare)\b.{0,100}\b(?:breasts?|nipples?)\b/i.test(raw) ||
+        /\b(?:genitals?|genital\s+nudit|nude\s+genitals?)\b.{0,80}\b(?:visible|exposed|clearly|shown)\b/i.test(raw) ||
+        /\b(?:visible|exposed|clearly shown)\b.{0,80}\b(?:genitals?|genital\s+nudit)\b/i.test(raw);
+      const explicitActivity=/\b(?:explicit sexual activity|sexual intercourse|sex act)\b/i.test(raw);
       if(explicitNudity||explicitActivity) {
         parsed={label:"REVIEW",category:"SEXUAL_EXPLICIT",confidence:80};
         rawSamples[rawSamples.length-1]="NARRATIVE_FALLBACK_REVIEW: "+rawSamples[rawSamples.length-1];
