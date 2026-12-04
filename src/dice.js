@@ -24,6 +24,7 @@ async function ensureDiceTables(env) {
     "CREATE TABLE IF NOT EXISTS dice_games (id TEXT PRIMARY KEY, chat_id TEXT NOT NULL, target_id TEXT NOT NULL, target_name TEXT NOT NULL, creator_id TEXT NOT NULL, creator_name TEXT NOT NULL, rounds_total INTEGER NOT NULL, current_round INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'active', message_id INTEGER, vote TEXT, wins INTEGER NOT NULL DEFAULT 0, losses INTEGER NOT NULL DEFAULT 0, history_json TEXT NOT NULL DEFAULT '[]', last_roll_message_id INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)"
   ).run();
   try { await env.DB.prepare("ALTER TABLE dice_games ADD COLUMN last_roll_message_id INTEGER").run(); } catch {}
+  try { await env.DB.prepare("ALTER TABLE dice_games ADD COLUMN channel_id TEXT").run(); } catch {}
   await env.DB.prepare("CREATE INDEX IF NOT EXISTS dice_games_active ON dice_games(chat_id,status)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS group_users (chat_id TEXT NOT NULL, user_id TEXT NOT NULL, username TEXT, first_name TEXT, last_name TEXT, updated_at TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(chat_id,user_id))").run();
 }
@@ -53,7 +54,7 @@ function panelText(game, status = "") {
   return lines.join("\n");
 }
 
-async function createDiceGame(env, msg, target, count = 1) {
+async function createDiceGame(env, msg, target, count = 1, resultChannelId = null) {
   await ensureDiceTables(env);
   if (!target?.id || target.is_bot) throw new Error("کاربر هدف معتبر نیست. روی پیام او ریپلای کن یا @username او را بنویس.");
   const creatorId = msg.from?.id ?? msg.sender_chat?.id ?? msg.chat.id;
@@ -88,9 +89,9 @@ async function createDiceGame(env, msg, target, count = 1) {
     ...(msg.message_id ? { reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true } } : {}),
   });
   await env.DB.prepare(
-    "INSERT INTO dice_games(id,chat_id,target_id,target_name,creator_id,creator_name,rounds_total,current_round,status,message_id,vote,wins,losses,history_json,last_roll_message_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,1,'active',?,NULL,0,0,'[]',NULL,?,?)"
+    "INSERT INTO dice_games(id,chat_id,target_id,target_name,creator_id,creator_name,rounds_total,current_round,status,message_id,vote,wins,losses,history_json,last_roll_message_id,channel_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,1,'active',?,NULL,0,0,'[]',NULL,?,?,?)"
   ).bind(id, game.chat_id, game.target_id, game.target_name, game.creator_id, game.creator_name,
-    count, Number(sent.message_id), now(), now()).run();
+    count, Number(sent.message_id), resultChannelId ? String(resultChannelId) : null, now(), now()).run();
   return sent;
 }
 
@@ -100,7 +101,7 @@ export async function startDiceGame(env, msg, target, count = 1) {
 }
 
 export async function startDiceChannelGame(env, post, linkedGroupId, rawArgs = "") {
-  const args = String(rawArgs || "").trim().split(/\\s+/).filter(Boolean);
+  const args = String(rawArgs || "").trim().split(/\s+/u).filter(Boolean);
   let target = null;
   let countToken = "";
   const textMention = (post.entities || []).find((entity) => entity.type === "text_mention" && entity.user?.id);
@@ -120,7 +121,15 @@ export async function startDiceChannelGame(env, post, linkedGroupId, rawArgs = "
   const normalizedCount = countToken.replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/[０-９]/g,d=>"０１２３４５６７８９".indexOf(d));
   const count = normalizedCount ? Number(normalizedCount) : 1;
   if (countToken && !/^[0-9]+$/.test(normalizedCount)) throw new Error("تعداد دورها باید یک عدد بین ۱ تا ۵۰ باشد.");
-  return createDiceGame(env, post, target, count);
+  const groupChat = await tg(env, "getChat", { chat_id: linkedGroupId });
+  if (!["group", "supergroup"].includes(groupChat.type)) throw new Error("گروه متصل معتبر نیست.");
+  const groupPost = {
+    ...post,
+    chat: { ...groupChat, id: linkedGroupId },
+    message_id: null,
+    sender_chat: post.sender_chat || { id: post.chat.id, title: post.chat.title, type: "channel" },
+  };
+  return createDiceGame(env, groupPost, target, count, post.chat.id);
 }
 
 async function editPanel(env, game, text = panelText(game)) {
@@ -172,6 +181,10 @@ export async function handleDiceMessage(env, msg) {
     const details = history.map(item => "دور " + fa(item.round) + ": " + fa(item.value) + " · " + (item.vote === "even" ? "زوج" : "فرد") + " · " + (item.won ? "برد" : "باخت")).join("\n");
     const text = ["🏁 <b>بازی تاس به پایان رسید</b>", "", mention(game.target_id, game.target_name), resultLine, "", "📊 برد: <b>" + fa(wins) + "</b> · باخت: <b>" + fa(losses) + "</b>", summary, "", "<b>جزئیات دورها:</b>", details].join("\n");
     await tg(env, "editMessageText", { chat_id: game.chat_id, message_id: Number(game.message_id), text, parse_mode: "HTML", reply_markup: { inline_keyboard: [] } });
+    if (game.channel_id) {
+      try { await tg(env, "sendMessage", { chat_id: game.channel_id, text, parse_mode: "HTML" }); }
+      catch (error) { console.log("dice channel result publish error", error?.message || String(error)); }
+    }
   } else {
     const text = [panelText(next, resultLine), "", "━━━━━━━━━━━━", "برای دور بعدی، دوباره رأی بده و تاس را در ریپلای به همین پنل بفرست."].join("\n");
     await editPanel(env, next, text);
@@ -293,6 +306,10 @@ export async function handleDiceCallback(env, query) {
         chat_id: game.chat_id, message_id: Number(game.message_id), text,
         parse_mode: "HTML", reply_markup: { inline_keyboard: [] },
       });
+      if (game.channel_id) {
+        try { await tg(env, "sendMessage", { chat_id: game.channel_id, text, parse_mode: "HTML" }); }
+        catch (error) { console.log("dice channel result publish error", error?.message || String(error)); }
+      }
     } else {
       const text = [
         panelText(next, resultLine),
