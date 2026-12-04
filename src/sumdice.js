@@ -18,7 +18,7 @@ async function create(env,chatId,channelId,host,target,count){
  const id=crypto.randomUUID().replaceAll("-","").slice(0,12);
  const hostName=nameOf(host),targetName=nameOf(target);
  const text=["🎲 <b>چالش مجموع تاس</b>","","👤 میزبان: "+mention(host.id,hostName),"⚔️ حریف: "+mention(target.id,targetName),"🎯 تعداد تاس برای هر نفر: <b>"+fa(count)+"</b>","","هر دو بازیکن باید دقیقاً "+fa(count)+" تاس بیندازند.","🎲 هر بار تاس را در ریپلای مستقیم به همین پیام ارسال کنید.","⏳ ابتدا هر دو نفر تاس‌های خود را کامل کنند؛ سپس نتیجه خودکار اعلام می‌شود."].join("\n");
- const sent=await tg(env,"sendMessage",{chat_id:chatId,text,parse_mode:"HTML"});
+ const sent=await tg(env,"sendMessage",{chat_id:chatId,text,parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"✖️ لغو بازی",callback_data:"sumdice:"+id+":cancel"}]]}});
  await env.DB.prepare("INSERT INTO sum_dice_games(id,chat_id,channel_id,host_id,host_name,target_id,target_name,dice_count,prompt_id,status,host_values,target_values,created_at) VALUES(?,?,?,?,?,?,?,?,?,'active','[]','[]',?)")
  .bind(id,String(chatId),channelId?String(channelId):null,String(host.id),hostName,String(target.id),targetName,count,Number(sent.message_id),now()).run();
 }
@@ -54,5 +54,23 @@ export async function handleSumDiceMessage(env,msg){
  await env.DB.prepare("UPDATE sum_dice_games SET status='done' WHERE id=? AND status='active'").bind(g.id).run();
  await tg(env,"sendMessage",{chat_id:msg.chat.id,text:result,parse_mode:"HTML"});
  if(g.channel_id)try{await tg(env,"sendMessage",{chat_id:g.channel_id,text:result,parse_mode:"HTML"});}catch(e){console.log("sum dice publish error",e?.message||String(e));}
+ return true;
+}
+
+export async function handleSumDiceCallback(env,q){
+ const parts=String(q.data||"").split(":");const id=parts[1],action=parts[2];
+ const answer=async(text,alert=false)=>tg(env,"answerCallbackQuery",{callback_query_id:q.id,text,...(alert?{show_alert:true}:{})});
+ if(action!=="cancel"||!id){await answer("دکمه نامعتبر است.",true);return true;}
+ await ensure(env);
+ const g=await env.DB.prepare("SELECT * FROM sum_dice_games WHERE id=?").bind(id).first();
+ if(!g||String(g.chat_id)!==String(q.message?.chat?.id)||Number(g.prompt_id)!==Number(q.message?.message_id)){await answer("این پنل بازی معتبر نیست.",true);return true;}
+ if(g.status!=="active"){await answer("این بازی قبلاً تمام یا لغو شده است.");return true;}
+ let allowed=String(q.from.id)===String(g.host_id);
+ if(!allowed){try{const m=await tg(env,"getChatMember",{chat_id:g.chat_id,user_id:q.from.id});allowed=["administrator","creator"].includes(m.status);}catch{}}
+ if(!allowed){await answer("فقط میزبان یا ادمین گروه می‌تواند بازی را لغو کند.",true);return true;}
+ const changed=await env.DB.prepare("UPDATE sum_dice_games SET status='cancelled' WHERE id=? AND status='active'").bind(id).run();
+ if(Number(changed.meta?.changes||0)!==1){await answer("این بازی قبلاً تمام یا لغو شده است.");return true;}
+ await answer("بازی لغو شد.");
+ await tg(env,"editMessageText",{chat_id:g.chat_id,message_id:Number(g.prompt_id),text:"✖️ <b>این بازی مجموع تاس توسط میزبان یا ادمین لغو شد.</b>",parse_mode:"HTML",reply_markup:{inline_keyboard:[]}});
  return true;
 }
