@@ -153,7 +153,7 @@ export async function handleDiceCallback(env, query) {
       return true;
     }
     const claim = await env.DB.prepare(
-      "UPDATE dice_games SET updated_at=? WHERE id=? AND status='active' AND vote=? AND current_round=?"
+      "UPDATE dice_games SET status='rolling',updated_at=? WHERE id=? AND status='active' AND vote=? AND current_round=?"
     ).bind(now(), id, game.vote, Number(game.current_round)).run();
     if (Number(claim.meta?.changes || 0) !== 1) {
       await answer("این دور در حال پردازش است یا قبلاً انجام شده.", true);
@@ -185,7 +185,7 @@ export async function handleDiceCallback(env, query) {
       history_json: JSON.stringify(history),
     };
     await env.DB.prepare(
-      "UPDATE dice_games SET current_round=?,status=?,vote=NULL,wins=?,losses=?,history_json=?,updated_at=? WHERE id=? AND status='active' AND current_round=?"
+      "UPDATE dice_games SET current_round=?,status=?,vote=NULL,wins=?,losses=?,history_json=?,updated_at=? WHERE id=? AND status='rolling' AND current_round=?"
     ).bind(next.current_round, next.status, wins, losses, next.history_json, now(), id, Number(game.current_round)).run();
 
     const outcome = won ? "🏆 <b>این دور رو بردی!</b>" : "❌ <b>این دور رو باختی!</b>";
