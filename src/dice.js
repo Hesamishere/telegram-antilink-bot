@@ -23,7 +23,8 @@ async function ensureDiceTables(env) {
   await env.DB.prepare(
     "CREATE TABLE IF NOT EXISTS dice_games (id TEXT PRIMARY KEY, chat_id TEXT NOT NULL, target_id TEXT NOT NULL, target_name TEXT NOT NULL, creator_id TEXT NOT NULL, creator_name TEXT NOT NULL, rounds_total INTEGER NOT NULL, current_round INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'active', message_id INTEGER, vote TEXT, wins INTEGER NOT NULL DEFAULT 0, losses INTEGER NOT NULL DEFAULT 0, history_json TEXT NOT NULL DEFAULT '[]', last_roll_message_id INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)"
   ).run();
-  try { await env.DB.prepare("ALTER TABLE dice_games ADD COLUMN last_roll_message_id INTEGER").run(); } catch {}\n  await env.DB.prepare("CREATE INDEX IF NOT EXISTS dice_games_active ON dice_games(chat_id,status)").run();
+  try { await env.DB.prepare("ALTER TABLE dice_games ADD COLUMN last_roll_message_id INTEGER").run(); } catch {}
+  await env.DB.prepare("CREATE INDEX IF NOT EXISTS dice_games_active ON dice_games(chat_id,status)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS group_users (chat_id TEXT NOT NULL, user_id TEXT NOT NULL, username TEXT, first_name TEXT, last_name TEXT, updated_at TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(chat_id,user_id))").run();
 }
 
