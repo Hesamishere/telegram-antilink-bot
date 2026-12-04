@@ -33,9 +33,7 @@ function keyboard(game) {
     { text: "🟢 زوج", callback_data: `dice:${game.id}:even` },
     { text: "🔵 فرد", callback_data: `dice:${game.id}:odd` },
   ]] };
-  return { inline_keyboard: [[
-    { text: "🎲 انداختن تاس", callback_data: `dice:${game.id}:roll` },
-  ]] };
+  return { inline_keyboard: [] };
 }
 
 function panelText(game, status = "") {
