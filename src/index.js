@@ -2404,8 +2404,16 @@ async function inspectPhotoWithAI(env,msg,chatId) {
     validFrames++;
     const category=parsed.category;
     const confidence=Math.max(0,Math.min(100,Math.round(Number(parsed.confidence))));
-    if(parsed.label==="REVIEW"&&["SEXUAL_EXPLICIT","DRUG_RELATED"].includes(category)&&confidence>combined.confidence) {
-      combined={label:"REVIEW",category,confidence,parseOk:true};
+    // Aggregate every valid frame: any REVIEW result takes precedence over SAFE.
+    // SAFE is recorded only while no frame has already produced REVIEW.
+    if(parsed.label==="REVIEW") {
+      const currentPriority=combined.label==="REVIEW"&&["SEXUAL_EXPLICIT","DRUG_RELATED"].includes(combined.category)?2:combined.label==="REVIEW"?1:0;
+      const nextPriority=["SEXUAL_EXPLICIT","DRUG_RELATED"].includes(category)?2:1;
+      if(nextPriority>currentPriority || (nextPriority===currentPriority&&confidence>combined.confidence)) {
+        combined={label:"REVIEW",category,confidence,parseOk:true};
+      }
+    } else if(combined.label!=="REVIEW" && confidence>=combined.confidence) {
+      combined={label:"SAFE",category:"NONE",confidence,parseOk:true};
     }
   }
   combined.parseOk=validFrames>0;
@@ -2413,8 +2421,6 @@ async function inspectPhotoWithAI(env,msg,chatId) {
     combined.label=refusalFrames>0?"MODEL_REFUSAL":"INVALID_RESPONSE";
     combined.category="NONE";
     combined.confidence=0;
-  } else if(combined.label==="SAFE") {
-    combined.confidence=100;
   }
   const status=validFrames===0?(refusalFrames>0?"MODEL_REFUSAL":"INVALID_RESPONSE"):(refusalFrames>0?"PARTIAL_REFUSAL":(combined.label==="REVIEW"?"CLASSIFIED_REVIEW":"CLASSIFIED_SAFE"));
   return {...combined,status,refusalFrames,model:"@cf/meta/llama-3.2-11b-vision-instruct",framesAnalyzed:frames.length,validFrames,invalidFrames,scanNote,rawOutput:rawSamples.join("\n---\n").slice(0,700)};
