@@ -22,9 +22,9 @@ async function create(env,chatId,channelId,host,target,count){
 }
 export async function startSumDiceGame(env,msg,target,count){
  if(!["group","supergroup"].includes(msg.chat.type))throw new Error("این بازی فقط در گروه اجرا می‌شود.");
- let channelId=null;
- try { const row=await env.DB.prepare("SELECT config_json FROM group_settings WHERE chat_id=?").bind(String(msg.chat.id)).first(); const cfg=JSON.parse(row?.config_json||"{}"); channelId=cfg.channel||null; } catch {}
- await create(env,msg.chat.id,channelId,msg.from,target,count);
+ // A game started in the group must publish its result only in the group.
+ // channel_id is reserved for games explicitly started from the linked channel.
+ await create(env,msg.chat.id,null,msg.from,target,count);
 }
 export async function startSumDiceChannelGame(env,post,groupId,rawArgs){
  const a=String(rawArgs||"").trim().split(/\s+/).filter(Boolean);const username=a[0]?.match(/^@([A-Za-z0-9_]{5,32})$/)?.[1]?.toLowerCase();if(!username)throw new Error("فرمت: /مجموع_تاس @username 5");
