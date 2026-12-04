@@ -2458,36 +2458,32 @@ async function reviewPhoto(env,msg) {
      const action=cfg.media_action==="delete_restrict"?"delete_restrict":"delete";
      let actionStatus="هیچ اقدامی انجام نشد.";
      if(["delete","delete_restrict"].includes(action) && result.parseOk && result.label==="REVIEW" && ["SEXUAL_EXPLICIT","DRUG_RELATED"].includes(result.category)) {
-       let senderIsAdmin=true;
-       try { senderIsAdmin=await isAdmin(env,msg.chat.id,msg.from.id); } catch {}
-       if(senderIsAdmin) {
-         actionStatus="فرستنده ادمین است؛ برای جلوگیری از مجازات اشتباه اقدامی اعمال نشد.";
-       } else {
-         let deleted=false, restrictionApplied=false;
-         if(action==="delete"||action==="delete_restrict") {
-           try { await tg(env,"deleteMessage",{chat_id:msg.chat.id,message_id:msg.message_id}); deleted=true; }
-           catch(e) { console.log("media auto-delete error",e?.message||String(e)); }
-         }
-         if(action==="delete_restrict" && deleted) {
-           const punishment=cfg.media_punishment||"ban";
-           const duration=[3600,21600,43200,86400,604800,2592000].includes(Number(cfg.media_duration))?Number(cfg.media_duration):86400;
-           const until= Math.floor(Date.now()/1000)+duration;
-           const reason="محدودیت خودکار به‌دلیل مدیای مشکوک ("+result.category+")";
-           try {
-             if(punishment==="ban") {
-               await tg(env,"banChatMember",{chat_id:msg.chat.id,user_id:msg.from.id});
-               await trackModeration(env,msg.chat.id,msg.from,"ban",true,reason,null);
-             } else {
-               const permissions={can_send_messages:false,can_send_audios:false,can_send_documents:false,can_send_photos:false,can_send_videos:false,can_send_video_notes:false,can_send_voice_notes:false,can_send_polls:false,can_send_other_messages:false,can_add_web_page_previews:false,can_invite_users:false};
-               const timed=punishment==="mute_timed";
-               await tg(env,"restrictChatMember",{chat_id:msg.chat.id,user_id:msg.from.id,permissions,...(timed?{until_date:until}:{})});
-               await trackModeration(env,msg.chat.id,msg.from,"mute",true,reason,timed?until:null);
-             }
-             restrictionApplied=true;
-           } catch(e) { console.log("media auto-restriction error",e?.message||String(e)); }
-         }
-         actionStatus=(deleted?"پیام حذف شد. ":"")+(action==="delete_restrict"?(restrictionApplied?"محدودیت کاربر هم اعمال شد.":"اعمال محدودیت ناموفق بود."):(deleted?"":"حذف پیام ناموفق بود."));
+       let senderIsAdmin=false;
+       try { senderIsAdmin=await isAdmin(env,msg.chat.id,msg.from.id); } catch(e) { console.log("media sender admin check error",e?.message||String(e)); }
+       let deleted=false, restrictionApplied=false;
+       try {
+         await tg(env,"deleteMessage",{chat_id:msg.chat.id,message_id:msg.message_id});
+         deleted=true;
+       } catch(e) { console.log("media auto-delete error",e?.message||String(e)); }
+       if(action==="delete_restrict" && deleted && !senderIsAdmin) {
+         const punishment=cfg.media_punishment||"ban";
+         const duration=[3600,21600,43200,86400,604800,2592000].includes(Number(cfg.media_duration))?Number(cfg.media_duration):86400;
+         const until=Math.floor(Date.now()/1000)+duration;
+         const reason="محدودیت خودکار به‌دلیل مدیای مشکوک ("+result.category+")";
+         try {
+           if(punishment==="ban") {
+             await tg(env,"banChatMember",{chat_id:msg.chat.id,user_id:msg.from.id});
+             await trackModeration(env,msg.chat.id,msg.from,"ban",true,reason,null);
+           } else {
+             const permissions={can_send_messages:false,can_send_audios:false,can_send_documents:false,can_send_photos:false,can_send_videos:false,can_send_video_notes:false,can_send_voice_notes:false,can_send_polls:false,can_send_other_messages:false,can_add_web_page_previews:false,can_invite_users:false};
+             const timed=punishment==="mute_timed";
+             await tg(env,"restrictChatMember",{chat_id:msg.chat.id,user_id:msg.from.id,permissions,...(timed?{until_date:until}:{})});
+             await trackModeration(env,msg.chat.id,msg.from,"mute",true,reason,timed?until:null);
+           }
+           restrictionApplied=true;
+         } catch(e) { console.log("media auto-restriction error",e?.message||String(e)); }
        }
+       actionStatus=(deleted?"پیام حذف شد. ":"حذف پیام ناموفق بود. ")+(action==="delete_restrict"?(senderIsAdmin?"فرستنده ادمین است؛ محدودیت اعمال نشد. ":(restrictionApplied?"محدودیت کاربر هم اعمال شد. ":"اعمال محدودیت ناموفق بود.")):"");
      }
      const status=!result.parseOk?"⚠️ پاسخ مدل قابل‌خواندن نبود؛ نتیجه نامعتبر است":"🟠 مورد مشکوک شناسایی شد";
     const frameLine=result.framesAnalyzed>1?"\nفریم‌های بررسی‌شده: "+result.framesAnalyzed:"";
