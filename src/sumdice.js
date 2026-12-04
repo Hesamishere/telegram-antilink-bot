@@ -22,7 +22,12 @@ async function create(env,chatId,channelId,host,target,count){
  await env.DB.prepare("INSERT INTO sum_dice_games(id,chat_id,channel_id,host_id,host_name,target_id,target_name,dice_count,prompt_id,status,host_values,target_values,created_at) VALUES(?,?,?,?,?,?,?,?,?,'active','[]','[]',?)")
  .bind(id,String(chatId),channelId?String(channelId):null,String(host.id),hostName,String(target.id),targetName,count,Number(sent.message_id),now()).run();
 }
-export async function startSumDiceGame(env,msg,target,count){if(!["group","supergroup"].includes(msg.chat.type))throw new Error("این بازی فقط در گروه اجرا می‌شود.");await create(env,msg.chat.id,null,msg.from,target,count);}
+export async function startSumDiceGame(env,msg,target,count){
+ if(!["group","supergroup"].includes(msg.chat.type))throw new Error("این بازی فقط در گروه اجرا می‌شود.");
+ let channelId=null;
+ try { const row=await env.DB.prepare("SELECT config_json FROM group_settings WHERE chat_id=?").bind(String(msg.chat.id)).first(); const cfg=JSON.parse(row?.config_json||"{}"); channelId=cfg.channel||null; } catch {}
+ await create(env,msg.chat.id,channelId,msg.from,target,count);
+}
 export async function startSumDiceChannelGame(env,post,groupId,rawArgs){
  const a=String(rawArgs||"").trim().split(/\s+/).filter(Boolean);const username=a[0]?.match(/^@([A-Za-z0-9_]{5,32})$/)?.[1]?.toLowerCase();if(!username)throw new Error("فرمت: /مجموع_تاس @username 5");
  const row=await env.DB.prepare("SELECT user_id,username,first_name,last_name FROM group_users WHERE chat_id=? AND username=? ORDER BY updated_at DESC LIMIT 1").bind(String(groupId),username).first();
