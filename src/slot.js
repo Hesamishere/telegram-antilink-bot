@@ -107,12 +107,12 @@ async function startGame(env, msg, rest) {
     }
 
     const winners = await env.DB.prepare(
-      "SELECT user_id,user_name,hit FROM slot_winner_entries WHERE game_id=? ORDER BY place"
+      "SELECT user_id,user_name,MIN(hit) AS hit,COUNT(*) AS wins,MIN(place) AS first_place FROM slot_winner_entries WHERE game_id=? GROUP BY user_id,user_name ORDER BY first_place"
     ).bind(game.id).all();
     const entries = winners.results || [];
     const list = entries.length
       ? entries.map((w, i) =>
-          `${MEDALS[i] || "🏅"} ${mentionById(w.user_id, w.user_name)} — ${NAMES[w.hit] || esc(w.hit)}`
+          `${MEDALS[i] || "🏅"} ${mentionById(w.user_id, w.user_name)} — ${faNum(w.wins)} برد`
         ).join("\\n")
       : "هنوز کسی برنده نشده است.";
 
@@ -157,7 +157,7 @@ async function handleDice(env, msg) {
     "(SELECT max_winners FROM slot_games WHERE id=?1 AND status='open')"
   ).bind(game.id, String(msg.from.id), fullName(msg.from), hit, Math.floor(Date.now() / 1000)).run();
   if (!ins.meta?.changes) return;
-  const row = await env.DB.prepare("SELECT place FROM slot_winner_entries WHERE game_id=? AND user_id=?")
+  const row = await env.DB.prepare("SELECT place FROM slot_winner_entries WHERE game_id=? AND user_id=? ORDER BY id DESC LIMIT 1")
     .bind(game.id, String(msg.from.id)).first();
   const place = Number(row?.place || 1);
   const max = Number(game.max_winners);
@@ -174,9 +174,9 @@ async function handleDice(env, msg) {
   );
   if (!finished) return;
   await wait(1000);
-  const winners = await env.DB.prepare("SELECT user_id,user_name FROM slot_winner_entries WHERE game_id=? ORDER BY place")
+  const winners = await env.DB.prepare("SELECT user_id,user_name,COUNT(*) AS wins,MIN(place) AS first_place FROM slot_winner_entries WHERE game_id=? GROUP BY user_id,user_name ORDER BY first_place")
     .bind(game.id).all();
-  const list = (winners.results || []).map((w, i) => `${MEDALS[i] || "🏅"} ${mentionById(w.user_id, w.user_name)}`).join("\n");
+  const list = (winners.results || []).map((w, i) => `${MEDALS[i] || "🏅"} ${mentionById(w.user_id, w.user_name)} — ${faNum(w.wins)} برد`).join("\n");
   await send(env, msg.chat.id,
     `🏁🎊 <b>مسابقه به پایان رسید!</b> 🎊🏁\n\nظرفیت برنده‌ها تکمیل شد و این عزیزان، ستاره‌های امشب بودن:\n\n${list}\n\n👑 برگزارکننده: ${mentionById(game.creator_id, game.creator_name)}\n\n🥳 به همه‌ی برنده‌ها تبریک می‌گیم! ممنون از همه‌ی شرکت‌کننده‌ها 💛`
   );
