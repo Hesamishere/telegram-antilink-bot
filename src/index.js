@@ -2461,13 +2461,15 @@ async function reviewPhoto(env,msg) {
   // Admin photos are also reviewed so group owners can test and calibrate the feature.
   try {
     const result=await inspectPhotoWithAI(env,msg,msg.chat.id);
-    // Temporary private diagnostic: lets the superuser distinguish a safe/low-confidence result from a failed scan.
-    try {
-      await send(env,"6560363545",
+    // Send detailed scan diagnostics only for the designated test group.
+    if(String(msg.chat.id)==="-1002513247827") {
+      try {
+        await send(env,"6560363545",
         "🔎 <b>گزارش عیب‌یابی بررسی مدیا</b>\nگروه: <code>"+escapeHtml(String(msg.chat.id))+"</code>\nنوع مدیا: <code>"+escapeHtml(mediaInfo.kind)+"</code>\nوضعیت بررسی: <code>"+escapeHtml(String(result.status||"UNKNOWN"))+"</code>\nنتیجه مدل: <code>"+escapeHtml(String(result.label))+"</code>\nدسته: <code>"+escapeHtml(String(result.category))+"</code>\nاطمینان: <b>"+Number(result.confidence||0)+"٪</b>\nپاسخ معتبر: <b>"+(result.parseOk?"بله":"خیر")+"</b>\nفریم‌های بررسی‌شده: <b>"+Number(result.framesAnalyzed||0)+"</b>\nتعداد امتناع مدل: <b>"+Number(result.refusalFrames||0)+"</b>\nپاسخ خام مدل: <code>"+escapeHtml(String(result.rawOutput||"").slice(0,700))+"</code>",
         {parse_mode:"HTML"});
-    } catch(notifyError) {
-      console.log("nsfw sudo diagnostic notification failed",notifyError?.message||String(notifyError));
+      } catch(notifyError) {
+        console.log("nsfw sudo diagnostic notification failed",notifyError?.message||String(notifyError));
+      }
     }
     const now=Math.floor(Date.now()/1000);
     await env.DB.prepare("INSERT INTO nsfw_review_events(chat_id,message_id,user_id,category,confidence,label,created_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(chat_id,message_id) DO UPDATE SET category=excluded.category,confidence=excluded.confidence,label=excluded.label,review_status='pending',created_at=excluded.created_at")
@@ -2540,7 +2542,7 @@ async function reviewPhoto(env,msg) {
     // Low-confidence and safe results remain silent. Only technical failures are sent privately to the configured superuser.
     const detail=String(e?.message||e||"Unknown error").slice(0,700);
     console.log("nsfw media review error",e?.stack||detail);
-    try {
+    if(String(msg.chat.id)==="-1002513247827") try {
       await send(env,"6560363545",
         "⚠️ <b>خطای فنی بررسی مدیا</b>\nگروه: <code>"+escapeHtml(String(msg.chat.id))+"</code>\nپیام: <code>"+escapeHtml(String(msg.message_id))+"</code>\nفرستنده: "+escapeHtml(msg.from?.username||msg.from?.first_name||"نامشخص")+"\nخطا: <code>"+escapeHtml(detail)+"</code>",
         {parse_mode:"HTML"});
