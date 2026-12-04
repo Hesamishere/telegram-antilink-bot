@@ -1001,7 +1001,18 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       const parts=data.split(":"), key=parts[2], section=parts[3];
       const allowed=["antilink","antiswear","antispam","antiraid","antiforward","autodelete","welcome","captcha","dailyreport","nsfw_review"];
       if(!allowed.includes(key)||!["security","messages","tools"].includes(section)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"گزینه نامعتبر است.",show_alert:true}); return true; }
-      if(key==="nsfw_review") {\n        const sensitivity=[25,50,75,100].includes(Number(cfg.nsfw_sensitivity))?Number(cfg.nsfw_sensitivity):50;\n        await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🧪 <b>تنظیمات بررسی هوشمند مدیا</b>\\n\\nحساسیت فعلی: <b>"+sensitivity+"٪</b>\\nعدد بالاتر یعنی موارد بیشتری برای بررسی گزارش می‌شوند.",parse_mode:"HTML",reply_markup:nsfwSettingsKeyboard(cfg)});\n        await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;\n      }\n      cfg[key]=!(cfg[key]===undefined?false:cfg[key]);
+      if(key==="nsfw_review") {
+        const sensitivity=[25,50,75,100].includes(Number(cfg.nsfw_sensitivity))?Number(cfg.nsfw_sensitivity):50;
+        await tg(env,"editMessageText",{
+          chat_id:chatId,
+          message_id:q.message.message_id,
+          text:"🧪 <b>تنظیمات بررسی هوشمند مدیا</b>\n\nحساسیت فعلی: <b>"+sensitivity+"٪</b>\nعدد بالاتر یعنی موارد بیشتری برای بررسی گزارش می‌شوند.",
+          parse_mode:"HTML",
+          reply_markup:nsfwSettingsKeyboard(cfg)
+        });
+        await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
+        return true;
+      }\n      cfg[key]=!(cfg[key]===undefined?false:cfg[key]);
       await saveConfig(env,chatId,cfg);
       await tg(env,"editMessageReplyMarkup",{chat_id:chatId,message_id:q.message.message_id,reply_markup:panelKeyboard(cfg,section)});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"تنظیم ذخیره شد."});
