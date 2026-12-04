@@ -24,6 +24,7 @@ async function ensureDiceTables(env) {
     "CREATE TABLE IF NOT EXISTS dice_games (id TEXT PRIMARY KEY, chat_id TEXT NOT NULL, target_id TEXT NOT NULL, target_name TEXT NOT NULL, creator_id TEXT NOT NULL, creator_name TEXT NOT NULL, rounds_total INTEGER NOT NULL, current_round INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'active', message_id INTEGER, vote TEXT, wins INTEGER NOT NULL DEFAULT 0, losses INTEGER NOT NULL DEFAULT 0, history_json TEXT NOT NULL DEFAULT '[]', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)"
   ).run();
   await env.DB.prepare("CREATE INDEX IF NOT EXISTS dice_games_active ON dice_games(chat_id,status)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS group_users (chat_id TEXT NOT NULL, user_id TEXT NOT NULL, username TEXT, first_name TEXT, last_name TEXT, updated_at TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(chat_id,user_id))").run();
 }
 
 function keyboard(game) {
@@ -187,11 +188,18 @@ export async function handleDiceCallback(env, query) {
       return true;
     }
     await answer("تاس انداخته شد!");
-    const dice = await tg(env, "sendDice", {
-      chat_id: game.chat_id,
-      emoji: "🎲",
-      reply_parameters: { message_id: Number(game.message_id), allow_sending_without_reply: true },
-    });
+    let dice;
+    try {
+      dice = await tg(env, "sendDice", {
+        chat_id: game.chat_id,
+        emoji: "🎲",
+        reply_parameters: { message_id: Number(game.message_id), allow_sending_without_reply: true },
+      });
+    } catch (error) {
+      await env.DB.prepare("UPDATE dice_games SET status='active',updated_at=? WHERE id=? AND status='rolling'")
+        .bind(now(), id).run();
+      throw error;
+    }
     const value = Number(dice?.dice?.value || 0);
     if (value < 1 || value > 6) throw new Error("Telegram returned an invalid dice value.");
     const parity = value % 2 === 0 ? "even" : "odd";
