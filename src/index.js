@@ -1,6 +1,7 @@
 import { handleWheelApi, handleWheelCallback, createWheelPicker, createWheelChannelPicker, createWheelSession, createChannelWheelSession } from "./wheel.js";
 import { handleSlotUpdate } from "./slot.js";
 import { handleArenaApi, createArenaSession, createChannelArenaSession } from "./arena.js";
+import { startDiceGame, handleDiceCallback } from "./dice.js";
 // Arena and Spin creation commands are restricted to group admins.
 const API = (token, method) => `https://api.telegram.org/bot${token}/${method}`;
 
@@ -752,6 +753,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
   const q=update.callback_query;
   if (!q?.data) return false;
   const data=q.data;
+  if(data.startsWith("dice:")) return handleDiceCallback(env,q);
   if(data.startsWith("nr:")) {
     const parts=data.split(":");
     const chatId=parts[1], messageId=Number(parts[2]), verdict=parts[3];
@@ -1367,7 +1369,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
   const u = await commandTarget(env, msg);
   const adminCommands = new Set([
     "dump","size","mute","unmute","lock","unlock","tag","untag","ban","unban","vip","unvip","viplist",
-    "warn","warnings","resetwarn","setwelcome","setchannel","antilink","antiswear","welcome","panel","stats","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains", "setwelcomephoto","link","newlink","pin","unpin","purge"
+    "warn","warnings","resetwarn","setwelcome","setchannel","antilink","antiswear","welcome","panel","stats","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains", "setwelcomephoto","link","newlink","pin","unpin","purge","dice"
   ]);
   if (adminCommands.has(cmd.name) && !(await requireAdmin(env, msg))) return;
 
@@ -1670,8 +1672,16 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
     }
     case "coin":
       return reply(randomIndex(2)===0?"🪙 شیر":"🪙 خط");
-    case "dice":
-      return tg(env,"sendDice",{chat_id:chatId,emoji:"🎲",reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
+    case "dice": {
+      if(!["group","supergroup"].includes(msg.chat.type)) return reply("این بازی فقط داخل گروه قابل اجراست.");
+      if(!u) return reply("کاربر هدف را مشخص کن: /dice @user یا روی پیام کاربر ریپلای کن و /dice را بفرست.");
+      const rawCount=args[0]||"1";
+      if(!/^\\d+$/.test(rawCount)) return reply("تعداد دورها باید یک عدد بین ۱ تا ۵۰ باشد. مثال: /dice @user 5");
+      const count=Number(rawCount);
+      try { await startDiceGame(env,msg,u,count); }
+      catch(error) { return reply("❌ شروع بازی ناموفق بود: "+escapeHtml(error?.message||"خطای نامشخص")); }
+      return;
+    }
     case "8ball": {
       const answers=["قطعاً بله.","احتمالش زیاده.","فعلاً معلوم نیست.","بهتره دوباره فکر کنی.","نه، بعید به نظر می‌رسه.","نشانه‌ها مثبت‌اند.","فعلاً جواب مشخصی ندارم."];
       return reply("🎱 "+answers[randomIndex(answers.length)]);
