@@ -112,12 +112,12 @@ const COMMAND_ALIASES = {
   warn: ["اخطار"], warnings: ["اخطارها"], resetwarn: ["پاک_اخطار"],
   dump: ["دامپ","خروجی_پیام‌ها"], size: ["سایز","حجم"],
   id: ["شناسه","آیدی","ایدی"],
-  spin: ["چرخش","اسپین"], arena: ["آرنا","میدان"], panel: ["پنل","تنظیمات"], stats: ["آمار"], antispam: ["ضداسپم"], antiraid: ["ضدریل"], captcha: ["کپچا"], setlog: ["تنظیم_گزارش"], setrules: ["تنظیم_قوانین"], schedule: ["زمانبندی","زمان‌بندی"], locks: ["قفل‌ها"], warnsettings: ["تنظیم_اخطار"], setwelcomephoto: ["تنظیم_عکس_خوشامد"], link: ["لینک","لینک_گروه"], newlink: ["لینک_جدید"], groupinfo: ["اطلاعات_گروه","گروه"], admins: ["ادمین‌ها","مدیران"], members: ["اعضا","تعداد_اعضا"], rules: ["قوانین"], report: ["گزارش"], pin: ["سنجاق"], unpin: ["برداشتن_سنجاق"], purge: ["پاکسازی"], coin: ["سکه","شیر_یا_خط"], dice: ["تاس"], sumdice: ["مجموع_تاس","مجموع تاس"], "8ball": ["هشت_توپ"], leaderboard: ["برترین‌ها","فعال‌ترین‌ها"], quiz: ["سوال","مسابقه"], word: ["کلمه"]
+  spin: ["چرخش","اسپین"], arena: ["آرنا","میدان"], panel: ["پنل","تنظیمات"], stats: ["آمار"], antispam: ["ضداسپم"], antiraid: ["ضدریل"], captcha: ["کپچا"], setlog: ["تنظیم_گزارش"], setrules: ["تنظیم_قوانین"], schedule: ["زمانبندی","زمان‌بندی"], locks: ["قفل‌ها"], warnsettings: ["تنظیم_اخطار"], setwelcomephoto: ["تنظیم_عکس_خوشامد"], link: ["لینک","لینک_گروه"], newlink: ["لینک_جدید"], groupinfo: ["اطلاعات_گروه","گروه"], admins: ["ادمین‌ها","مدیران"], members: ["اعضا","تعداد_اعضا"], rules: ["قوانین"], report: ["گزارش"], pin: ["سنجاق"], unpin: ["برداشتن_سنجاق"], purge: ["پاکسازی"], coin: ["سکه","شیر_یا_خط"], dice: ["تاس"], sumdice: ["مجموع_تاس","مجموع تاس"], cancelgame: ["لغو_بازی","لغوبازی"], "8ball": ["هشت_توپ"], leaderboard: ["برترین‌ها","فعال‌ترین‌ها"], quiz: ["سوال","مسابقه"], word: ["کلمه"]
 };
 const COMMANDS = new Set([
   "start","help","post","publish","cancel","groups","mute","unmute","lock","unlock","tag","untag","ban","unban","joke","bio","vip","unvip",
   "viplist","setwelcome","setchannel","antilink","antiswear","welcome",
-  "ping","price","dollar","market","warn","warnings","resetwarn","id","spin","panel","stats","antispam","antiraid","captcha","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","sumdice","8ball","leaderboard","quiz","word","arena","dump","size"
+  "ping","price","dollar","market","warn","warnings","resetwarn","id","spin","panel","stats","antispam","antiraid","captcha","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","sumdice","cancelgame","8ball","leaderboard","quiz","word","arena","dump","size"
 ]);
 const COMMAND_LOOKUP = new Map();
 for (const name of COMMANDS) COMMAND_LOOKUP.set(name, name);
@@ -155,6 +155,8 @@ const MARKET_ALIASES = [
 ];
 function commandOf(text = "") {
   const raw = String(text).trim().replaceAll("ي", "ی").replaceAll("ك", "ک");
+  const cancelGame = raw.match(/^(?:[/.])?لغو[ _]+بازی(?:@\w+)?$/iu);
+  if (cancelGame) return { name: "cancelgame", args: "", token: "لغو_بازی" };
   const sumDice = raw.match(/^(?:[/.])?مجموع[ _]+تاس(?:@\w+)?(?:\s+([\s\S]*))?$/iu);
   if (sumDice) return { name: "sumdice", args: (sumDice[1] || "").trim(), token: "مجموع_تاس" };
   const compactMissed = raw.match(/^\/nsfw(missedsexual|misseddrugs)(?:@\w+)?$/iu);
@@ -1378,6 +1380,35 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
   if (adminCommands.has(cmd.name) && !(await requireAdmin(env, msg))) return;
 
   switch (cmd.name) {
+    case "cancelgame": {
+      if (!["group","supergroup"].includes(msg.chat.type)) return reply("این دستور را داخل گروه اجرا کن.");
+      const actorId = String(msg.from?.id || "");
+      const admin = await adminOnly(env, msg);
+      const diceRows = await env.DB.prepare("SELECT id,creator_id,message_id,channel_id FROM dice_games WHERE chat_id=? AND status IN ('active','rolling')").bind(String(chatId)).all();
+      const sumRows = await env.DB.prepare("SELECT id,host_id,prompt_id,channel_id FROM sum_dice_games WHERE chat_id=? AND status='active'").bind(String(chatId)).all();
+      const eligibleDice = (diceRows.results || []).filter(g => admin || String(g.creator_id) === actorId);
+      const eligibleSum = (sumRows.results || []).filter(g => admin || String(g.host_id) === actorId);
+      if (!eligibleDice.length && !eligibleSum.length) {
+        if ((diceRows.results || []).length || (sumRows.results || []).length) return reply("⛔ فقط سازنده بازی یا ادمین گروه می‌تواند آن را لغو کند.");
+        return reply("ℹ️ هیچ بازی فعالی در این گروه وجود ندارد.");
+      }
+      let cancelled = 0;
+      for (const game of eligibleDice) {
+        const changed = await env.DB.prepare("UPDATE dice_games SET status='cancelled',updated_at=? WHERE id=? AND status IN ('active','rolling')").bind(Math.floor(Date.now()/1000),game.id).run();
+        if (Number(changed.meta?.changes || 0) !== 1) continue;
+        cancelled++;
+        try { await tg(env,"editMessageText",{chat_id:chatId,message_id:Number(game.message_id),text:"✖️ <b>این بازی زوج‌وفرد توسط میزبان یا ادمین لغو شد.</b>",parse_mode:"HTML",reply_markup:{inline_keyboard:[]}}); } catch {}
+        if (game.channel_id) try { await send(env,game.channel_id,"✖️ بازی زوج‌وفرد در گروه لغو شد."); } catch {}
+      }
+      for (const game of eligibleSum) {
+        const changed = await env.DB.prepare("UPDATE sum_dice_games SET status='cancelled' WHERE id=? AND status='active'").bind(game.id).run();
+        if (Number(changed.meta?.changes || 0) !== 1) continue;
+        cancelled++;
+        try { await tg(env,"editMessageText",{chat_id:chatId,message_id:Number(game.prompt_id),text:"✖️ <b>این بازی مجموع تاس توسط میزبان یا ادمین لغو شد.</b>",parse_mode:"HTML",reply_markup:{inline_keyboard:[]}}); } catch {}
+        if (game.channel_id) try { await send(env,game.channel_id,"✖️ بازی مجموع تاس در گروه لغو شد."); } catch {}
+      }
+      return reply(cancelled ? "✖️ تعداد "+cancelled+" بازی لغو شد." : "ℹ️ بازی فعالی برای لغو باقی نمانده است.");
+    }
     case "dump": {
       if(!msg.from || !isSuperuser(msg.from.id)) return reply("⛔ این دستور فقط برای Sudo فعال است.");
       const targetChatId=(cleanArgs.trim()||String(chatId)).trim();
