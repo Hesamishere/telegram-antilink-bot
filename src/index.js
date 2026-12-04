@@ -2699,6 +2699,11 @@ async function processUpdate(env,ctx,update,webhookUrl) {
           return;
         }
         const bot = await tg(env, "getMe");
+        const groupMember = await tg(env, "getChatMember", { chat_id: linkedGroupId, user_id: bot.id });
+        if (["left", "kicked"].includes(groupMember.status) || groupMember.status === "restricted" && groupMember.can_send_messages === false) {
+          await send(env, post.chat.id, "ربات باید در گروه متصل عضو باشد و اجازه ارسال پیام داشته باشد.");
+          return;
+        }
         const botMember = await tg(env, "getChatMember", { chat_id: post.chat.id, user_id: bot.id });
         if (botMember.status !== "administrator" || botMember.can_post_messages === false) {
           await send(env, post.chat.id, "ربات باید در کانال ادمین و دارای دسترسی انتشار پیام باشد.");
