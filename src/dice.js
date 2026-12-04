@@ -53,18 +53,17 @@ function panelText(game, status = "") {
   return lines.join("\n");
 }
 
-export async function startDiceGame(env, msg, target, count = 1) {
+async function createDiceGame(env, msg, target, count = 1) {
   await ensureDiceTables(env);
-  if (!["group", "supergroup"].includes(msg.chat?.type)) {
-    throw new Error("این بازی فقط در گروه قابل اجراست.");
-  }
   if (!target?.id || target.is_bot) throw new Error("کاربر هدف معتبر نیست. روی پیام او ریپلای کن یا @username او را بنویس.");
-  if (String(target.id) === String(msg.from?.id)) throw new Error("برای این بازی باید کاربر دیگری را انتخاب کنی.");
+  const creatorId = msg.from?.id ?? msg.sender_chat?.id ?? msg.chat.id;
+  const creatorName = msg.from ? nameOf(msg.from) : (msg.chat.title || "کانال");
+  if (msg.from && String(target.id) === String(msg.from.id)) throw new Error("برای این بازی باید کاربر دیگری را انتخاب کنی.");
   if (!Number.isInteger(count) || count < 1 || count > 50) throw new Error("تعداد دورها باید بین ۱ تا ۵۰ باشد.");
 
-  const active = await env.DB.prepare("SELECT id FROM dice_games WHERE chat_id=? AND status='active' LIMIT 1")
+  const active = await env.DB.prepare("SELECT id FROM dice_games WHERE chat_id=? AND status IN ('active','rolling') LIMIT 1")
     .bind(String(msg.chat.id)).first();
-  if (active) throw new Error("در این گروه هنوز یک بازی تاس فعال است. ابتدا همان بازی را تمام کنید.");
+  if (active) throw new Error("در این گروه یا کانال هنوز یک بازی تاس فعال است. ابتدا همان بازی را تمام کنید.");
 
   const id = crypto.randomUUID().replaceAll("-", "").slice(0, 12);
   const game = {
@@ -72,8 +71,8 @@ export async function startDiceGame(env, msg, target, count = 1) {
     chat_id: String(msg.chat.id),
     target_id: String(target.id),
     target_name: nameOf(target),
-    creator_id: String(msg.from.id),
-    creator_name: nameOf(msg.from),
+    creator_id: String(creatorId),
+    creator_name: creatorName,
     rounds_total: count,
     current_round: 1,
     status: "active",
@@ -86,13 +85,41 @@ export async function startDiceGame(env, msg, target, count = 1) {
     text: panelText(game),
     parse_mode: "HTML",
     reply_markup: keyboard(game),
-    reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true },
+    ...(msg.message_id ? { reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true } } : {}),
   });
   await env.DB.prepare(
     "INSERT INTO dice_games(id,chat_id,target_id,target_name,creator_id,creator_name,rounds_total,current_round,status,message_id,vote,wins,losses,history_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,1,'active',?,NULL,0,0,'[]',?,?)"
   ).bind(id, game.chat_id, game.target_id, game.target_name, game.creator_id, game.creator_name,
     count, Number(sent.message_id), now(), now()).run();
   return sent;
+}
+
+export async function startDiceGame(env, msg, target, count = 1) {
+  if (!["group", "supergroup"].includes(msg.chat?.type)) throw new Error("این بازی فقط در گروه قابل اجراست.");
+  return createDiceGame(env, msg, target, count);
+}
+
+export async function startDiceChannelGame(env, post, linkedGroupId, rawArgs = "") {
+  const args = String(rawArgs || "").trim().split(/\\s+/).filter(Boolean);
+  let target = null;
+  let countToken = "";
+  const textMention = (post.entities || []).find((entity) => entity.type === "text_mention" && entity.user?.id);
+  if (textMention) {
+    target = textMention.user;
+    countToken = args.length ? args[args.length - 1] : "";
+  } else {
+    const username = args[0]?.match(/^@([A-Za-z0-9_]{5,32})$/)?.[1]?.toLowerCase();
+    if (!username) throw new Error("استفاده: /dice @username یا /dice @username 5");
+    const row = await env.DB.prepare(
+      "SELECT user_id,username,first_name,last_name FROM group_users WHERE chat_id=? AND username=? ORDER BY updated_at DESC LIMIT 1"
+    ).bind(String(linkedGroupId), username).first();
+    if (row) target = { id: Number(row.user_id), username: row.username, first_name: row.first_name, last_name: row.last_name };
+    countToken = args[1] || "";
+  }
+  if (!target) throw new Error("این کاربر در گروه متصل شناخته‌شده نیست. ابتدا باید حداقل یک‌بار در گروه پیام داده باشد.");
+  const count = countToken ? Number(countToken) : 1;
+  if (countToken && !/^\\d+$/.test(countToken)) throw new Error("تعداد دورها باید یک عدد بین ۱ تا ۵۰ باشد.");
+  return createDiceGame(env, post, target, count);
 }
 
 async function editPanel(env, game, text = panelText(game)) {
