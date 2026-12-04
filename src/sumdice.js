@@ -13,8 +13,6 @@ function parseCount(s){const x=String(s||"1").replace(/[۰-۹]/g,d=>"۰۱۲۳۴�
 async function create(env,chatId,channelId,host,target,count){
  if(!host?.id||!target?.id||String(host.id)===String(target.id)||target.is_bot)throw new Error("میزبان و حریف باید دو کاربر متفاوت باشند.");
  await ensure(env);
- const active=await env.DB.prepare("SELECT id FROM sum_dice_games WHERE chat_id=? AND status='active' LIMIT 1").bind(String(chatId)).first();
- if(active)throw new Error("در این گروه یک بازی مجموع تاس فعال است.");
  const id=crypto.randomUUID().replaceAll("-","").slice(0,12);
  const hostName=nameOf(host),targetName=nameOf(target);
  const text=["🎲 <b>چالش مجموع تاس</b>","","👤 میزبان: "+mention(host.id,hostName),"⚔️ حریف: "+mention(target.id,targetName),"🎯 تعداد تاس برای هر نفر: <b>"+fa(count)+"</b>","","هر دو بازیکن باید دقیقاً "+fa(count)+" تاس بیندازند.","🎲 هر بار تاس را در ریپلای مستقیم به همین پیام ارسال کنید.","⏳ ابتدا هر دو نفر تاس‌های خود را کامل کنند؛ سپس نتیجه خودکار اعلام می‌شود."].join("\n");
