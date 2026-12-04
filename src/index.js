@@ -1,7 +1,7 @@
 import { handleWheelApi, handleWheelCallback, createWheelPicker, createWheelChannelPicker, createWheelSession, createChannelWheelSession } from "./wheel.js";
 import { handleSlotUpdate } from "./slot.js";
 import { handleArenaApi, createArenaSession, createChannelArenaSession } from "./arena.js";
-import { startDiceGame, startDiceChannelGame, handleDiceCallback } from "./dice.js";
+import { startDiceGame, startDiceChannelGame, handleDiceCallback, handleDiceMessage } from "./dice.js";
 // Arena and Spin creation commands are restricted to group admins.
 const API = (token, method) => `https://api.telegram.org/bot${token}/${method}`;
 
@@ -2764,6 +2764,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if(update.callback_query&&await handleFeatureCallback(env,update,webhookUrl)) return;
   const msg = update.message;
   if (!msg) return;
+  if (msg.dice?.emoji === "🎲" && await handleDiceMessage(env, msg)) return;
   // Slot updates are idempotent by Telegram update_id.
   if (["group", "supergroup"].includes(msg.chat?.type)) {
     try {
