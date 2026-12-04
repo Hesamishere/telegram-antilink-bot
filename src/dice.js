@@ -31,11 +31,13 @@ async function ensureDiceTables(env) {
 
 function keyboard(game) {
   if (game.status !== "active") return { inline_keyboard: [] };
-  if (!game.vote) return { inline_keyboard: [[
+  const rows = [];
+  if (!game.vote) rows.push([
     { text: "🟢 زوج", callback_data: `dice:${game.id}:even` },
     { text: "🔵 فرد", callback_data: `dice:${game.id}:odd` },
-  ]] };
-  return { inline_keyboard: [] };
+  ]);
+  rows.push([{ text: "✖️ لغو بازی", callback_data: `dice:${game.id}:cancel` }]);
+  return { inline_keyboard: rows };
 }
 
 function panelText(game, status = "") {
@@ -207,6 +209,24 @@ export async function handleDiceCallback(env, query) {
     await answer("این پنل بازی معتبر نیست یا منقضی شده است.", true);
     return true;
   }
+  if (action === "cancel") {
+    let allowed = String(query.from.id) === String(game.creator_id);
+    if (!allowed) {
+      try {
+        const member = await tg(env, "getChatMember", { chat_id: game.chat_id, user_id: query.from.id });
+        allowed = ["administrator", "creator"].includes(member.status);
+      } catch {}
+    }
+    if (!allowed) { await answer("فقط سازنده بازی یا ادمین گروه می‌تواند بازی را لغو کند.", true); return true; }
+    const changed = await env.DB.prepare("UPDATE dice_games SET status='cancelled',updated_at=? WHERE id=? AND status IN ('active','rolling')")
+      .bind(now(), id).run();
+    if (Number(changed.meta?.changes || 0) !== 1) { await answer("این بازی قبلاً تمام یا لغو شده است."); return true; }
+    await answer("بازی لغو شد.");
+    await tg(env, "editMessageText", { chat_id: game.chat_id, message_id: Number(game.message_id),
+      text: "✖️ <b>این بازی توسط میزبان یا ادمین لغو شد.</b>", parse_mode: "HTML", reply_markup: { inline_keyboard: [] } });
+    return true;
+  }
+
   if (String(query.from.id) !== String(game.target_id)) {
     await answer("فقط بازیکن انتخاب‌شده می‌تواند رأی بدهد یا تاس بیندازد.", true);
     return true;
