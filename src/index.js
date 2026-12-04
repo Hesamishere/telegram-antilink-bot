@@ -2,6 +2,7 @@ import { handleWheelApi, handleWheelCallback, createWheelPicker, createWheelChan
 import { handleSlotUpdate } from "./slot.js";
 import { handleArenaApi, createArenaSession, createChannelArenaSession } from "./arena.js";
 import { startDiceGame, startDiceChannelGame, handleDiceCallback, handleDiceMessage } from "./dice.js";
+import { startSumDiceGame, startSumDiceChannelGame, handleSumDiceMessage } from "./sumdice.js";
 // Arena and Spin creation commands are restricted to group admins.
 const API = (token, method) => `https://api.telegram.org/bot${token}/${method}`;
 
@@ -111,7 +112,7 @@ const COMMAND_ALIASES = {
   warn: ["اخطار"], warnings: ["اخطارها"], resetwarn: ["پاک_اخطار"],
   dump: ["دامپ","خروجی_پیام‌ها"], size: ["سایز","حجم"],
   id: ["شناسه","آیدی","ایدی"],
-  spin: ["چرخش","اسپین"], arena: ["آرنا","میدان"], panel: ["پنل","تنظیمات"], stats: ["آمار"], antispam: ["ضداسپم"], antiraid: ["ضدریل"], captcha: ["کپچا"], setlog: ["تنظیم_گزارش"], setrules: ["تنظیم_قوانین"], schedule: ["زمانبندی","زمان‌بندی"], locks: ["قفل‌ها"], warnsettings: ["تنظیم_اخطار"], setwelcomephoto: ["تنظیم_عکس_خوشامد"], link: ["لینک","لینک_گروه"], newlink: ["لینک_جدید"], groupinfo: ["اطلاعات_گروه","گروه"], admins: ["ادمین‌ها","مدیران"], members: ["اعضا","تعداد_اعضا"], rules: ["قوانین"], report: ["گزارش"], pin: ["سنجاق"], unpin: ["برداشتن_سنجاق"], purge: ["پاکسازی"], coin: ["سکه","شیر_یا_خط"], dice: ["تاس"], "8ball": ["هشت_توپ"], leaderboard: ["برترین‌ها","فعال‌ترین‌ها"], quiz: ["سوال","مسابقه"], word: ["کلمه"]
+  spin: ["چرخش","اسپین"], arena: ["آرنا","میدان"], panel: ["پنل","تنظیمات"], stats: ["آمار"], antispam: ["ضداسپم"], antiraid: ["ضدریل"], captcha: ["کپچا"], setlog: ["تنظیم_گزارش"], setrules: ["تنظیم_قوانین"], schedule: ["زمانبندی","زمان‌بندی"], locks: ["قفل‌ها"], warnsettings: ["تنظیم_اخطار"], setwelcomephoto: ["تنظیم_عکس_خوشامد"], link: ["لینک","لینک_گروه"], newlink: ["لینک_جدید"], groupinfo: ["اطلاعات_گروه","گروه"], admins: ["ادمین‌ها","مدیران"], members: ["اعضا","تعداد_اعضا"], rules: ["قوانین"], report: ["گزارش"], pin: ["سنجاق"], unpin: ["برداشتن_سنجاق"], purge: ["پاکسازی"], coin: ["سکه","شیر_یا_خط"], dice: ["تاس"], sumdice: ["مجموع_تاس","مجموع تاس"], "8ball": ["هشت_توپ"], leaderboard: ["برترین‌ها","فعال‌ترین‌ها"], quiz: ["سوال","مسابقه"], word: ["کلمه"]
 };
 const COMMANDS = new Set([
   "start","help","post","publish","cancel","groups","mute","unmute","lock","unlock","tag","untag","ban","unban","joke","bio","vip","unvip",
@@ -154,6 +155,8 @@ const MARKET_ALIASES = [
 ];
 function commandOf(text = "") {
   const raw = String(text).trim().replaceAll("ي", "ی").replaceAll("ك", "ک");
+  const sumDice = raw.match(/^(?:[/.])?مجموع[ _]+تاس(?:@\\w+)?(?:\\s+([\\s\\S]*))?$/iu);
+  if (sumDice) return { name: "sumdice", args: (sumDice[1] || "").trim(), token: "مجموع_تاس" };
   const compactMissed = raw.match(/^\/nsfw(missedsexual|misseddrugs)(?:@\w+)?$/iu);
   if (compactMissed) return { name: "nsfw", args: compactMissed[1].toLowerCase()==="missedsexual" ? "missed sexual" : "missed drugs", token: "nsfw" };
   const market = MARKET_ALIASES.find(item => item.re.test(raw));
@@ -1369,7 +1372,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
   const u = await commandTarget(env, msg);
   const adminCommands = new Set([
     "dump","size","mute","unmute","lock","unlock","tag","untag","ban","unban","vip","unvip","viplist",
-    "warn","warnings","resetwarn","setwelcome","setchannel","antilink","antiswear","welcome","panel","stats","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains", "setwelcomephoto","link","newlink","pin","unpin","purge","dice"
+    "warn","warnings","resetwarn","setwelcome","setchannel","antilink","antiswear","welcome","panel","stats","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains", "setwelcomephoto","link","newlink","pin","unpin","purge","dice","sumdice"
   ]);
   if (adminCommands.has(cmd.name) && !(await requireAdmin(env, msg))) return;
 
@@ -1672,6 +1675,15 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
     }
     case "coin":
       return reply(randomIndex(2)===0?"🪙 شیر":"🪙 خط");
+    case "sumdice": {
+      if(!["group","supergroup"].includes(msg.chat.type)) return reply("این بازی را در گروه یا با دستور داخل کانال متصل اجرا کن.");
+      if(!u) return reply("کاربر حریف را مشخص کن: /مجموع_تاس @user 5 یا روی پیام او ریپلای کن.");
+      const rawCount=(args[0]||"1").replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/[０-９]/g,d=>"０１２３４５６７８９".indexOf(d));
+      if(!/^\\d+$/.test(rawCount)) return reply("تعداد تاس‌ها باید عددی بین ۱ تا ۵۰ باشد. مثال: /مجموع_تاس @user 5");
+      const count=Number(rawCount); if(count<1||count>50) return reply("تعداد تاس‌ها باید بین ۱ تا ۵۰ باشد.");
+      try { await startSumDiceGame(env,msg,u,count); } catch(error) { return reply("❌ شروع بازی ناموفق بود: "+escapeHtml(error?.message||"خطای نامشخص")); }
+      return;
+    }
     case "dice": {
       if(!["group","supergroup"].includes(msg.chat.type)) return reply("این بازی فقط داخل گروه قابل اجراست.");
       if(!u) return reply("کاربر هدف را مشخص کن: /dice @user یا روی پیام کاربر ریپلای کن و /dice را بفرست.");
@@ -2684,6 +2696,19 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if (update.channel_post) {
     const post = update.channel_post;
     const channelCommand = commandOf(post.text || post.caption || "");
+    if (channelCommand?.name === "sumdice") {
+      try {
+        const rows=await env.DB.prepare("SELECT chat_id,config_json FROM group_settings").all(); let groupId=null;
+        for(const row of rows.results||[]){try{const cfg=JSON.parse(row.config_json||"{}");if(String(cfg.channel||"")===String(post.chat.id)){groupId=row.chat_id;break;}}catch{}}
+        if(!groupId){await send(env,post.chat.id,"برای این کانال هیچ گروه متصلی با دستور /setchannel ثبت نشده است.");return;}
+        const bot=await tg(env,"getMe"),gm=await tg(env,"getChatMember",{chat_id:groupId,user_id:bot.id});
+        if(["left","kicked"].includes(gm.status)||(gm.status==="restricted"&&gm.can_send_messages===false)){await send(env,post.chat.id,"ربات باید در گروه متصل عضو و دارای اجازه ارسال پیام باشد.");return;}
+        const cm=await tg(env,"getChatMember",{chat_id:post.chat.id,user_id:bot.id});
+        if(cm.status!=="administrator"||cm.can_post_messages===false){await send(env,post.chat.id,"ربات باید در کانال ادمین و دارای دسترسی انتشار پیام باشد.");return;}
+        await startSumDiceChannelGame(env,post,groupId,channelCommand.args);
+      }catch(error){console.log("channel sumdice error",error?.message||String(error));await send(env,post.chat.id,"شروع بازی مجموع تاس ناموفق بود: "+escapeHtml(error?.message||"خطای نامشخص"));}
+      return;
+    }
     if (channelCommand?.name === "dice") {
       try {
         const settingsRows = await env.DB.prepare("SELECT chat_id,config_json FROM group_settings").all();
@@ -2769,6 +2794,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if(update.callback_query&&await handleFeatureCallback(env,update,webhookUrl)) return;
   const msg = update.message;
   if (!msg) return;
+  if (msg.dice?.emoji === "🎲" && await handleSumDiceMessage(env, msg)) return;
   if (msg.dice?.emoji === "🎲" && await handleDiceMessage(env, msg)) return;
   // Slot updates are idempotent by Telegram update_id.
   if (["group", "supergroup"].includes(msg.chat?.type)) {
