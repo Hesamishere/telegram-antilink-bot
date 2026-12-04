@@ -155,7 +155,7 @@ const MARKET_ALIASES = [
 ];
 function commandOf(text = "") {
   const raw = String(text).trim().replaceAll("ي", "ی").replaceAll("ك", "ک");
-  const sumDice = raw.match(/^(?:[/.])?مجموع[ _]+تاس(?:@\\w+)?(?:\\s+([\\s\\S]*))?$/iu);
+  const sumDice = raw.match(/^(?:[/.])?مجموع[ _]+تاس(?:@\w+)?(?:\s+([\s\S]*))?$/iu);
   if (sumDice) return { name: "sumdice", args: (sumDice[1] || "").trim(), token: "مجموع_تاس" };
   const compactMissed = raw.match(/^\/nsfw(missedsexual|misseddrugs)(?:@\w+)?$/iu);
   if (compactMissed) return { name: "nsfw", args: compactMissed[1].toLowerCase()==="missedsexual" ? "missed sexual" : "missed drugs", token: "nsfw" };
@@ -1679,7 +1679,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       if(!["group","supergroup"].includes(msg.chat.type)) return reply("این بازی را در گروه یا با دستور داخل کانال متصل اجرا کن.");
       if(!u) return reply("کاربر حریف را مشخص کن: /مجموع_تاس @user 5 یا روی پیام او ریپلای کن.");
       const rawCount=(args[0]||"1").replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/[０-９]/g,d=>"０１２３４５６７８９".indexOf(d));
-      if(!/^\\d+$/.test(rawCount)) return reply("تعداد تاس‌ها باید عددی بین ۱ تا ۵۰ باشد. مثال: /مجموع_تاس @user 5");
+      if(!/^\d+$/.test(rawCount)) return reply("تعداد تاس‌ها باید عددی بین ۱ تا ۵۰ باشد. مثال: /مجموع_تاس @user 5");
       const count=Number(rawCount); if(count<1||count>50) return reply("تعداد تاس‌ها باید بین ۱ تا ۵۰ باشد.");
       try { await startSumDiceGame(env,msg,u,count); } catch(error) { return reply("❌ شروع بازی ناموفق بود: "+escapeHtml(error?.message||"خطای نامشخص")); }
       return;
