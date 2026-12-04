@@ -1012,7 +1012,8 @@ async function handleFeatureCallback(env,update,webhookUrl) {
         });
         await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
         return true;
-      }\n      cfg[key]=!(cfg[key]===undefined?false:cfg[key]);
+      }
+      cfg[key]=!(cfg[key]===undefined?false:cfg[key]);
       await saveConfig(env,chatId,cfg);
       await tg(env,"editMessageReplyMarkup",{chat_id:chatId,message_id:q.message.message_id,reply_markup:panelKeyboard(cfg,section)});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"تنظیم ذخیره شد."});
