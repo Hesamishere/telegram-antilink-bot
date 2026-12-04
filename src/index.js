@@ -1,7 +1,7 @@
 import { handleWheelApi, handleWheelCallback, createWheelPicker, createWheelChannelPicker, createWheelSession, createChannelWheelSession } from "./wheel.js";
 import { handleSlotUpdate } from "./slot.js";
 import { handleArenaApi, createArenaSession, createChannelArenaSession } from "./arena.js";
-import { startDiceGame, handleDiceCallback } from "./dice.js";
+import { startDiceGame, startDiceChannelGame, handleDiceCallback } from "./dice.js";
 // Arena and Spin creation commands are restricted to group admins.
 const API = (token, method) => `https://api.telegram.org/bot${token}/${method}`;
 
@@ -2683,6 +2683,33 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if (update.channel_post) {
     const post = update.channel_post;
     const channelCommand = commandOf(post.text || post.caption || "");
+    if (channelCommand?.name === "dice") {
+      try {
+        const settingsRows = await env.DB.prepare("SELECT chat_id,config_json FROM group_settings").all();
+        let linkedGroupId = null;
+        for (const row of settingsRows.results || []) {
+          try {
+            const groupConfig = JSON.parse(row.config_json || "{}");
+            if (String(groupConfig.channel || "") === String(post.chat.id)) { linkedGroupId = row.chat_id; break; }
+          } catch {}
+        }
+        if (!linkedGroupId) {
+          await send(env, post.chat.id, "برای این کانال هیچ گروه متصلی با دستور /setchannel ثبت نشده است.");
+          return;
+        }
+        const bot = await tg(env, "getMe");
+        const botMember = await tg(env, "getChatMember", { chat_id: post.chat.id, user_id: bot.id });
+        if (botMember.status !== "administrator" || botMember.can_post_messages === false) {
+          await send(env, post.chat.id, "ربات باید در کانال ادمین و دارای دسترسی انتشار پیام باشد.");
+          return;
+        }
+        await startDiceChannelGame(env, post, linkedGroupId, channelCommand.args);
+      } catch (error) {
+        console.log("channel dice error", error?.message || String(error));
+        await send(env, post.chat.id, "شروع بازی تاس ناموفق بود: " + escapeHtml(error?.message || "خطای نامشخص"));
+      }
+      return;
+    }
     if (channelCommand?.name === "arena" && !channelCommand.args) {
       try {
         const me = await tg(env, "getMe");
