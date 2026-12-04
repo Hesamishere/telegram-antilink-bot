@@ -120,7 +120,7 @@ export async function startDiceChannelGame(env, post, linkedGroupId, rawArgs = "
   if (!target) throw new Error("این کاربر در گروه متصل شناخته‌شده نیست. ابتدا باید حداقل یک‌بار در گروه پیام داده باشد.");
   const normalizedCount = countToken.replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/[０-９]/g,d=>"０１２３４５６７８９".indexOf(d));
   const count = normalizedCount ? Number(normalizedCount) : 1;
-  if (countToken && !/^\\d+$/.test(normalizedCount)) throw new Error("تعداد دورها باید یک عدد بین ۱ تا ۵۰ باشد.");
+  if (countToken && !/^[0-9]+$/.test(normalizedCount)) throw new Error("تعداد دورها باید یک عدد بین ۱ تا ۵۰ باشد.");
   return createDiceGame(env, post, target, count);
 }
 
