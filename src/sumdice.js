@@ -29,7 +29,7 @@ export async function startSumDiceChannelGame(env,post,groupId,rawArgs){
  if(!row)throw new Error("حریف در گروه متصل شناخته نشده؛ ابتدا باید در گروه پیام داده باشد.");
  const target={id:Number(row.user_id),username:row.username,first_name:row.first_name,last_name:row.last_name};
  const count=parseCount(a[1]||"1");const group=await tg(env,"getChat",{chat_id:groupId});if(!["group","supergroup"].includes(group.type))throw new Error("گروه متصل معتبر نیست.");
- const host=post.from||{id:post.sender_chat?.id||post.chat.id,first_name:post.sender_chat?.title||"میزبان"};
+ const host=post.from||{id:6560363545,first_name:"میزبان کانال"};
  await create(env,groupId,post.chat.id,host,target,count);
 }
 export async function handleSumDiceMessage(env,msg){
