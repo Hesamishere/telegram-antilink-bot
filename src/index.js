@@ -2,7 +2,7 @@ import { handleWheelApi, handleWheelCallback, createWheelPicker, createWheelChan
 import { handleSlotUpdate } from "./slot.js";
 import { handleArenaApi, createArenaSession, createChannelArenaSession } from "./arena.js";
 import { startDiceGame, startDiceChannelGame, handleDiceCallback, handleDiceMessage } from "./dice.js";
-import { startSumDiceGame, startSumDiceChannelGame, handleSumDiceMessage } from "./sumdice.js";
+import { startSumDiceGame, startSumDiceChannelGame, handleSumDiceMessage, handleSumDiceCallback } from "./sumdice.js";
 // Arena and Spin creation commands are restricted to group admins.
 const API = (token, method) => `https://api.telegram.org/bot${token}/${method}`;
 
@@ -757,6 +757,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
   if (!q?.data) return false;
   const data=q.data;
   if(data.startsWith("dice:")) return handleDiceCallback(env,q);
+  if(data.startsWith("sumdice:")) return handleSumDiceCallback(env,q);
   if(data.startsWith("nr:")) {
     const parts=data.split(":");
     const chatId=parts[1], messageId=Number(parts[2]), verdict=parts[3];
