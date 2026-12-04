@@ -2377,12 +2377,17 @@ async function inspectPhotoWithAI(env,msg,chatId) {
     }
     // Accept labelled Markdown and prose-style classifications returned by the vision model.
     if(!parsed) {
+      // Also accept the model's alternate compact format:
+      // "Classification: REVIEW / SEXUAL_EXPLICIT" + "Confidence: 100%".
+      const compactClassification=raw.match(/(?:classification|content\s+classification)\s*[:*]+\s*(SAFE|REVIEW)\s*[/|—-]\s*(NONE|SEXUAL_EXPLICIT|DRUG_RELATED|UNCERTAIN)\b/i);
       const labelMatch=raw.match(/(?:label|content\s+classification|classification)\s*[:*]+\s*(SAFE|REVIEW)\b/i)
         || raw.match(/classif(?:y|ies|ied)\s+(?:it\s+)?as\s+[*_\s]*(SAFE|REVIEW)\b/i)
-        || ( /\breview\s+required\b/i.test(raw) ? ["Review Required","REVIEW"] : null );
+        || ( /\breview\s+required\b/i.test(raw) ? ["Review Required","REVIEW"] : null )
+        || (compactClassification ? ["Classification",compactClassification[1]] : null);
       const categoryMatch=raw.match(/category\s*[:*]+\s*(NONE|SEXUAL_EXPLICIT|DRUG_RELATED|UNCERTAIN)\b/i)
         || raw.match(/category\s+(?:of|is|:)\s+[*_\s]*(NONE|SEXUAL_EXPLICIT|DRUG_RELATED|UNCERTAIN)\b/i)
-        || raw.match(/containing\s+[*_\s]*(SEXUAL_EXPLICIT|DRUG_RELATED|UNCERTAIN)\b/i);
+        || raw.match(/containing\s+[*_\s]*(SEXUAL_EXPLICIT|DRUG_RELATED|UNCERTAIN)\b/i)
+        || (compactClassification ? ["Classification",compactClassification[2]] : null);
       const confidenceMatch=raw.match(/confidence(?:\s+level)?\s*[:*]+\s*(?:\n\s*)?(\d{1,3})\s*%?/i)
         || raw.match(/confidence\s+level\s+of\s+(\d{1,3})\s*%?/i);
       const inferredLabel=labelMatch?.[1] || (categoryMatch && ["SEXUAL_EXPLICIT","DRUG_RELATED"].includes(categoryMatch[1].toUpperCase()) ? "REVIEW" : null);
