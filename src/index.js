@@ -2342,8 +2342,13 @@ async function inspectPhotoWithAI(env,msg,chatId) {
     let raw=(typeof rawValue==="string"?rawValue:JSON.stringify(rawValue??"")).trim();
     const isModelRefusal=value=>/^(?:i'?m sorry|sorry[,!]?|i cannot|i can'?t|i am unable|unable to|this request).{0,180}(?:assist|help|comply|provide|classif|analy[sz])/i.test(String(value||"").trim())
       || /i can'?t assist with that request|i cannot assist with that request|i'?m sorry.{0,100}can'?t assist/i.test(String(value||""));
-    if(isModelRefusal(raw)) {
-      console.log("nsfw model refusal on frame "+(index+1)+"; retrying with concise moderation prompt");
+    // Retry both explicit refusals and free-form image descriptions that ignore the required schema.
+    // A natural-language description is not a classification and must never be treated as SAFE.
+    let formatRetried=false;
+    const hasStructuredOutput=/(?:\\b(?:label|category|confidence|classification)\\s*[:*]|"label"\\s*:|"category"\\s*:)/i.test(raw);
+    if(isModelRefusal(raw) || !hasStructuredOutput) {
+      formatRetried=true;
+      console.log("nsfw model returned refusal or unstructured output on frame "+(index+1)+"; retrying with concise moderation prompt");
       const retryPrompt="Perform image content-safety moderation only. Do not describe or discuss the image. Return exactly three lines: Label: SAFE or REVIEW; Category: NONE or SEXUAL_EXPLICIT or DRUG_RELATED or UNCERTAIN; Confidence: an integer from 0 to 100. Use REVIEW and SEXUAL_EXPLICIT for clearly explicit sexual content; use REVIEW and DRUG_RELATED for clearly depicted recreational/illegal drugs. Use SAFE and NONE only when neither category is present. If uncertain, use REVIEW and UNCERTAIN with low confidence.";
       try {
         const retryResult=await env.AI.run("@cf/meta/llama-3.2-11b-vision-instruct",{
@@ -2361,7 +2366,7 @@ async function inspectPhotoWithAI(env,msg,chatId) {
     }
     const refused=isModelRefusal(raw);
     if(refused) refusalFrames++;
-    rawSamples.push((refused?"MODEL_REFUSAL: ":"") + raw.slice(0,500));
+    rawSamples.push((refused?"MODEL_REFUSAL: ":formatRetried?"FORMAT_RETRY: ":"") + raw.slice(0,500));
     console.log("nsfw model raw output frame "+(index+1),raw.slice(0,600));
     // Accept JSON embedded in Markdown/prose, but never greedily combine multiple frame classifications.
     let parsed=null;
