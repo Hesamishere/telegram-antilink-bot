@@ -113,7 +113,7 @@ async function startGame(env, msg, rest) {
     const list = entries.length
       ? entries.map((w, i) =>
           `${MEDALS[i] || "🏅"} ${mentionById(w.user_id, w.user_name)} — ${faNum(w.wins)} برد`
-        ).join("\\n")
+        ).join("\n")
       : "هنوز کسی برنده نشده است.";
 
     return send(env, chatId,
