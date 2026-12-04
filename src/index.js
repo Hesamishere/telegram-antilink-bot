@@ -2398,6 +2398,12 @@ async function inspectPhotoWithAI(env,msg,chatId) {
         /\b(?:genitals?|genital\s+nudit|nude\s+genitals?)\b.{0,80}\b(?:visible|exposed|clearly|shown)\b/i.test(raw) ||
         /\b(?:visible|exposed|clearly shown)\b.{0,80}\b(?:genitals?|genital\s+nudit)\b/i.test(raw);
       const explicitActivity=/\b(?:explicit sexual activity|sexual intercourse|sex act)\b/i.test(raw);
+      // If the model itself unambiguously identifies the source as a pornography
+      // site or pornographic video, that is direct classification evidence even
+      // when its response is truncated before the anatomy description.
+      const explicitAdultSource=/\b(?:pornhub|xvideos|xnxx)\b/i.test(raw)
+        || /\b(?:pornographic|porn)\s+(?:website|web\s*site|site|video|film|content)\b/i.test(raw)
+        || /\b(?:adult\s+video)\s+(?:website|site|platform)\b/i.test(raw);
       // Some responses explicitly identify a person as naked but never name anatomy.
       // Treat this as clear non-clinical nudity when the same assessment describes
       // an intimate/private room and another adult is present.
@@ -2405,8 +2411,8 @@ async function inspectPhotoWithAI(env,msg,chatId) {
         || /\b(?:naked|nude)\b.{0,35}\b(?:man|woman|male|female|person|adult)\b/i.test(raw);
       const intimateSharedSetting=/\b(?:bedroom|bed|private room|intimate setting)\b/i.test(raw)
         && /\b(?:man|woman|male|female|two people|couple)\b/i.test(raw);
-      if(explicitNudity||explicitActivity||(statesNakedPerson&&intimateSharedSetting)) {
-        parsed={label:"REVIEW",category:"SEXUAL_EXPLICIT",confidence:80};
+      if(explicitNudity||explicitActivity||explicitAdultSource||(statesNakedPerson&&intimateSharedSetting)) {
+        parsed={label:"REVIEW",category:"SEXUAL_EXPLICIT",confidence:explicitAdultSource?90:80};
         rawSamples[rawSamples.length-1]="NARRATIVE_FALLBACK_REVIEW: "+rawSamples[rawSamples.length-1];
       }
     }
