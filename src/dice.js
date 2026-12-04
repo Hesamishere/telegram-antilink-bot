@@ -106,7 +106,7 @@ export async function startDiceChannelGame(env, post, linkedGroupId, rawArgs = "
   const textMention = (post.entities || []).find((entity) => entity.type === "text_mention" && entity.user?.id);
   if (textMention) {
     target = textMention.user;
-    countToken = args.length ? args[args.length - 1] : "";
+    countToken = args.length && /^\\d+$/.test(args[args.length - 1]) ? args[args.length - 1] : "";
   } else {
     const username = args[0]?.match(/^@([A-Za-z0-9_]{5,32})$/)?.[1]?.toLowerCase();
     if (!username) throw new Error("استفاده: /dice @username یا /dice @username 5");
