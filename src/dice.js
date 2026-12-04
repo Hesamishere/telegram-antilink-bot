@@ -21,9 +21,9 @@ const now = () => Math.floor(Date.now() / 1000);
 
 async function ensureDiceTables(env) {
   await env.DB.prepare(
-    "CREATE TABLE IF NOT EXISTS dice_games (id TEXT PRIMARY KEY, chat_id TEXT NOT NULL, target_id TEXT NOT NULL, target_name TEXT NOT NULL, creator_id TEXT NOT NULL, creator_name TEXT NOT NULL, rounds_total INTEGER NOT NULL, current_round INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'active', message_id INTEGER, vote TEXT, wins INTEGER NOT NULL DEFAULT 0, losses INTEGER NOT NULL DEFAULT 0, history_json TEXT NOT NULL DEFAULT '[]', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)"
+    "CREATE TABLE IF NOT EXISTS dice_games (id TEXT PRIMARY KEY, chat_id TEXT NOT NULL, target_id TEXT NOT NULL, target_name TEXT NOT NULL, creator_id TEXT NOT NULL, creator_name TEXT NOT NULL, rounds_total INTEGER NOT NULL, current_round INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'active', message_id INTEGER, vote TEXT, wins INTEGER NOT NULL DEFAULT 0, losses INTEGER NOT NULL DEFAULT 0, history_json TEXT NOT NULL DEFAULT '[]', last_roll_message_id INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)"
   ).run();
-  await env.DB.prepare("CREATE INDEX IF NOT EXISTS dice_games_active ON dice_games(chat_id,status)").run();
+  try { await env.DB.prepare("ALTER TABLE dice_games ADD COLUMN last_roll_message_id INTEGER").run(); } catch {}\n  await env.DB.prepare("CREATE INDEX IF NOT EXISTS dice_games_active ON dice_games(chat_id,status)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS group_users (chat_id TEXT NOT NULL, user_id TEXT NOT NULL, username TEXT, first_name TEXT, last_name TEXT, updated_at TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(chat_id,user_id))").run();
 }
 
@@ -50,7 +50,7 @@ function panelText(game, status = "") {
   ];
   if (status) lines.push("", status);
   else if (!game.vote) lines.push("", "رأی خودت رو قفل کن:");
-  else lines.push("", `🔒 رأی قفل شد: <b>${game.vote === "even" ? "زوج" : "فرد"}</b>`, "حالا تاس بنداز!");
+  else lines.push("", `🔒 رأی قفل شد: <b>${game.vote === "even" ? "زوج" : "فرد"}</b>`, "🎲 تاس را در ریپلای مستقیم به همین پنل ارسال کن.");
   return lines.join("\n");
 }
 
@@ -89,7 +89,7 @@ async function createDiceGame(env, msg, target, count = 1) {
     ...(msg.message_id ? { reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true } } : {}),
   });
   await env.DB.prepare(
-    "INSERT INTO dice_games(id,chat_id,target_id,target_name,creator_id,creator_name,rounds_total,current_round,status,message_id,vote,wins,losses,history_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,1,'active',?,NULL,0,0,'[]',?,?)"
+    "INSERT INTO dice_games(id,chat_id,target_id,target_name,creator_id,creator_name,rounds_total,current_round,status,message_id,vote,wins,losses,history_json,last_roll_message_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,1,'active',?,NULL,0,0,'[]',NULL,?,?)"
   ).bind(id, game.chat_id, game.target_id, game.target_name, game.creator_id, game.creator_name,
     count, Number(sent.message_id), now(), now()).run();
   return sent;
@@ -132,6 +132,52 @@ async function editPanel(env, game, text = panelText(game)) {
     parse_mode: "HTML",
     reply_markup: keyboard(game),
   });
+}
+
+
+export async function handleDiceMessage(env, msg) {
+  const replyId = Number(msg.reply_to_message?.message_id || 0);
+  if (!replyId || msg.dice?.emoji !== "🎲" || !msg.from || msg.from.is_bot) return false;
+  await ensureDiceTables(env);
+  const game = await env.DB.prepare("SELECT * FROM dice_games WHERE chat_id=? AND message_id=? AND status IN ('active','rolling') LIMIT 1").bind(String(msg.chat.id), replyId).first();
+  if (!game) return false;
+  if (String(msg.from.id) !== String(game.target_id)) return true;
+  if (game.status !== "active") return true;
+  if (!game.vote) {
+    await tg(env, "sendMessage", { chat_id: msg.chat.id, text: "اول رأی زوج یا فردت رو در پنل انتخاب کن.", reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true } });
+    return true;
+  }
+  const claim = await env.DB.prepare("UPDATE dice_games SET status='rolling',last_roll_message_id=?,updated_at=? WHERE id=? AND status='active' AND vote=? AND current_round=? AND (last_roll_message_id IS NULL OR last_roll_message_id<>?)")
+    .bind(Number(msg.message_id), now(), game.id, game.vote, Number(game.current_round), Number(msg.message_id)).run();
+  if (Number(claim.meta?.changes || 0) !== 1) return true;
+  const value = Number(msg.dice.value || 0);
+  if (value < 1 || value > 6) {
+    await env.DB.prepare("UPDATE dice_games SET status='active',updated_at=? WHERE id=? AND status='rolling'").bind(now(), game.id).run();
+    return true;
+  }
+  const parity = value % 2 === 0 ? "even" : "odd";
+  const won = parity === game.vote;
+  const wins = Number(game.wins) + (won ? 1 : 0);
+  const losses = Number(game.losses) + (won ? 0 : 1);
+  let history = [];
+  try { history = JSON.parse(game.history_json || "[]"); } catch {}
+  history.push({ round: Number(game.current_round), vote: game.vote, value, won });
+  const final = Number(game.current_round) >= Number(game.rounds_total);
+  const next = { ...game, current_round: final ? Number(game.current_round) : Number(game.current_round) + 1, vote: null, wins, losses, status: final ? "done" : "active", history_json: JSON.stringify(history) };
+  await env.DB.prepare("UPDATE dice_games SET current_round=?,status=?,vote=NULL,wins=?,losses=?,history_json=?,updated_at=? WHERE id=? AND status='rolling' AND current_round=?")
+    .bind(next.current_round, next.status, wins, losses, next.history_json, now(), game.id, Number(game.current_round)).run();
+  const outcome = won ? "🏆 <b>این دور رو بردی!</b>" : "❌ <b>این دور رو باختی!</b>";
+  const resultLine = "🎲 عدد تاس: <b>" + fa(value) + "</b> · " + (parity === "even" ? "زوج" : "فرد") + "\nرأی تو: <b>" + (game.vote === "even" ? "زوج" : "فرد") + "</b>\n" + outcome;
+  if (final) {
+    const summary = wins > losses ? "🏆 <b>نتیجه نهایی: برنده شدی!</b>" : losses > wins ? "❌ <b>نتیجه نهایی: بازنده شدی!</b>" : "🤝 <b>نتیجه نهایی: مساوی!</b>";
+    const details = history.map(item => "دور " + fa(item.round) + ": " + fa(item.value) + " · " + (item.vote === "even" ? "زوج" : "فرد") + " · " + (item.won ? "برد" : "باخت")).join("\n");
+    const text = ["🏁 <b>بازی تاس به پایان رسید</b>", "", mention(game.target_id, game.target_name), resultLine, "", "📊 برد: <b>" + fa(wins) + "</b> · باخت: <b>" + fa(losses) + "</b>", summary, "", "<b>جزئیات دورها:</b>", details].join("\n");
+    await tg(env, "editMessageText", { chat_id: game.chat_id, message_id: Number(game.message_id), text, parse_mode: "HTML", reply_markup: { inline_keyboard: [] } });
+  } else {
+    const text = [panelText(next, resultLine), "", "━━━━━━━━━━━━", "برای دور بعدی، دوباره رأی بده و تاس را در ریپلای به همین پنل بفرست."].join("\n");
+    await editPanel(env, next, text);
+  }
+  return true;
 }
 
 export async function handleDiceCallback(env, query) {
