@@ -1675,9 +1675,10 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
     case "dice": {
       if(!["group","supergroup"].includes(msg.chat.type)) return reply("این بازی فقط داخل گروه قابل اجراست.");
       if(!u) return reply("کاربر هدف را مشخص کن: /dice @user یا روی پیام کاربر ریپلای کن و /dice را بفرست.");
-      const rawCount=args[0]||"1";
-      if(!/^\\d+$/.test(rawCount)) return reply("تعداد دورها باید یک عدد بین ۱ تا ۵۰ باشد. مثال: /dice @user 5");
+      const rawCount=(args[0]||"1").replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/[０-９]/g,d=>"０１２３４５６７８９".indexOf(d));
+      if(!/^\d+$/.test(rawCount)) return reply("تعداد دورها باید یک عدد بین ۱ تا ۵۰ باشد. مثال: /dice @user 5");
       const count=Number(rawCount);
+      if(!Number.isInteger(count)||count<1||count>50) return reply("تعداد دورها باید بین ۱ تا ۵۰ باشد.");
       try { await startDiceGame(env,msg,u,count); }
       catch(error) { return reply("❌ شروع بازی ناموفق بود: "+escapeHtml(error?.message||"خطای نامشخص")); }
       return;
