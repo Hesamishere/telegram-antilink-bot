@@ -136,15 +136,24 @@ export async function handleEventCallback(env,q) {
 export async function runEventCountdown(env) {
   await ensureEventTables(env);
   const p=localParts(new Date(),TZ(env));
-  if(p.hour!=="09"||p.minute!=="00") return;
-  const today=dateKey(p.year,p.month,p.day),channel=await getChannel(env); if(!channel) return;
-  const rows=await env.DB.prepare("SELECT id,title,event_date,event_time,last_announced_on FROM countdown_events WHERE event_date>=?").bind(today).all();
+  const today=dateKey(p.year,p.month,p.day);
+  const currentTime=p.hour+":"+p.minute;
+  const channel=await getChannel(env);
+  if(!channel) return;
+
+  const rows=await env.DB.prepare(
+    "SELECT id,title,event_date,event_time,last_announced_on FROM countdown_events WHERE event_date>=? AND event_time=?"
+  ).bind(today,currentTime).all();
+
   for(const e of rows.results||[]) {
     if(e.last_announced_on===today) continue;
-    const left=daysLeft(e.event_date,today),countdown=left===0?"🎉 این ایونت امروز شروع می‌شود!":`⏳ ${left} روز تا شروع ایونت باقی مانده است.`;
+    const left=daysLeft(e.event_date,today);
+    const message=`${left} روز تا «${e.title}»`;
     try {
-      await tg(env,"sendMessage",{chat_id:channel,text:["📢 روزشمار ایونت","",`📌 ${e.title}`,`📅 تاریخ شروع: ${e.event_date}`,`⏰ ساعت شروع: ${e.event_time}`,"",countdown].join("\n")});
+      await tg(env,"sendMessage",{chat_id:channel,text:message});
       await env.DB.prepare("UPDATE countdown_events SET last_announced_on=? WHERE id=?").bind(today,e.id).run();
-    } catch(err) { console.log("event countdown send error",err?.message||String(err)); }
+    } catch(err) {
+      console.log("event countdown send error",err?.message||String(err));
+    }
   }
 }
