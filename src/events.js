@@ -24,7 +24,7 @@ function daysLeft(date,today) { return dayNumber(date)-dayNumber(today); }
 async function showPanel(env,chatId,messageId=null) {
   await ensureEventTables(env);
   const events=await getEvents(env),channel=await getChannel(env),p=localParts(new Date(),TZ(env)),today=dateKey(p.year,p.month,p.day);
-  const lines=["📅 <b>مرکز مدیریت روزشمار</b>","","📣 کانال مقصد: "+(channel||"تنظیم نشده"),"🕘 ساعت اعلان: ۰۹:۰۰ · "+TZ(env),"📌 تعداد ایونت‌ها: "+events.length,"","<b>ایونت‌های آینده</b>"];
+  const lines=["📅 <b>مرکز مدیریت روزشمار</b>","","📣 کانال مقصد: "+(channel||"تنظیم نشده"),"🕘 ساعت اعلان: ۰۰:۰۰ · "+TZ(env),"📌 تعداد ایونت‌ها: "+events.length,"","<b>ایونت‌های آینده</b>"];
   const upcoming=events.filter(e=>daysLeft(e.event_date,today)>=0);
   if(!upcoming.length) lines.push("فعلاً ایونت آینده‌ای ثبت نشده است.");
   for(const e of upcoming.slice(0,8)) lines.push("",`• <b>${e.title}</b>\n  ${e.event_date} · ${e.event_time} · ${daysLeft(e.event_date,today)} روز مانده`);
@@ -124,7 +124,7 @@ export async function handleEventCallback(env,q) {
       await tg(env,"sendMessage",{chat_id:channel,text:"✅ پیام تستی روزشمار\n\nاتصال ربات به کانال با موفقیت انجام شد."});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"پیام تست ارسال شد."});
     } else if(action==="help") {
-      await tg(env,"sendMessage",{chat_id:q.message.chat.id,text:"📘 راهنمای پنل روزشمار\n\nتمام عملیات از طریق دکمه‌ها انجام می‌شود. برای ثبت ایونت یا تنظیم کانال، متن را فقط در Reply پیام راهنمای ربات بفرست. اعلان‌ها هر روز ساعت ۹ صبح به وقت "+TZ(env)+" ارسال می‌شوند. ربات باید در کانال ادمین و دارای مجوز ارسال پیام باشد."});
+      await tg(env,"sendMessage",{chat_id:q.message.chat.id,text:"📘 راهنمای پنل روزشمار\n\nتمام عملیات از طریق دکمه‌ها انجام می‌شود. برای ثبت ایونت یا تنظیم کانال، متن را فقط در Reply پیام راهنمای ربات بفرست. اعلان‌ها هر روز ساعت ۰۰:۰۰ به وقت "+TZ(env)+" ارسال می‌شوند. ربات باید در کانال ادمین و دارای مجوز ارسال پیام باشد."});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
     } else if(action==="close") {
       await tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:"پنل روزشمار بسته شد."});
