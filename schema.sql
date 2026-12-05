@@ -57,3 +57,27 @@ CREATE TABLE IF NOT EXISTS auto_response_pending (
   created_at INTEGER NOT NULL,
   PRIMARY KEY(chat_id,user_id)
 );
+
+-- Daily webhook load and AI usage for the Sudo-only dashboard.
+CREATE TABLE IF NOT EXISTS worker_usage_daily (
+  day TEXT PRIMARY KEY,
+  webhook_updates INTEGER NOT NULL DEFAULT 0,
+  messages INTEGER NOT NULL DEFAULT 0,
+  callbacks INTEGER NOT NULL DEFAULT 0,
+  channel_posts INTEGER NOT NULL DEFAULT 0,
+  membership_updates INTEGER NOT NULL DEFAULT 0,
+  other_updates INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS ai_usage_daily (
+  day TEXT NOT NULL,
+  model TEXT NOT NULL,
+  calls INTEGER NOT NULL DEFAULT 0,
+  retries INTEGER NOT NULL DEFAULT 0,
+  frames INTEGER NOT NULL DEFAULT 0,
+  input_tokens_est INTEGER NOT NULL DEFAULT 0,
+  output_tokens_est INTEGER NOT NULL DEFAULT 0,
+  input_tokens_reported INTEGER NOT NULL DEFAULT 0,
+  output_tokens_reported INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, model)
+);
