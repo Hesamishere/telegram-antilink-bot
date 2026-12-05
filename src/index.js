@@ -1,5 +1,6 @@
 import { handleWheelApi, handleWheelCallback, createWheelPicker, createWheelChannelPicker, createWheelSession, createChannelWheelSession } from "./wheel.js";
 import { handleSlotUpdate } from "./slot.js";
+import { handleEventCommand, handleEventCallback, runEventCountdown } from "./events.js";
 import { handleArenaApi, createArenaSession, createChannelArenaSession } from "./arena.js";
 import { startDiceGame, startDiceChannelGame, handleDiceCallback, handleDiceMessage } from "./dice.js";
 import { startSumDiceGame, startSumDiceChannelGame, handleSumDiceMessage, handleSumDiceCallback } from "./sumdice.js";
@@ -112,12 +113,12 @@ const COMMAND_ALIASES = {
   warn: ["اخطار"], warnings: ["اخطارها"], resetwarn: ["پاک_اخطار"],
   dump: ["دامپ","خروجی_پیام‌ها"], size: ["سایز","حجم"],
   id: ["شناسه","آیدی","ایدی"],
-  spin: ["چرخش","اسپین"], arena: ["آرنا","میدان"], panel: ["پنل","تنظیمات"], stats: ["آمار"], antispam: ["ضداسپم"], antiraid: ["ضدریل"], captcha: ["کپچا"], setlog: ["تنظیم_گزارش"], setrules: ["تنظیم_قوانین"], schedule: ["زمانبندی","زمان‌بندی"], locks: ["قفل‌ها"], warnsettings: ["تنظیم_اخطار"], setwelcomephoto: ["تنظیم_عکس_خوشامد"], link: ["لینک","لینک_گروه"], newlink: ["لینک_جدید"], groupinfo: ["اطلاعات_گروه","گروه"], admins: ["ادمین‌ها","مدیران"], members: ["اعضا","تعداد_اعضا"], rules: ["قوانین"], report: ["گزارش"], pin: ["سنجاق"], unpin: ["برداشتن_سنجاق"], purge: ["پاکسازی"], coin: ["سکه","شیر_یا_خط"], dice: ["تاس"], sumdice: ["مجموع_تاس","مجموع تاس"], cancelgame: ["لغو_بازی","لغوبازی"], "8ball": ["هشت_توپ"], leaderboard: ["برترین‌ها","فعال‌ترین‌ها"], quiz: ["سوال","مسابقه"], word: ["کلمه"]
+  spin: ["چرخش","اسپین"], arena: ["آرنا","میدان"], panel: ["پنل","تنظیمات"], stats: ["آمار"], antispam: ["ضداسپم"], antiraid: ["ضدریل"], captcha: ["کپچا"], setlog: ["تنظیم_گزارش"], setrules: ["تنظیم_قوانین"], schedule: ["زمانبندی","زمان‌بندی"], locks: ["قفل‌ها"], warnsettings: ["تنظیم_اخطار"], setwelcomephoto: ["تنظیم_عکس_خوشامد"], link: ["لینک","لینک_گروه"], newlink: ["لینک_جدید"], groupinfo: ["اطلاعات_گروه","گروه"], admins: ["ادمین‌ها","مدیران"], members: ["اعضا","تعداد_اعضا"], rules: ["قوانین"], report: ["گزارش"], pin: ["سنجاق"], unpin: ["برداشتن_سنجاق"], purge: ["پاکسازی"], coin: ["سکه","شیر_یا_خط"], dice: ["تاس"], sumdice: ["مجموع_تاس","مجموع تاس"], cancelgame: ["لغو_بازی","لغوبازی"], "8ball": ["هشت_توپ"], leaderboard: ["برترین‌ها","فعال‌ترین‌ها"], quiz: ["سوال","مسابقه"], word: ["کلمه"], events: ["ایونت‌ها","روزشمار"], set_channel: ["تنظیم_کانال_روزشمار"], add_event: ["افزودن_ایونت"], delete_event: ["حذف_ایونت"], test_message: ["تست_روزشمار"]
 };
 const COMMANDS = new Set([
   "start","help","post","publish","cancel","groups","mute","unmute","lock","unlock","tag","untag","ban","unban","joke","bio","vip","unvip",
   "viplist","setwelcome","setchannel","antilink","antiswear","welcome",
-  "ping","price","dollar","market","warn","warnings","resetwarn","id","spin","panel","stats","antispam","antiraid","captcha","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","sumdice","cancelgame","8ball","leaderboard","quiz","word","arena","dump","size"
+  "ping","price","dollar","market","warn","warnings","resetwarn","id","spin","panel","stats","antispam","antiraid","captcha","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","sumdice","cancelgame","8ball","leaderboard","quiz","word","arena","dump","size","events","set_channel","add_event","delete_event","test_message"
 ]);
 const COMMAND_LOOKUP = new Map();
 for (const name of COMMANDS) COMMAND_LOOKUP.set(name, name);
@@ -758,6 +759,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
   const q=update.callback_query;
   if (!q?.data) return false;
   const data=q.data;
+  if(data.startsWith("ev:")) return handleEventCallback(env,q);
   if(data.startsWith("dice:")) return handleDiceCallback(env,q);
   if(data.startsWith("sumdice:")) return handleSumDiceCallback(env,q);
   if(data.startsWith("nr:")) {
@@ -1109,6 +1111,7 @@ async function challengeNewMember(env,chatId,user) {
 }
 async function runScheduled(env) {
   await ensureFeatureTables(env);
+  await runEventCountdown(env);
   const now=Math.floor(Date.now()/1000);
   const due=await env.DB.prepare("SELECT id,chat_id,text FROM scheduled_messages WHERE send_at<=? ORDER BY send_at LIMIT 20").bind(now).all();
   for(const item of due.results||[]) {
@@ -2848,6 +2851,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if (msg.chat?.type === "private") {
     if (!msg.from || msg.from.is_bot) return;
     const privateCommand=commandOf(msg.text||"");
+    if(privateCommand && await handleEventCommand(env,msg,privateCommand)) return;
     if(privateCommand && ["dump","size"].includes(privateCommand.name)) {
       if(!isSuperuser(msg.from.id)) return send(env,msg.chat.id,"⛔ این دستور فقط برای Sudo فعال است.");
       if(privateCommand.name==="dump") {
