@@ -2975,15 +2975,18 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   const cmd = commandOf(msg.text || "");
   if (cmd) return handleCommand(env, ctx, msg, cmd, new URL(webhookUrl).origin);
   if(msg.from && !msg.from.is_bot && msg.text) {
-    const normalizeTrigger=value=>String(value||"").normalize("NFKC").replaceAll("ي","ی").replaceAll("ك","ک").replace(/[\\u064b-\\u065f\\u0640]/g,"").replace(/\\u200c/g," ").toLocaleLowerCase("fa").trim();
+    const normalizeTrigger=value=>String(value||"").normalize("NFKC").replaceAll("ي","ی").replaceAll("ك","ک").replaceAll("\u200c"," ").toLocaleLowerCase("fa").trim();
     const normalized=normalizeTrigger(msg.text);
+    const tokens=normalized.split(new RegExp("[^\\p{L}\\p{N}_]+","u")).filter(Boolean);
     const responseRows=await env.DB.prepare("SELECT id,trigger_word,response_type,response_text,response_file_id,response_caption FROM auto_responses WHERE chat_id=? AND enabled=1 ORDER BY id ASC").bind(String(msg.chat.id)).all();
-    const matched=(responseRows.results||[]).find(row=>new RegExp("(^|[^\\p{L}\\p{N}_])"+String(row.trigger_word).replace(/[.*+?^${}()|[\\]\\\\]/g,"\\\\  if(msg.from && !msg.from.is_bot && msg.text) {
-    const game=await env.DB.prepare("SELECT word FROM active_word_games WHERE chat_id=?").bind(String(msg.chat.id)).first();")+"($|[^\\p{L}\\p{N}_])","u").test(normalized));
+    const matched=(responseRows.results||[]).find(row=>tokens.includes(normalizeTrigger(row.trigger_word)));
     if(matched) {
-      const method=({photo:"sendPhoto",animation:"sendAnimation",video:"sendVideo",video_note:"sendVideoNote",document:"sendDocument",audio:"sendAudio",voice:"sendVoice",sticker:"sendSticker"})[matched.response_type];
+      const methods={photo:["sendPhoto","photo"],animation:["sendAnimation","animation"],video:["sendVideo","video"],video_note:["sendVideoNote","video_note"],document:["sendDocument","document"],audio:["sendAudio","audio"],voice:["sendVoice","voice"],sticker:["sendSticker","sticker"]};
       if(matched.response_type==="text") await send(env,msg.chat.id,matched.response_text||"",{reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
-      else if(method) { const field=matched.response_type==="photo"?"photo":matched.response_type==="animation"?"animation":matched.response_type==="video"?"video":matched.response_type==="video_note"?"video_note":matched.response_type==="document"?"document":matched.response_type==="audio"?"audio":matched.response_type==="voice"?"voice":"sticker"; await tg(env,method,{chat_id:msg.chat.id,[field]:matched.response_file_id,...(matched.response_caption&&field!=="video_note"&&field!=="sticker"?{caption:matched.response_caption}:{}),reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}}); }
+      else if(methods[matched.response_type]) {
+        const [method,field]=methods[matched.response_type];
+        await tg(env,method,{chat_id:msg.chat.id,[field]:matched.response_file_id,...(matched.response_caption&&field!=="video_note"&&field!=="sticker"?{caption:matched.response_caption}:{}),reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
+      }
       return;
     }
     const game=await env.DB.prepare("SELECT word FROM active_word_games WHERE chat_id=?").bind(String(msg.chat.id)).first();
