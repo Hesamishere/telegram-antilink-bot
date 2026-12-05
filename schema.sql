@@ -33,3 +33,27 @@ CREATE TABLE IF NOT EXISTS wheel_sessions (
   created_at INTEGER NOT NULL,
   spun_at INTEGER
 );
+
+
+-- Group-specific keyword-triggered automatic replies.
+CREATE TABLE IF NOT EXISTS auto_responses (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  chat_id TEXT NOT NULL,
+  trigger_word TEXT NOT NULL,
+  response_type TEXT NOT NULL,
+  response_text TEXT,
+  response_file_id TEXT,
+  response_caption TEXT,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  created_by TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS auto_responses_chat ON auto_responses(chat_id,enabled);
+CREATE TABLE IF NOT EXISTS auto_response_pending (
+  chat_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  stage TEXT NOT NULL,
+  trigger_word TEXT,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY(chat_id,user_id)
+);
