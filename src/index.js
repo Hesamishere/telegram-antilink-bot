@@ -218,6 +218,8 @@ function commandOf(text = "") {
   const token = m[1].toLowerCase();
   const name = COMMAND_LOOKUP.get(token);
   if (!name) return null;
+  // Persian ban is a standalone reply command only; never treat a sentence beginning with "بن" as a ban.
+  if (name === "ban" && (m[2] || "").trim()) return null;
   let args = (m[2] || "").trim();
   args = args.replace(/^روشن\b/u, "on").replace(/^خاموش\b/u, "off");
   return { name, args, token };
