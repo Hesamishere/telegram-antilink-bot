@@ -73,28 +73,28 @@ export async function handleEventMessage(env,msg) {
   const askNext=async(action,text)=>createUserPrompt(env,msg.chat.id,msg.from.id,action,text);
   try {
     if(prompt.action==="channel") {
-      if(!/^(@[A-Za-z0-9_]{5,}|-100\\d+)$/.test(input)) { await reply("❌ آیدی کانال معتبر نیست. نمونه: @my_channel یا -1001234567890"); return true; }
+      if(!/^(@[A-Za-z0-9_]{5,}|-100\d+)$/.test(input)) { await reply("❌ آیدی کانال معتبر نیست. نمونه: @my_channel یا -1001234567890"); return true; }
       await setChannel(env,input); await reply("✅ کانال روزشمار ذخیره شد.");
     } else if(prompt.action==="add_title") {
       if(!input || input.length>100) { await reply("❌ عنوان نباید خالی یا بیشتر از ۱۰۰ نویسه باشد."); return true; }
       await env.DB.prepare("INSERT INTO countdown_drafts(user_id,chat_id,title,event_date) VALUES(?,?,?,NULL) ON CONFLICT(user_id) DO UPDATE SET chat_id=excluded.chat_id,title=excluded.title,event_date=NULL").bind(userId,chatId,input).run();
-      await askNext("add_date","📅 مرحله ۲ از ۳ — تاریخ ایونت\\n\\nتاریخ را به شکل YYYY-MM-DD بفرست.\\nمثال: 2026-12-31\\n\\nپاسخ را در Reply همین پیام بفرست.");
+      await askNext("add_date","📅 مرحله ۲ از ۳ — تاریخ ایونت\n\nتاریخ را به شکل YYYY-MM-DD بفرست.\nمثال: 2026-12-31\n\nپاسخ را در Reply همین پیام بفرست.");
       await reply("✅ عنوان دریافت شد. حالا تاریخ را در Reply پیام جدید ربات بفرست."); return true;
     } else if(prompt.action==="add_date") {
-      if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(input)||!Number.isFinite(Date.parse(input+"T00:00:00Z"))||new Date(input+"T00:00:00Z").toISOString().slice(0,10)!==input) { await reply("❌ تاریخ معتبر نیست. نمونه درست: 2026-12-31"); return true; }
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(input)||!Number.isFinite(Date.parse(input+"T00:00:00Z"))||new Date(input+"T00:00:00Z").toISOString().slice(0,10)!==input) { await reply("❌ تاریخ معتبر نیست. نمونه درست: 2026-12-31"); return true; }
       const p=localParts(new Date(),TZ(env)),today=dateKey(p.year,p.month,p.day);
       if(dayNumber(input)<=dayNumber(today)) { await reply("❌ تاریخ باید در آینده باشد."); return true; }
       await env.DB.prepare("UPDATE countdown_drafts SET event_date=? WHERE user_id=? AND chat_id=?").bind(input,userId,chatId).run();
-      await askNext("add_time","⏰ مرحله ۳ از ۳ — ساعت ایونت\\n\\nساعت را به شکل HH:mm و قالب ۲۴ ساعته بفرست.\\nمثال: 18:30\\n\\nپاسخ را در Reply همین پیام بفرست.");
+      await askNext("add_time","⏰ مرحله ۳ از ۳ — ساعت ایونت\n\nساعت را به شکل HH:mm و قالب ۲۴ ساعته بفرست.\nمثال: 18:30\n\nپاسخ را در Reply همین پیام بفرست.");
       await reply("✅ تاریخ دریافت شد. حالا ساعت را در Reply پیام جدید ربات بفرست."); return true;
     } else if(prompt.action==="add_time") {
-      if(!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(input)) { await reply("❌ ساعت معتبر نیست. نمونه درست: 18:30"); return true; }
+      if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(input)) { await reply("❌ ساعت معتبر نیست. نمونه درست: 18:30"); return true; }
       const draft=await env.DB.prepare("SELECT title,event_date FROM countdown_drafts WHERE user_id=? AND chat_id=?").bind(userId,chatId).first();
       if(!draft?.title || !draft?.event_date) throw new Error("اطلاعات مراحل قبلی پیدا نشد؛ ثبت ایونت را دوباره شروع کن.");
       const id=String(Date.now());
       await env.DB.prepare("INSERT INTO countdown_events(id,title,event_date,event_time,last_announced_on) VALUES(?,?,?,?,NULL)").bind(id,draft.title,draft.event_date,input).run();
       await env.DB.prepare("DELETE FROM countdown_drafts WHERE user_id=?").bind(userId).run();
-      await reply("✅ ایونت با موفقیت ثبت شد.\\n📌 "+draft.title+"\\n📅 "+draft.event_date+"\\n⏰ "+input);
+      await reply("✅ ایونت با موفقیت ثبت شد.\n📌 "+draft.title+"\n📅 "+draft.event_date+"\n⏰ "+input);
     } else return false;
     await env.DB.prepare("DELETE FROM countdown_prompts WHERE user_id=?").bind(userId).run();
     return true;
@@ -107,7 +107,7 @@ export async function handleEventCallback(env,q) {
   const [_,action,id]=q.data.split(":");
   try {
     if(action==="refresh") { await showPanel(env,q.message.chat.id,q.message.message_id); await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); }
-    else if(action==="add") await askReply(env,q,"add_title","➕ ثبت ایونت جدید — مرحله ۱ از ۳\\n\\nعنوان ایونت را بفرست.\\nمثال: تعطیلات تابستون\\n\\nپاسخ را در Reply همین پیام بفرست.");
+    else if(action==="add") await askReply(env,q,"add_title","➕ ثبت ایونت جدید — مرحله ۱ از ۳\n\nعنوان ایونت را بفرست.\nمثال: تعطیلات تابستون\n\nپاسخ را در Reply همین پیام بفرست.");
     else if(action==="channel") await askReply(env,q,"channel","📣 <b>تنظیم کانال روزشمار</b>\n\nآیدی کانال را بفرست؛ مثلاً @my_channel یا -1001234567890\n\nپاسخ را در Reply همین پیام بفرست.");
     else if(action==="list") {
       const events=await getEvents(env);
