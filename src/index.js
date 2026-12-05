@@ -2960,7 +2960,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
       if(!(await isAdmin(env,msg.chat.id,msg.from.id))) { await env.DB.prepare("DELETE FROM auto_response_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run(); return; }
       if(pending.stage==="keyword") {
         const keyword=String(msg.text||"").trim();
-        if(!keyword || keyword.length>64 || /\\s/u.test(keyword) || commandOf(keyword)) return send(env,msg.chat.id,"کلمهٔ محرک باید یک کلمهٔ ساده و بدون فاصله باشد. دوباره بفرست.",{reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
+        if(!keyword || keyword.length>64 || /\s/u.test(keyword) || commandOf(keyword)) return send(env,msg.chat.id,"کلمهٔ محرک باید یک کلمهٔ ساده و بدون فاصله باشد. دوباره بفرست.",{reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
         await env.DB.prepare("UPDATE auto_response_pending SET stage='response',trigger_word=? WHERE chat_id=? AND user_id=?").bind(keyword,String(msg.chat.id),String(msg.from.id)).run();
         return send(env,msg.chat.id,"حالا متن، عکس، GIF، ویدئو، فایل، صوت، استیکر یا هر مدیای پاسخ را در پیام بعدی بفرست.",{reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
       }
