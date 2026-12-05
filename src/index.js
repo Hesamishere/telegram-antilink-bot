@@ -2003,9 +2003,35 @@ const MARKET_INFO = {
 async function fetchUsdPrices(ids) {
   const unique=[...new Set(ids.filter(Boolean))];
   if(!unique.length) return {};
-  const response=await fetch("https://api.coingecko.com/api/v3/simple/price?ids="+encodeURIComponent(unique.join(","))+"&vs_currencies=usd",{headers:{"Accept":"application/json"}});
-  if(!response.ok) throw new Error("CoinGecko HTTP "+response.status);
-  return await response.json();
+  const result={};
+  try {
+    const response=await fetch("https://api.coingecko.com/api/v3/simple/price?ids="+encodeURIComponent(unique.join(","))+"&vs_currencies=usd",{headers:{"Accept":"application/json"}});
+    if(response.ok) Object.assign(result,await response.json());
+    else console.log("CoinGecko HTTP",response.status);
+  } catch(error) { console.log("CoinGecko request failed",error?.message||String(error)); }
+
+  // Backup source: Binance public ticker endpoint. It returns all tickers in one request.
+  const binanceIds={
+    tether:"USDTUSDT",bitcoin:"BTCUSDT",ethereum:"ETHUSDT",binancecoin:"BNBUSDT",
+    ripple:"XRPUSDT",solana:"SOLUSDT",tron:"TRXUSDT",dogecoin:"DOGEUSDT",
+    "the-open-network":"TONUSDT",cardano:"ADAUSDT",litecoin:"LTCUSDT",
+    polkadot:"DOTUSDT","avalanche-2":"AVAXUSDT",chainlink:"LINKUSDT",
+    "shiba-inu":"SHIBUSDT","bitcoin-cash":"BCHUSDT",stellar:"XLMUSDT",monero:"XMRUSDT"
+  };
+  const missing=unique.filter(id=>!(Number(result?.[id]?.usd)>0)&&binanceIds[id]);
+  if(missing.length) {
+    try {
+      const response=await fetch("https://api.binance.com/api/v3/ticker/price",{headers:{"Accept":"application/json"}});
+      if(!response.ok) throw new Error("Binance HTTP "+response.status);
+      const tickers=await response.json();
+      const bySymbol=new Map((Array.isArray(tickers)?tickers:[]).map(item=>[item.symbol,Number(item.price)]));
+      for(const id of missing) {
+        const value=bySymbol.get(binanceIds[id]);
+        if(value>0) result[id]={...(result[id]||{}),usd:value};
+      }
+    } catch(error) { console.log("Binance USD fallback failed",error?.message||String(error)); }
+  }
+  return result;
 }
 async function allCryptoUsdPrice(env,chatId,messageId) {
   const entries=Object.entries(MARKET_INFO).filter(([,info])=>info.coingecko);
