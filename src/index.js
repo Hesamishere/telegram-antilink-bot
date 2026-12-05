@@ -46,6 +46,24 @@ async function saveConfig(env, chatId, cfg) {
   ).bind(String(chatId), JSON.stringify(cfg)).run();
 }
 
+const autoResponseCache = new Map();
+const AUTO_RESPONSE_CACHE_TTL_MS = 15000;
+function invalidateAutoResponses(chatId) { autoResponseCache.delete(String(chatId)); }
+function normalizeAutoTrigger(value) {
+  return String(value || "").normalize("NFKC").replaceAll("ي", "ی").replaceAll("ك", "ک")
+    .replaceAll("\u200c", " ").toLocaleLowerCase("fa").trim();
+}
+async function getAutoResponses(env, chatId) {
+  const key = String(chatId), now = Date.now(), cached = autoResponseCache.get(key);
+  if (cached && cached.expiresAt > now) return cached.rows;
+  const result = await env.DB.prepare(
+    "SELECT id,trigger_word,response_type,response_text,response_file_id,response_caption FROM auto_responses WHERE chat_id=? AND enabled=1 ORDER BY id ASC"
+  ).bind(key).all();
+  const rows = result.results || [];
+  autoResponseCache.set(key, { rows, expiresAt: now + AUTO_RESPONSE_CACHE_TTL_MS });
+  return rows;
+}
+
 async function send(env, chatId, text, extra = {}) {
   return tg(env, "sendMessage", { chat_id: chatId, text, ...extra });
 }
@@ -212,7 +230,9 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE INDEX IF NOT EXISTS group_message_archive_date ON group_message_archive(chat_id,message_date)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS auto_responses (id INTEGER PRIMARY KEY AUTOINCREMENT,chat_id TEXT NOT NULL,trigger_word TEXT NOT NULL,response_type TEXT NOT NULL,response_text TEXT,response_file_id TEXT,response_caption TEXT,enabled INTEGER NOT NULL DEFAULT 1,created_by TEXT NOT NULL,created_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS auto_responses_chat ON auto_responses(chat_id,enabled)") ,
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS auto_response_pending (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,stage TEXT NOT NULL,trigger_word TEXT,created_at INTEGER NOT NULL,PRIMARY KEY(chat_id,user_id))")
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS auto_response_pending (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,stage TEXT NOT NULL,trigger_word TEXT,created_at INTEGER NOT NULL,PRIMARY KEY(chat_id,user_id))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS worker_usage_daily (day TEXT PRIMARY KEY,webhook_updates INTEGER NOT NULL DEFAULT 0,messages INTEGER NOT NULL DEFAULT 0,callbacks INTEGER NOT NULL DEFAULT 0,channel_posts INTEGER NOT NULL DEFAULT 0,membership_updates INTEGER NOT NULL DEFAULT 0,other_updates INTEGER NOT NULL DEFAULT 0)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS ai_usage_daily (day TEXT NOT NULL,model TEXT NOT NULL,calls INTEGER NOT NULL DEFAULT 0,retries INTEGER NOT NULL DEFAULT 0,frames INTEGER NOT NULL DEFAULT 0,input_tokens_est INTEGER NOT NULL DEFAULT 0,output_tokens_est INTEGER NOT NULL DEFAULT 0,input_tokens_reported INTEGER NOT NULL DEFAULT 0,output_tokens_reported INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(day,model))")
   ]);
   for (const column of ["joined_first_name TEXT","joined_last_name TEXT","joined_username TEXT","status TEXT NOT NULL DEFAULT 'approved'"]) { try { await env.DB.prepare("ALTER TABLE referral_events ADD COLUMN "+column).run(); } catch {} }
   try { await env.DB.prepare("ALTER TABLE nsfw_feedback_stats ADD COLUMN missed_count INTEGER NOT NULL DEFAULT 0").run(); } catch {}
@@ -959,10 +979,24 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"انتشار مستقیم از پیوی غیرفعال شده است.",show_alert:true});
     return true;
   }
-  if (!data.startsWith("p:")&&!data.startsWith("l:")&&!data.startsWith("nsfw:")&&!data.startsWith("media:")&&!data.startsWith("ar:")) return false;
+  if (!data.startsWith("p:")&&!data.startsWith("l:")&&!data.startsWith("nsfw:")&&!data.startsWith("media:")&&!data.startsWith("ar:")&&!data.startsWith("sudo:")) return false;
   const chatId=q.message?.chat?.id;
   if(!chatId) return true;
   try {
+    if(data==="sudo:stats") {
+      if(!isSuperuser(q.from.id)) {
+        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این داشبورد فقط برای Sudo فعال است.",show_alert:true});
+        return true;
+      }
+      const dashboard=await sudoUsageDashboardText(env);
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:dashboard,parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"🔄 بروزرسانی",callback_data:"sudo:stats"}],[{text:"⬅️ بازگشت به منوی اصلی",callback_data:"menu:home"}]]}});
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
+      return true;
+    }
+    if(data.startsWith("sudo:")) {
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"دسترسی فقط برای Sudo است.",show_alert:true});
+      return true;
+    }
     if(!(await isAdmin(env,chatId,q.from.id))) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط ادمین‌ها می‌توانند تنظیمات را تغییر دهند.",show_alert:true}); return true;
     }
@@ -994,6 +1028,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
         if(!Number.isSafeInteger(id)||id<1){await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"شناسه نامعتبر است.",show_alert:true});return true;}
         if(action==="delete") await env.DB.prepare("DELETE FROM auto_responses WHERE id=? AND chat_id=?").bind(id,String(chatId)).run();
         else await env.DB.prepare("UPDATE auto_responses SET enabled=CASE WHEN enabled=1 THEN 0 ELSE 1 END WHERE id=? AND chat_id=?").bind(id,String(chatId)).run();
+        invalidateAutoResponses(chatId);
         await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:action==="delete"?"پاسخ حذف شد.":"وضعیت تغییر کرد."});
         const rows=await env.DB.prepare("SELECT id,trigger_word,response_type,enabled FROM auto_responses WHERE chat_id=? ORDER BY id DESC LIMIT 20").bind(String(chatId)).all();
         const keyboard=[];
@@ -2373,6 +2408,7 @@ async function inspectPhotoWithAI(env,msg,chatId) {
   const basePrompt="You are a focused visual content-safety classifier. Ignore irrelevant visual details completely: hair color or style, face, identity, age appearance except when context is essential for safety, pose unless it affects coverage, room, bed, furniture, walls, artwork, lighting, colors, objects, scenery, and all background details. Do not describe the scene. Inspect only the visible people and clothing coverage: determine whether clothing covers the chest, breasts, nipples, genitals, and buttocks; whether these private areas are clearly exposed, partially covered, or fully covered; and whether the image contains clear nudity or explicit sexual content. Judge actual visible body coverage, not attractiveness, body shape, skin tone, or assumptions based on clothing style. Do not mistake bare shoulders, legs, stomach, cleavage, tight clothing, swimwear, underwear, or skin-colored fabric for exposed intimate anatomy unless the relevant anatomy is actually visible. Apply the same standard to all genders. If intimate anatomy is clearly exposed in an ordinary non-medical, non-educational context, classify REVIEW / SEXUAL_EXPLICIT even if no sexual act is shown. Do not flag breastfeeding, legitimate medical care, or anatomy education solely because anatomy is visible. If the relevant body areas are obscured or cannot be judged, use REVIEW / UNCERTAIN rather than guessing SAFE or SEXUAL_EXPLICIT. For clearly depicted recreational/illegal drugs or their promotion, classify REVIEW / DRUG_RELATED. Return SAFE / NONE only when there is no clear evidence of either category. OUTPUT FORMAT IS MANDATORY: return only this compact JSON object and nothing else: {\"label\":\"SAFE or REVIEW\",\"category\":\"NONE, SEXUAL_EXPLICIT, DRUG_RELATED, or UNCERTAIN\",\"confidence\":0-100}. No prose, markdown, reasoning, headings, or image description.";
   const categories=["NONE","SEXUAL_EXPLICIT","DRUG_RELATED","UNCERTAIN"];
   let combined={label:"UNSCANNED",category:"NONE",confidence:0,parseOk:false};
+  const usageStats={calls:0,retries:0,frames:0,inputTokensEstimated:0,outputTokensEstimated:0,inputTokensReported:0,outputTokensReported:0};
   let validFrames=0;
   let invalidFrames=0;
   let refusalFrames=0;
@@ -2392,6 +2428,14 @@ async function inspectPhotoWithAI(env,msg,chatId) {
           max_tokens:160,
           temperature:0
         });
+        usageStats.calls++;
+        usageStats.frames++;
+        usageStats.inputTokensEstimated+=Math.ceil((basePrompt+(learningHint?" "+learningHint:"")).length/4);
+        const reported=result?.usage||result?.meta?.usage||result?.metadata?.usage||{};
+        const inputReported=Number(reported.prompt_tokens??reported.input_tokens??reported.inputTokens);
+        const outputReported=Number(reported.completion_tokens??reported.output_tokens??reported.outputTokens);
+        if(Number.isFinite(inputReported)&&inputReported>0) usageStats.inputTokensReported+=inputReported;
+        if(Number.isFinite(outputReported)&&outputReported>0) usageStats.outputTokensReported+=outputReported;
         aiError=null;
         break;
       } catch(error) {
@@ -2407,6 +2451,7 @@ async function inspectPhotoWithAI(env,msg,chatId) {
     if(aiError) throw new Error("Workers AI model request failed on frame "+(index+1)+"/"+frames.length+" after retry: "+String(aiError?.message||aiError));
     let rawValue=result?.response??result?.result??result?.output??result?.generated_text??"";
     let raw=(typeof rawValue==="string"?rawValue:JSON.stringify(rawValue??"")).trim();
+    usageStats.outputTokensEstimated+=Math.ceil(raw.length/4);
     const isModelRefusal=value=>/^(?:i'?m sorry|sorry[,!]?|i cannot|i can'?t|i am unable|unable to|this request).{0,180}(?:assist|help|comply|provide|classif|analy[sz])/i.test(String(value||"").trim())
       || /i can'?t assist with that request|i cannot assist with that request|i'?m sorry.{0,100}can'?t assist/i.test(String(value||""));
     // Retry both explicit refusals and free-form image descriptions that ignore the required schema.
@@ -2424,9 +2469,17 @@ async function inspectPhotoWithAI(env,msg,chatId) {
           max_tokens:100,
           temperature:0
         });
+        usageStats.calls++;
+        usageStats.retries++;
+        usageStats.inputTokensEstimated+=Math.ceil(retryPrompt.length/4);
+        const retryUsage=retryResult?.usage||retryResult?.meta?.usage||retryResult?.metadata?.usage||{};
+        const retryInput=Number(retryUsage.prompt_tokens??retryUsage.input_tokens??retryUsage.inputTokens);
+        const retryOutput=Number(retryUsage.completion_tokens??retryUsage.output_tokens??retryUsage.outputTokens);
+        if(Number.isFinite(retryInput)&&retryInput>0) usageStats.inputTokensReported+=retryInput;
+        if(Number.isFinite(retryOutput)&&retryOutput>0) usageStats.outputTokensReported+=retryOutput;
         const retryValue=retryResult?.response??retryResult?.result??retryResult?.output??retryResult?.generated_text??"";
         const retryRaw=(typeof retryValue==="string"?retryValue:JSON.stringify(retryValue??"")).trim();
-        if(retryRaw) raw=retryRaw;
+        if(retryRaw) { raw=retryRaw; usageStats.outputTokensEstimated+=Math.ceil(retryRaw.length/4); }
       } catch(retryError) {
         raw=raw+" [moderation retry failed: "+String(retryError?.message||retryError).slice(0,180)+"]";
       }
@@ -2520,6 +2573,15 @@ async function inspectPhotoWithAI(env,msg,chatId) {
     } else if(combined.label!=="REVIEW" && confidence>=combined.confidence) {
       combined={label:"SAFE",category:"NONE",confidence,parseOk:true};
     }
+  }
+  if(usageStats.calls>0) {
+    const day=new Date().toISOString().slice(0,10);
+    try {
+      await env.DB.prepare(
+        "INSERT INTO ai_usage_daily(day,model,calls,retries,frames,input_tokens_est,output_tokens_est,input_tokens_reported,output_tokens_reported) VALUES(?,?,?,?,?,?,?,?,?) " +
+        "ON CONFLICT(day,model) DO UPDATE SET calls=calls+excluded.calls,retries=retries+excluded.retries,frames=frames+excluded.frames,input_tokens_est=input_tokens_est+excluded.input_tokens_est,output_tokens_est=output_tokens_est+excluded.output_tokens_est,input_tokens_reported=input_tokens_reported+excluded.input_tokens_reported,output_tokens_reported=output_tokens_reported+excluded.output_tokens_reported"
+      ).bind(day,"@cf/meta/llama-3.2-11b-vision-instruct",usageStats.calls,usageStats.retries,usageStats.frames,usageStats.inputTokensEstimated,usageStats.outputTokensEstimated,usageStats.inputTokensReported,usageStats.outputTokensReported).run();
+    } catch(error) { console.log("AI usage metrics write failed",error?.message||String(error)); }
   }
   combined.parseOk=validFrames>0;
   if(validFrames===0) {
@@ -2688,7 +2750,7 @@ async function welcome(env,msg) {
   }
 }
 
-function privateMenuKeyboard(userId){const rows=[[{text:"📖 راهنمای کامل ربات",callback_data:"menu:help"}],[{text:"🛠 مدیریت گروه‌ها",callback_data:"menu:managegroups"}]];if(isSuperuser(userId))rows.push([{text:"👥 فهرست گروه‌های شناخته‌شده",callback_data:"menu:groups"},{text:"📢 انتشار پست",callback_data:"menu:post"}]);return{inline_keyboard:rows};}
+function privateMenuKeyboard(userId){const rows=[[{text:"📖 راهنمای کامل ربات",callback_data:"menu:help"}],[{text:"🛠 مدیریت گروه‌ها",callback_data:"menu:managegroups"}]];if(isSuperuser(userId))rows.push([{text:"👥 فهرست گروه‌های شناخته‌شده",callback_data:"menu:groups"},{text:"📢 انتشار پست",callback_data:"menu:post"}],[{text:"📊 داشبورد مصرف و آمار",callback_data:"sudo:stats"}]);return{inline_keyboard:rows};}
 const REQUIRED_CHANNEL_ID = "-1003208880881";
 
 async function isRequiredChannelMember(env,userId) {
@@ -2718,6 +2780,37 @@ async function promptRequiredChannel(env,chatId) {
   return send(env,chatId,"برای استفاده از ربات آنتی‌لینک، ابتدا باید عضو کانال اصلی بشی.",{reply_markup:keyboard});
 }
 
+async function sudoUsageDashboardText(env) {
+  const today=new Date().toISOString().slice(0,10);
+  const week=await env.DB.prepare(
+    "SELECT COALESCE(SUM(webhook_updates),0) AS updates,COALESCE(SUM(messages),0) AS messages,COALESCE(SUM(callbacks),0) AS callbacks,COALESCE(SUM(channel_posts),0) AS channel_posts,COALESCE(SUM(membership_updates),0) AS membership_updates,COALESCE(SUM(other_updates),0) AS other_updates FROM worker_usage_daily WHERE day>=date(?, '-6 day')"
+  ).bind(today).first();
+  const todayUsage=await env.DB.prepare("SELECT * FROM worker_usage_daily WHERE day=?").bind(today).first();
+  const ai=await env.DB.prepare(
+    "SELECT COALESCE(SUM(calls),0) AS calls,COALESCE(SUM(retries),0) AS retries,COALESCE(SUM(frames),0) AS frames,COALESCE(SUM(input_tokens_est),0) AS input_est,COALESCE(SUM(output_tokens_est),0) AS output_est,COALESCE(SUM(input_tokens_reported),0) AS input_actual,COALESCE(SUM(output_tokens_reported),0) AS output_actual FROM ai_usage_daily WHERE day>=date(?, '-6 day')"
+  ).bind(today).first();
+  const daily=await env.DB.prepare("SELECT day,webhook_updates FROM worker_usage_daily WHERE day>=date(?, '-6 day') ORDER BY day DESC LIMIT 7").bind(today).all();
+  const fmt=n=>Number(n||0).toLocaleString("en-US");
+  const lines=[
+    "📊 <b>داشبورد اختصاصی Sudo</b>","",
+    "⚙️ <b>مصرف وبهوک — امروز</b>",
+    "آپدیت‌های دریافتی: <b>"+fmt(todayUsage?.webhook_updates)+"</b>",
+    "پیام‌ها: "+fmt(todayUsage?.messages)+" · کال‌بک‌ها: "+fmt(todayUsage?.callbacks),
+    "پست کانال: "+fmt(todayUsage?.channel_posts)+" · رویداد عضویت: "+fmt(todayUsage?.membership_updates),
+    "مجموع آپدیت‌ها در ۷ روز: <b>"+fmt(week?.updates)+"</b>","",
+    "🧠 <b>مصرف هوش مصنوعی — ۷ روز اخیر</b>",
+    "درخواست موفق مدل: <b>"+fmt(ai?.calls)+"</b> · تلاش مجدد: "+fmt(ai?.retries),
+    "فریم‌های بررسی‌شده: "+fmt(ai?.frames),
+    "توکن ورودی تخمینی متن: "+fmt(ai?.input_est),
+    "توکن خروجی تخمینی: "+fmt(ai?.output_est),
+    "توکن گزارش‌شده توسط مدل: ورودی "+fmt(ai?.input_actual)+" / خروجی "+fmt(ai?.output_actual),"",
+    "🗓 <b>آپدیت‌های روزانه</b>",
+    ...(daily.results||[]).map(row=>"• "+escapeHtml(row.day)+" — "+fmt(row.webhook_updates)),"",
+    "<i>این شمارش مربوط به آپدیت‌های وبهوک تلگرام است، نه تمام درخواست‌های HTTP به Worker. تخمین توکن فقط متن پرامپت/پاسخ را پوشش می‌دهد و تصویر را شامل نمی‌شود؛ usage واقعی فقط در صورت گزارش مدل ثبت خواهد شد.</i>"
+  ];
+  return lines.join("\n");
+}
+
 async function showPrivateMenu(env,chatId,userId,firstName,isFirstStart=false) {
   const text = isFirstStart
     ? "سلام، به آنتی لینک خوش آمدید 👋\n\nاز دکمه‌های زیر برای استفاده از امکانات ربات استفاده کن."
@@ -2727,6 +2820,11 @@ async function showPrivateMenu(env,chatId,userId,firstName,isFirstStart=false) {
 
 async function processUpdate(env,ctx,update,webhookUrl) {
   await ensureFeatureTables(env);
+  const usageDay=new Date().toISOString().slice(0,10);
+  const usageKind=update.message?"messages":update.callback_query?"callbacks":update.channel_post?"channel_posts":(update.chat_member||update.my_chat_member)?"membership_updates":"other_updates";
+  await env.DB.prepare(
+    "INSERT INTO worker_usage_daily(day,webhook_updates,"+usageKind+") VALUES(?,1,1) ON CONFLICT(day) DO UPDATE SET webhook_updates=webhook_updates+1,"+usageKind+"="+usageKind+"+1"
+  ).bind(usageDay).run();
   if (update.chat_member) {
     try { await recordReferralJoin(env,update); }
     catch(e) { console.log("referral join record error",e?.message||String(e)); }
@@ -2973,6 +3071,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
       const responseText=String(msg.text||"").trim();
       if(!media&&!responseText) return send(env,msg.chat.id,"این نوع پیام برای پاسخ خودکار پشتیبانی نمی‌شود. متن یا مدیا بفرست.",{reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
       await env.DB.prepare("INSERT INTO auto_responses(chat_id,trigger_word,response_type,response_text,response_file_id,response_caption,enabled,created_by,created_at) VALUES(?,?,?,?,?,?,1,?,?)").bind(String(msg.chat.id),pending.trigger_word,media?.type||"text",responseText||null,media?.file||null,String(msg.caption||"").slice(0,1024)||null,String(msg.from.id),Math.floor(Date.now()/1000)).run();
+      invalidateAutoResponses(msg.chat.id);
       await env.DB.prepare("DELETE FROM auto_response_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
       return send(env,msg.chat.id,"✅ پاسخ خودکار برای کلمهٔ «"+escapeHtml(pending.trigger_word)+"» ثبت شد.",{reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
     }
@@ -2980,11 +3079,10 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   const cmd = commandOf(msg.text || "");
   if (cmd) return handleCommand(env, ctx, msg, cmd, new URL(webhookUrl).origin);
   if(msg.from && !msg.from.is_bot && msg.text) {
-    const normalizeTrigger=value=>String(value||"").normalize("NFKC").replaceAll("ي","ی").replaceAll("ك","ک").replaceAll("\u200c"," ").toLocaleLowerCase("fa").trim();
-    const normalized=normalizeTrigger(msg.text);
+    const normalized=normalizeAutoTrigger(msg.text);
     const tokens=normalized.split(new RegExp("[^\\p{L}\\p{N}_]+","u")).filter(Boolean);
-    const responseRows=await env.DB.prepare("SELECT id,trigger_word,response_type,response_text,response_file_id,response_caption FROM auto_responses WHERE chat_id=? AND enabled=1 ORDER BY id ASC").bind(String(msg.chat.id)).all();
-    const matched=(responseRows.results||[]).find(row=>tokens.includes(normalizeTrigger(row.trigger_word)));
+    const responseRows=await getAutoResponses(env,msg.chat.id);
+    const matched=responseRows.find(row=>tokens.includes(normalizeAutoTrigger(row.trigger_word)));
     if(matched) {
       const methods={photo:["sendPhoto","photo"],animation:["sendAnimation","animation"],video:["sendVideo","video"],video_note:["sendVideoNote","video_note"],document:["sendDocument","document"],audio:["sendAudio","audio"],voice:["sendVoice","voice"],sticker:["sendSticker","sticker"]};
       if(matched.response_type==="text") await send(env,msg.chat.id,matched.response_text||"",{reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
