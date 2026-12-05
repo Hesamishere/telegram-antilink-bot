@@ -209,7 +209,10 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS nsfw_feedback_stats (chat_id TEXT NOT NULL,category TEXT NOT NULL,confirmed_count INTEGER NOT NULL DEFAULT 0,false_positive_count INTEGER NOT NULL DEFAULT 0,updated_at INTEGER NOT NULL,PRIMARY KEY(chat_id,category))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS nsfw_missed_events (chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,category TEXT NOT NULL,reported_by TEXT NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(chat_id,message_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS group_message_archive (chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,user_id TEXT,username TEXT,display_name TEXT NOT NULL DEFAULT '',sender_chat TEXT,message_date INTEGER NOT NULL,message_type TEXT NOT NULL,text_content TEXT NOT NULL DEFAULT '',caption TEXT NOT NULL DEFAULT '',reply_to_message_id INTEGER,media_json TEXT,entities_json TEXT,PRIMARY KEY(chat_id,message_id))"),
-    env.DB.prepare("CREATE INDEX IF NOT EXISTS group_message_archive_date ON group_message_archive(chat_id,message_date)")
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS group_message_archive_date ON group_message_archive(chat_id,message_date)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS auto_responses (id INTEGER PRIMARY KEY AUTOINCREMENT,chat_id TEXT NOT NULL,trigger_word TEXT NOT NULL,response_type TEXT NOT NULL,response_text TEXT,response_file_id TEXT,response_caption TEXT,enabled INTEGER NOT NULL DEFAULT 1,created_by TEXT NOT NULL,created_at INTEGER NOT NULL)"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS auto_responses_chat ON auto_responses(chat_id,enabled)") ,
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS auto_response_pending (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,stage TEXT NOT NULL,trigger_word TEXT,created_at INTEGER NOT NULL,PRIMARY KEY(chat_id,user_id))")
   ]);
   for (const column of ["joined_first_name TEXT","joined_last_name TEXT","joined_username TEXT","status TEXT NOT NULL DEFAULT 'approved'"]) { try { await env.DB.prepare("ALTER TABLE referral_events ADD COLUMN "+column).run(); } catch {} }
   try { await env.DB.prepare("ALTER TABLE nsfw_feedback_stats ADD COLUMN missed_count INTEGER NOT NULL DEFAULT 0").run(); } catch {}
@@ -612,6 +615,7 @@ function panelKeyboard(cfg, section=null) {
   const folder=folders[section], rows=[[{text:"📂 "+folder.title,callback_data:"p:noop"}]];
   for(let i=0;i<folder.items.length;i+=2) rows.push(folder.items.slice(i,i+2).map(([label,key])=>({text:label+": "+state(key),callback_data:"p:item:"+key+":"+section})));
   if(section==="tools") rows.push([{text:"🔒 قفل محتوا",callback_data:"p:locks"},{text:"📈 آمار گروه",callback_data:"p:stats"}]);
+  if(section==="messages") rows.push([{text:"💬 پاسخ خودکار",callback_data:"ar:list"}]);
   rows.push([{text:"⬅️ بازگشت به پوشه‌ها",callback_data:"p:home"}],[{text:"✖️ بستن پنل",callback_data:"p:close"}]);
   return {inline_keyboard:rows};
 }
@@ -955,7 +959,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"انتشار مستقیم از پیوی غیرفعال شده است.",show_alert:true});
     return true;
   }
-  if (!data.startsWith("p:")&&!data.startsWith("l:")&&!data.startsWith("nsfw:")&&!data.startsWith("media:")) return false;
+  if (!data.startsWith("p:")&&!data.startsWith("l:")&&!data.startsWith("nsfw:")&&!data.startsWith("media:")&&!data.startsWith("ar:")) return false;
   const chatId=q.message?.chat?.id;
   if(!chatId) return true;
   try {
@@ -963,6 +967,38 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط ادمین‌ها می‌توانند تنظیمات را تغییر دهند.",show_alert:true}); return true;
     }
     const cfg=await config(env,chatId);
+    if(data.startsWith("ar:")) {
+      const action=data.split(":")[1];
+      if(action==="list") {
+        const rows=await env.DB.prepare("SELECT id,trigger_word,response_type,enabled FROM auto_responses WHERE chat_id=? ORDER BY id DESC LIMIT 20").bind(String(chatId)).all();
+        const keyboard=[];
+        for(const row of rows.results||[]) keyboard.push([{text:(Number(row.enabled)?"🟢 ":"⚪ ")+String(row.trigger_word).slice(0,24)+" · "+row.response_type,callback_data:"ar:toggle:"+row.id},{text:"🗑",callback_data:"ar:delete:"+row.id}]);
+        keyboard.push([{text:"➕ افزودن پاسخ",callback_data:"ar:add"}],[{text:"⬅️ بازگشت به مدیریت پیام‌ها",callback_data:"p:folder:messages"}]);
+        const body="💬 <b>پاسخ خودکار</b>\\n\\n"+((rows.results||[]).length?"برای فعال/غیرفعال‌کردن روی ردیف بزن؛ برای حذف از 🗑 استفاده کن.":"هنوز پاسخی ثبت نشده است.");
+        await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:body,parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});
+        await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
+      }
+      if(action==="add") {
+        await env.DB.prepare("INSERT INTO auto_response_pending(chat_id,user_id,stage,created_at) VALUES(?,?,?,?) ON CONFLICT(chat_id,user_id) DO UPDATE SET stage=excluded.stage,trigger_word=NULL,created_at=excluded.created_at").bind(String(chatId),String(q.from.id),"keyword",Math.floor(Date.now()/1000)).run();
+        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"مراحل ثبت شروع شد."});
+        await send(env,chatId,"➕ <b>ثبت پاسخ خودکار</b>\\n\\nدر پیام بعدی فقط کلمهٔ محرک را بفرست. سپس پیام یا مدیای پاسخ را ارسال کن.",{parse_mode:"HTML"});
+        return true;
+      }
+      if(action==="toggle"||action==="delete") {
+        const id=Number(data.split(":")[2]);
+        if(!Number.isSafeInteger(id)||id<1){await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"شناسه نامعتبر است.",show_alert:true});return true;}
+        if(action==="delete") await env.DB.prepare("DELETE FROM auto_responses WHERE id=? AND chat_id=?").bind(id,String(chatId)).run();
+        else await env.DB.prepare("UPDATE auto_responses SET enabled=CASE WHEN enabled=1 THEN 0 ELSE 1 END WHERE id=? AND chat_id=?").bind(id,String(chatId)).run();
+        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:action==="delete"?"پاسخ حذف شد.":"وضعیت تغییر کرد."});
+        const rows=await env.DB.prepare("SELECT id,trigger_word,response_type,enabled FROM auto_responses WHERE chat_id=? ORDER BY id DESC LIMIT 20").bind(String(chatId)).all();
+        const keyboard=[];
+        for(const row of rows.results||[]) keyboard.push([{text:(Number(row.enabled)?"🟢 ":"⚪ ")+String(row.trigger_word).slice(0,24)+" · "+row.response_type,callback_data:"ar:toggle:"+row.id},{text:"🗑",callback_data:"ar:delete:"+row.id}]);
+        keyboard.push([{text:"➕ افزودن پاسخ",callback_data:"ar:add"}],[{text:"⬅️ بازگشت به مدیریت پیام‌ها",callback_data:"p:folder:messages"}]);
+        await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"💬 <b>پاسخ خودکار</b>\\n\\nبرای فعال/غیرفعال‌کردن روی ردیف بزن؛ برای حذف از 🗑 استفاده کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});
+        return true;
+      }
+      return true;
+    }
     if(data==="p:close") {
       await tg(env,"deleteMessage",{chat_id:chatId,message_id:q.message.message_id});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"پنل بسته شد."}); return true;
@@ -2917,9 +2953,39 @@ async function processUpdate(env,ctx,update,webhookUrl) {
       return sendQuizGenrePanel(env,msg.chat.id,msg.from,total);
     }
   }
+  // Admin-only two-step wizard: keyword first, then any Telegram text/media message as the response.
+  if(msg.from && !msg.from.is_bot) {
+    const pending=await env.DB.prepare("SELECT stage,trigger_word FROM auto_response_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).first();
+    if(pending) {
+      if(!(await isAdmin(env,msg.chat.id,msg.from.id))) { await env.DB.prepare("DELETE FROM auto_response_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run(); return; }
+      if(pending.stage==="keyword") {
+        const keyword=String(msg.text||"").trim();
+        if(!keyword || keyword.length>64 || /\\s/u.test(keyword) || commandOf(keyword)) return send(env,msg.chat.id,"کلمهٔ محرک باید یک کلمهٔ ساده و بدون فاصله باشد. دوباره بفرست.",{reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
+        await env.DB.prepare("UPDATE auto_response_pending SET stage='response',trigger_word=? WHERE chat_id=? AND user_id=?").bind(keyword,String(msg.chat.id),String(msg.from.id)).run();
+        return send(env,msg.chat.id,"حالا متن، عکس، GIF، ویدئو، فایل، صوت، استیکر یا هر مدیای پاسخ را در پیام بعدی بفرست.",{reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
+      }
+      const media=msg.photo?.length?{type:"photo",file:msg.photo[msg.photo.length-1].file_id}:msg.animation?{type:"animation",file:msg.animation.file_id}:msg.video?{type:"video",file:msg.video.file_id}:msg.video_note?{type:"video_note",file:msg.video_note.file_id}:msg.document?{type:"document",file:msg.document.file_id}:msg.audio?{type:"audio",file:msg.audio.file_id}:msg.voice?{type:"voice",file:msg.voice.file_id}:msg.sticker?{type:"sticker",file:msg.sticker.file_id}:null;
+      const responseText=String(msg.text||"").trim();
+      if(!media&&!responseText) return send(env,msg.chat.id,"این نوع پیام برای پاسخ خودکار پشتیبانی نمی‌شود. متن یا مدیا بفرست.",{reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
+      await env.DB.prepare("INSERT INTO auto_responses(chat_id,trigger_word,response_type,response_text,response_file_id,response_caption,enabled,created_by,created_at) VALUES(?,?,?,?,?,?,1,?,?)").bind(String(msg.chat.id),pending.trigger_word,media?.type||"text",responseText||null,media?.file||null,String(msg.caption||"").slice(0,1024)||null,String(msg.from.id),Math.floor(Date.now()/1000)).run();
+      await env.DB.prepare("DELETE FROM auto_response_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
+      return send(env,msg.chat.id,"✅ پاسخ خودکار برای کلمهٔ «"+escapeHtml(pending.trigger_word)+"» ثبت شد.",{reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
+    }
+  }
   const cmd = commandOf(msg.text || "");
   if (cmd) return handleCommand(env, ctx, msg, cmd, new URL(webhookUrl).origin);
   if(msg.from && !msg.from.is_bot && msg.text) {
+    const normalizeTrigger=value=>String(value||"").normalize("NFKC").replaceAll("ي","ی").replaceAll("ك","ک").replace(/[\\u064b-\\u065f\\u0640]/g,"").replace(/\\u200c/g," ").toLocaleLowerCase("fa").trim();
+    const normalized=normalizeTrigger(msg.text);
+    const responseRows=await env.DB.prepare("SELECT id,trigger_word,response_type,response_text,response_file_id,response_caption FROM auto_responses WHERE chat_id=? AND enabled=1 ORDER BY id ASC").bind(String(msg.chat.id)).all();
+    const matched=(responseRows.results||[]).find(row=>new RegExp("(^|[^\\p{L}\\p{N}_])"+String(row.trigger_word).replace(/[.*+?^${}()|[\\]\\\\]/g,"\\\\  if(msg.from && !msg.from.is_bot && msg.text) {
+    const game=await env.DB.prepare("SELECT word FROM active_word_games WHERE chat_id=?").bind(String(msg.chat.id)).first();")+"($|[^\\p{L}\\p{N}_])","u").test(normalized));
+    if(matched) {
+      const method=({photo:"sendPhoto",animation:"sendAnimation",video:"sendVideo",video_note:"sendVideoNote",document:"sendDocument",audio:"sendAudio",voice:"sendVoice",sticker:"sendSticker"})[matched.response_type];
+      if(matched.response_type==="text") await send(env,msg.chat.id,matched.response_text||"",{reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
+      else if(method) { const field=matched.response_type==="photo"?"photo":matched.response_type==="animation"?"animation":matched.response_type==="video"?"video":matched.response_type==="video_note"?"video_note":matched.response_type==="document"?"document":matched.response_type==="audio"?"audio":matched.response_type==="voice"?"voice":"sticker"; await tg(env,method,{chat_id:msg.chat.id,[field]:matched.response_file_id,...(matched.response_caption&&field!=="video_note"&&field!=="sticker"?{caption:matched.response_caption}:{}),reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}}); }
+      return;
+    }
     const game=await env.DB.prepare("SELECT word FROM active_word_games WHERE chat_id=?").bind(String(msg.chat.id)).first();
     if(game && msg.text.trim().toLowerCase()===String(game.word).toLowerCase()) {
       await env.DB.prepare("DELETE FROM active_word_games WHERE chat_id=?").bind(String(msg.chat.id)).run();
