@@ -108,7 +108,7 @@ export async function handleEventCallback(env,q) {
   try {
     if(action==="refresh") { await showPanel(env,q.message.chat.id,q.message.message_id); await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); }
     else if(action==="add") await askReply(env,q,"add_title","➕ ثبت ایونت جدید — مرحله ۱ از ۳\n\nعنوان ایونت را بفرست.\nمثال: تعطیلات تابستون\n\nپاسخ را در Reply همین پیام بفرست.");
-    else if(action==="channel") await askReply(env,q,"channel","📣 <b>تنظیم کانال روزشمار</b>\n\nآیدی کانال را بفرست؛ مثلاً @my_channel یا -1001234567890\n\nپاسخ را در Reply همین پیام بفرست.");
+    else if(action==="channel") await askReply(env,q,"channel","📣 تنظیم کانال روزشمار\n\nآیدی کانال را بفرست؛ مثلاً @my_channel یا -1001234567890\n\nپاسخ را در Reply همین پیام بفرست.");
     else if(action==="list") {
       const events=await getEvents(env);
       const text=events.length?events.map((e,i)=>`${i+1}. ${e.title}\n   ${e.event_date} · ${e.event_time} · ID: ${e.id}`).join("\n\n"):"هیچ ایونتی ثبت نشده است.";
