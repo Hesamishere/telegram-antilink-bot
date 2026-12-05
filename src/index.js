@@ -2100,16 +2100,36 @@ async function marketPrice(env, chatId, messageId, currency) {
         console.log("market stats error", code, e?.message || String(e));
       }
     }
-    if (!stats) throw new Error("Market stats unavailable for " + code);
-
-    const currentToman = Number(stats.latest) / 10;
-    if (!Number.isFinite(currentToman) || currentToman <= 0) throw new Error("Invalid market price");
     let usdPrice=null;
     try {
       const usd=await fetchUsdPrices([info.coingecko]);
       usdPrice=Number(usd?.[info.coingecko]?.usd);
       if(!(usdPrice>0)) usdPrice=null;
     } catch(error) { console.log("USD quote unavailable",code,error?.message||String(error)); }
+
+    // Some assets (including TON) may not have a supported Nobitex market pair.
+    // Keep the command useful by falling back to CoinGecko USD and an optional
+    // Toman estimate derived from the USDT/IRR market.
+    if (!stats) {
+      if (usdPrice===null) throw new Error("Market and USD prices unavailable for " + code);
+      let fallbackToman=null;
+      try {
+        for (const host of hosts) {
+          const response=await fetch(host+"/market/stats?srcCurrency=usdt&dstCurrency=rls",{headers:{"Accept":"application/json"}});
+          if(!response.ok) continue;
+          const body=await response.json();
+          const usdtRial=Number(body?.stats?.["usdt-rls"]?.latest);
+          if(body?.status==="ok"&&usdtRial>0) { fallbackToman=usdPrice*(usdtRial/10); break; }
+        }
+      } catch(error) { console.log("USDT conversion fallback failed",error?.message||String(error)); }
+      let fallbackText="📊 <b>"+escapeHtml(info.name)+" ("+info.ticker+")</b>\n\nقیمت جهانی: <b>$"+usdPrice.toLocaleString("en-US",{maximumFractionDigits:usdPrice<1?8:2})+"</b>";
+      if(fallbackToman!==null&&Number.isFinite(fallbackToman)) fallbackText+="\nمعادل تقریبی: <b>"+Math.round(fallbackToman).toLocaleString("en-US")+" تومان</b>";
+      fallbackText+="\n\nمنبع قیمت جهانی: CoinGecko"+(fallbackToman!==null?"\nتبدیل تومان بر اساس نرخ تتر نوبیتکس":"")+"\n<i>به‌دلیل در دسترس نبودن جفت‌ارز مستقیم، نمودار بازار ایران نمایش داده نمی‌شود.</i>";
+      return send(env,chatId,fallbackText,{parse_mode:"HTML",reply_parameters:{message_id:messageId,allow_sending_without_reply:true}});
+    }
+
+    const currentToman = Number(stats.latest) / 10;
+    if (!Number.isFinite(currentToman) || currentToman <= 0) throw new Error("Invalid market price");
 
     const now = Math.floor(Date.now() / 1000);
     for (const host of hosts) {
