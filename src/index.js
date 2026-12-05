@@ -64,6 +64,34 @@ async function getAutoResponses(env, chatId) {
   return rows;
 }
 
+let pendingWebhookUsage = { day: null, webhook_updates: 0, messages: 0, callbacks: 0, channel_posts: 0, membership_updates: 0, other_updates: 0 };
+async function flushWebhookUsage(env) {
+  const snapshot = pendingWebhookUsage;
+  if (!snapshot.webhook_updates || !snapshot.day) return;
+  pendingWebhookUsage = { day: null, webhook_updates: 0, messages: 0, callbacks: 0, channel_posts: 0, membership_updates: 0, other_updates: 0 };
+  try {
+    await env.DB.prepare(
+      "INSERT INTO worker_usage_daily(day,webhook_updates,messages,callbacks,channel_posts,membership_updates,other_updates) VALUES(?,?,?,?,?,?,?) " +
+      "ON CONFLICT(day) DO UPDATE SET webhook_updates=webhook_updates+excluded.webhook_updates,messages=messages+excluded.messages,callbacks=callbacks+excluded.callbacks,channel_posts=channel_posts+excluded.channel_posts,membership_updates=membership_updates+excluded.membership_updates,other_updates=other_updates+excluded.other_updates"
+    ).bind(snapshot.day,snapshot.webhook_updates,snapshot.messages,snapshot.callbacks,snapshot.channel_posts,snapshot.membership_updates,snapshot.other_updates).run();
+  } catch (error) {
+    if (!pendingWebhookUsage.day || pendingWebhookUsage.day === snapshot.day) {
+      for (const key of ["webhook_updates","messages","callbacks","channel_posts","membership_updates","other_updates"]) pendingWebhookUsage[key] += snapshot[key];
+      pendingWebhookUsage.day = snapshot.day;
+    }
+    console.log("webhook usage metrics write failed", error?.message || String(error));
+  }
+}
+async function recordWebhookUsage(env, update) {
+  const day = new Date().toISOString().slice(0,10);
+  if (pendingWebhookUsage.day && pendingWebhookUsage.day !== day) await flushWebhookUsage(env);
+  if (!pendingWebhookUsage.day) pendingWebhookUsage.day = day;
+  const kind = update.message ? "messages" : update.callback_query ? "callbacks" : update.channel_post ? "channel_posts" : (update.chat_member || update.my_chat_member) ? "membership_updates" : "other_updates";
+  pendingWebhookUsage.webhook_updates++;
+  pendingWebhookUsage[kind]++;
+  if (pendingWebhookUsage.webhook_updates >= 25) await flushWebhookUsage(env);
+}
+
 async function send(env, chatId, text, extra = {}) {
   return tg(env, "sendMessage", { chat_id: chatId, text, ...extra });
 }
@@ -2781,6 +2809,7 @@ async function promptRequiredChannel(env,chatId) {
 }
 
 async function sudoUsageDashboardText(env) {
+  await flushWebhookUsage(env);
   const today=new Date().toISOString().slice(0,10);
   const week=await env.DB.prepare(
     "SELECT COALESCE(SUM(webhook_updates),0) AS updates,COALESCE(SUM(messages),0) AS messages,COALESCE(SUM(callbacks),0) AS callbacks,COALESCE(SUM(channel_posts),0) AS channel_posts,COALESCE(SUM(membership_updates),0) AS membership_updates,COALESCE(SUM(other_updates),0) AS other_updates FROM worker_usage_daily WHERE day>=date(?, '-6 day')"
@@ -2820,11 +2849,7 @@ async function showPrivateMenu(env,chatId,userId,firstName,isFirstStart=false) {
 
 async function processUpdate(env,ctx,update,webhookUrl) {
   await ensureFeatureTables(env);
-  const usageDay=new Date().toISOString().slice(0,10);
-  const usageKind=update.message?"messages":update.callback_query?"callbacks":update.channel_post?"channel_posts":(update.chat_member||update.my_chat_member)?"membership_updates":"other_updates";
-  await env.DB.prepare(
-    "INSERT INTO worker_usage_daily(day,webhook_updates,"+usageKind+") VALUES(?,1,1) ON CONFLICT(day) DO UPDATE SET webhook_updates=webhook_updates+1,"+usageKind+"="+usageKind+"+1"
-  ).bind(usageDay).run();
+  await recordWebhookUsage(env,update);
   if (update.chat_member) {
     try { await recordReferralJoin(env,update); }
     catch(e) { console.log("referral join record error",e?.message||String(e)); }
