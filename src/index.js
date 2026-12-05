@@ -952,39 +952,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     return true;
   }
   if (data.startsWith("pub:")) {
-    try {
-      if (data === "pub:cancel") {
-        await env.DB.prepare("DELETE FROM channel_sessions WHERE user_id=?").bind(String(q.from.id)).run();
-        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"لغو شد."});
-        if (q.message?.chat?.id) await send(env,q.message.chat.id,"ارسال پست لغو شد.");
-        return true;
-      }
-      const groupId = data.slice(4);
-      if (!Number.isFinite(Number(groupId)) || String(Number(groupId)) !== groupId) {
-        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"گروه نامعتبر است.",show_alert:true});
-        return true;
-      }
-      if (!(await isAdmin(env,groupId,q.from.id))) {
-        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط ادمین همان گروه می‌تواند پست بگذارد.",show_alert:true});
-        return true;
-      }
-      const cfg = await config(env,groupId);
-      if (!cfg.channel) {
-        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"برای این گروه کانالی تنظیم نشده.",show_alert:true});
-        return true;
-      }
-      const target = await tg(env,"getChat",{chat_id:cfg.channel});
-      await env.DB.prepare("INSERT INTO channel_sessions(user_id,group_id,created_at) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET group_id=excluded.group_id,created_at=excluded.created_at")
-        .bind(String(q.from.id),String(groupId),Math.floor(Date.now()/1000)).run();
-      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"مقصد انتشار انتخاب شد."});
-      await send(env,q.message.chat.id,"✍️ مقصد انتشار انتخاب شد:\n📣 "+escapeHtml(target.title||target.username||String(cfg.channel))+"\nشناسه کانال: <code>"+escapeHtml(cfg.channel)+"</code>\n\nحالا پیام، عکس، ویدئو یا فایل موردنظرت رو همین‌جا بفرست.",{
-        parse_mode:"HTML",
-        reply_markup:{inline_keyboard:[[{text:"لغو ارسال",callback_data:"pub:cancel"}]]}
-      });
-    } catch(e) {
-      console.log("publisher callback error",e?.message||String(e));
-      try { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"خطا در انتخاب کانال؛ دوباره تلاش کن.",show_alert:true}); } catch {}
-    }
+    await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"انتشار مستقیم از پیوی غیرفعال شده است.",show_alert:true});
     return true;
   }
   if (!data.startsWith("p:")&&!data.startsWith("l:")&&!data.startsWith("nsfw:")&&!data.startsWith("media:")) return false;
@@ -2924,32 +2892,8 @@ async function processUpdate(env,ctx,update,webhookUrl) {
         return send(env,msg.chat.id,"خطا در دریافت اطلاعات گروه: "+escapeHtml(e?.message||"خطای تلگرام"),{parse_mode:"HTML"});
       }
     }
-    if (cmd && ["start","help","post","publish","cancel","ارسال","انتشار","لغو"].includes(cmd.name)) {
-      if (["cancel","لغو"].includes(cmd.name)) {
-        await env.DB.prepare("DELETE FROM channel_sessions WHERE user_id=?").bind(String(msg.from.id)).run();
-        return send(env,msg.chat.id,"ارسال پست لغو شد.");
-      }
-      if (["post","publish","ارسال","انتشار"].includes(cmd.name)) {
-        const rows = await env.DB.prepare("SELECT DISTINCT s.chat_id FROM group_settings s JOIN group_users u ON u.chat_id=s.chat_id WHERE u.user_id=?").bind(String(msg.from.id)).all();
-        const buttons = [];
-        for (const row of rows.results || []) {
-          try {
-            if (!(await isAdmin(env,row.chat_id,msg.from.id))) continue;
-            const groupCfg = await config(env,row.chat_id);
-            if (!groupCfg.channel) continue;
-            let groupTitle = String(row.chat_id);
-            let channelTitle = String(groupCfg.channel);
-            try { const chat = await tg(env,"getChat",{chat_id:row.chat_id}); groupTitle = chat.title || groupTitle; } catch {}
-            try { const channel = await tg(env,"getChat",{chat_id:groupCfg.channel}); channelTitle = channel.title || channel.username || channelTitle; } catch {}
-            buttons.push([{text:"📣 "+channelTitle+" ["+groupCfg.channel+"] · گروه: "+groupTitle,callback_data:"pub:"+row.chat_id}]);
-          } catch {}
-        }
-        if (!buttons.length) return send(env,msg.chat.id,"هنوز گروهی پیدا نکردم که هم در آن پیام داده باشی، هم ادمینش باشی و هم کانال اجباری برایش تنظیم شده باشد.\nاول در گروه دستور /setchannel @ChannelUsername را اجرا کن و مطمئن شو ربات ادمین کانال است.");
-        return send(env,msg.chat.id,"کدام کانال را می‌خواهی مدیریت کنی؟",{reply_markup:{inline_keyboard:buttons}});
-      }
-      if(cmd.name==="help")return send(env,msg.chat.id,fullHelpText(),{parse_mode:"HTML"});
-      return send(env,msg.chat.id,"برای انتشار پست /post یا /ارسال را بزن.");
-    }
+    if(cmd?.name==="help") return send(env,msg.chat.id,fullHelpText(),{parse_mode:"HTML"});
+    if(cmd && ["post","publish","cancel","ارسال","انتشار","لغو"].includes(cmd.name)) return send(env,msg.chat.id,"ارسال مستقیم پیام از پیوی به کانال غیرفعال است.");
     // Private messages are never copied or forwarded to any channel.
     return;
   }
