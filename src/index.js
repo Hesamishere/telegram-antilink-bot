@@ -973,15 +973,20 @@ async function handleFeatureCallback(env,update,webhookUrl) {
         const rows=await env.DB.prepare("SELECT id,trigger_word,response_type,enabled FROM auto_responses WHERE chat_id=? ORDER BY id DESC LIMIT 20").bind(String(chatId)).all();
         const keyboard=[];
         for(const row of rows.results||[]) keyboard.push([{text:(Number(row.enabled)?"🟢 ":"⚪ ")+String(row.trigger_word).slice(0,24)+" · "+row.response_type,callback_data:"ar:toggle:"+row.id},{text:"🗑",callback_data:"ar:delete:"+row.id}]);
-        keyboard.push([{text:"➕ افزودن پاسخ",callback_data:"ar:add"}],[{text:"⬅️ بازگشت به مدیریت پیام‌ها",callback_data:"p:folder:messages"}]);
-        const body="💬 <b>پاسخ خودکار</b>\\n\\n"+((rows.results||[]).length?"برای فعال/غیرفعال‌کردن روی ردیف بزن؛ برای حذف از 🗑 استفاده کن.":"هنوز پاسخی ثبت نشده است.");
+        keyboard.push([{text:"➕ افزودن پاسخ",callback_data:"ar:add"}],[{text:"✖️ لغو ثبت",callback_data:"ar:cancel"}],[{text:"⬅️ بازگشت به مدیریت پیام‌ها",callback_data:"p:folder:messages"}]);
+        const body="💬 <b>پاسخ خودکار</b>\n\n"+((rows.results||[]).length?"برای فعال/غیرفعال‌کردن روی ردیف بزن؛ برای حذف از 🗑 استفاده کن.":"هنوز پاسخی ثبت نشده است.");
         await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:body,parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});
         await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
+      }
+      if(action==="cancel") {
+        await env.DB.prepare("DELETE FROM auto_response_pending WHERE chat_id=? AND user_id=?").bind(String(chatId),String(q.from.id)).run();
+        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فرایند ثبت لغو شد."});
+        return true;
       }
       if(action==="add") {
         await env.DB.prepare("INSERT INTO auto_response_pending(chat_id,user_id,stage,created_at) VALUES(?,?,?,?) ON CONFLICT(chat_id,user_id) DO UPDATE SET stage=excluded.stage,trigger_word=NULL,created_at=excluded.created_at").bind(String(chatId),String(q.from.id),"keyword",Math.floor(Date.now()/1000)).run();
         await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"مراحل ثبت شروع شد."});
-        await send(env,chatId,"➕ <b>ثبت پاسخ خودکار</b>\\n\\nدر پیام بعدی فقط کلمهٔ محرک را بفرست. سپس پیام یا مدیای پاسخ را ارسال کن.",{parse_mode:"HTML"});
+        await send(env,chatId,"➕ <b>ثبت پاسخ خودکار</b>\n\nدر پیام بعدی فقط کلمهٔ محرک را بفرست. سپس پیام یا مدیای پاسخ را ارسال کن.",{parse_mode:"HTML"});
         return true;
       }
       if(action==="toggle"||action==="delete") {
@@ -993,7 +998,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
         const rows=await env.DB.prepare("SELECT id,trigger_word,response_type,enabled FROM auto_responses WHERE chat_id=? ORDER BY id DESC LIMIT 20").bind(String(chatId)).all();
         const keyboard=[];
         for(const row of rows.results||[]) keyboard.push([{text:(Number(row.enabled)?"🟢 ":"⚪ ")+String(row.trigger_word).slice(0,24)+" · "+row.response_type,callback_data:"ar:toggle:"+row.id},{text:"🗑",callback_data:"ar:delete:"+row.id}]);
-        keyboard.push([{text:"➕ افزودن پاسخ",callback_data:"ar:add"}],[{text:"⬅️ بازگشت به مدیریت پیام‌ها",callback_data:"p:folder:messages"}]);
+        keyboard.push([{text:"➕ افزودن پاسخ",callback_data:"ar:add"}],[{text:"✖️ لغو ثبت",callback_data:"ar:cancel"}],[{text:"⬅️ بازگشت به مدیریت پیام‌ها",callback_data:"p:folder:messages"}]);
         await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"💬 <b>پاسخ خودکار</b>\\n\\nبرای فعال/غیرفعال‌کردن روی ردیف بزن؛ برای حذف از 🗑 استفاده کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});
         return true;
       }
