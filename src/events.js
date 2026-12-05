@@ -50,7 +50,6 @@ async function deleteList(env,q) {
   const rows=events.map(e=>[{text:`🗑 ${e.title.slice(0,35)} · ${e.event_date}`,callback_data:"ev:del:"+e.id}]);
   rows.push([{text:"⬅️ بازگشت به پنل",callback_data:"ev:refresh"}]);
   await tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:events.length?"برای حذف، روی ایونت موردنظر بزن:":"ایونتی برای حذف وجود ندارد.",reply_markup:{inline_keyboard:rows}});
-  await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
 }
 export async function handleEventCommand(env,msg,cmd) {
   if(msg.chat?.type!=="private" || cmd.name!=="events") return false;
@@ -99,7 +98,7 @@ export async function handleEventCallback(env,q) {
       const text=events.length?events.map((e,i)=>`${i+1}. ${e.title}\n   ${e.event_date} · ${e.event_time} · ID: ${e.id}`).join("\n\n"):"هیچ ایونتی ثبت نشده است.";
       await tg(env,"sendMessage",{chat_id:q.message.chat.id,text});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
-    } else if(action==="delete") await deleteList(env,q);
+    } else if(action==="delete") { await deleteList(env,q); await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); }
     else if(action==="del"&&id) {
       await env.DB.prepare("DELETE FROM countdown_events WHERE id=?").bind(id).run();
       await deleteList(env,q);
