@@ -60,6 +60,10 @@ async function getAutoResponses(env, chatId) {
     "SELECT id,trigger_word,response_type,response_text,response_file_id,response_caption FROM auto_responses WHERE chat_id=? AND enabled=1 ORDER BY id ASC"
   ).bind(key).all();
   const rows = result.results || [];
+  if (autoResponseCache.size > 250) {
+    for (const [cacheKey, entry] of autoResponseCache) if (entry.expiresAt <= now) autoResponseCache.delete(cacheKey);
+    while (autoResponseCache.size > 250) autoResponseCache.delete(autoResponseCache.keys().next().value);
+  }
   autoResponseCache.set(key, { rows, expiresAt: now + AUTO_RESPONSE_CACHE_TTL_MS });
   return rows;
 }
@@ -2835,7 +2839,7 @@ async function sudoUsageDashboardText(env) {
     "توکن گزارش‌شده توسط مدل: ورودی "+fmt(ai?.input_actual)+" / خروجی "+fmt(ai?.output_actual),"",
     "🗓 <b>آپدیت‌های روزانه</b>",
     ...(daily.results||[]).map(row=>"• "+escapeHtml(row.day)+" — "+fmt(row.webhook_updates)),"",
-    "<i>این شمارش مربوط به آپدیت‌های وبهوک تلگرام است، نه تمام درخواست‌های HTTP به Worker. تخمین توکن فقط متن پرامپت/پاسخ را پوشش می‌دهد و تصویر را شامل نمی‌شود؛ usage واقعی فقط در صورت گزارش مدل ثبت خواهد شد.</i>"
+    "<i>شمارش وبهوک به‌صورت دسته‌ای ذخیره می‌شود تا مصرف D1 کم بماند؛ بنابراین تقریبی است و ممکن است در بازنشانی isolate بخشی از شمارش ذخیره‌نشده از دست برود. این آمار تمام درخواست‌های HTTP به Worker را پوشش نمی‌دهد. تخمین توکن فقط متن پرامپت/پاسخ را شامل می‌شود، نه تصویر؛ usage واقعی فقط در صورت گزارش مدل ثبت خواهد شد.</i>"
   ];
   return lines.join("\n");
 }
