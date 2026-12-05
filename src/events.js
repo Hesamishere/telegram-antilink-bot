@@ -81,7 +81,7 @@ export async function handleEventMessage(env,msg) {
       await askNext("add_date","📅 مرحله ۲ از ۳ — تاریخ ایونت\n\nتاریخ را به شکل YYYY-MM-DD بفرست.\nمثال: 2026-12-31\n\nپاسخ را در Reply همین پیام بفرست.");
       await reply("✅ عنوان دریافت شد. حالا تاریخ را در Reply پیام جدید ربات بفرست."); return true;
     } else if(prompt.action==="add_date") {
-      const dateMatch=input.match(/^(\\d{4})-(\\d{1,2})-(\\d{1,2})$/);
+      const dateMatch=input.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
       if(!dateMatch) { await reply("❌ تاریخ معتبر نیست. نمونه: 2027-6-22 یا 2027-06-22"); return true; }
       const year=Number(dateMatch[1]),month=Number(dateMatch[2]),day=Number(dateMatch[3]);
       const parsedDate=new Date(Date.UTC(year,month-1,day));
