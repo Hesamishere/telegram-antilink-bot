@@ -7,6 +7,9 @@ binding = "DB"
 database_name = "antilink-manager-db"
 database_id = "d41fcc19-5c33-4aed-b61f-9427c499e9b0"
 
+[vars]
+TIMEZONE = "Asia/Tehran"
+
 [triggers]
 crons = ["* * * * *"]
 
