@@ -81,10 +81,15 @@ export async function handleEventMessage(env,msg) {
       await askNext("add_date","📅 مرحله ۲ از ۳ — تاریخ ایونت\n\nتاریخ را به شکل YYYY-MM-DD بفرست.\nمثال: 2026-12-31\n\nپاسخ را در Reply همین پیام بفرست.");
       await reply("✅ عنوان دریافت شد. حالا تاریخ را در Reply پیام جدید ربات بفرست."); return true;
     } else if(prompt.action==="add_date") {
-      if(!/^\d{4}-\d{2}-\d{2}$/.test(input)||!Number.isFinite(Date.parse(input+"T00:00:00Z"))||new Date(input+"T00:00:00Z").toISOString().slice(0,10)!==input) { await reply("❌ تاریخ معتبر نیست. نمونه درست: 2026-12-31"); return true; }
+      const dateMatch=input.match(/^(\\d{4})-(\\d{1,2})-(\\d{1,2})$/);
+      if(!dateMatch) { await reply("❌ تاریخ معتبر نیست. نمونه: 2027-6-22 یا 2027-06-22"); return true; }
+      const year=Number(dateMatch[1]),month=Number(dateMatch[2]),day=Number(dateMatch[3]);
+      const parsedDate=new Date(Date.UTC(year,month-1,day));
+      if(parsedDate.getUTCFullYear()!==year || parsedDate.getUTCMonth()!==month-1 || parsedDate.getUTCDate()!==day) { await reply("❌ این تاریخ وجود ندارد. نمونه: 2027-6-22"); return true; }
+      const normalizedDate=dateKey(String(year).padStart(4,"0"),String(month).padStart(2,"0"),String(day).padStart(2,"0"));
       const p=localParts(new Date(),TZ(env)),today=dateKey(p.year,p.month,p.day);
-      if(dayNumber(input)<=dayNumber(today)) { await reply("❌ تاریخ باید در آینده باشد."); return true; }
-      await env.DB.prepare("UPDATE countdown_drafts SET event_date=? WHERE user_id=? AND chat_id=?").bind(input,userId,chatId).run();
+      if(dayNumber(normalizedDate)<=dayNumber(today)) { await reply("❌ تاریخ باید در آینده باشد."); return true; }
+      await env.DB.prepare("UPDATE countdown_drafts SET event_date=? WHERE user_id=? AND chat_id=?").bind(normalizedDate,userId,chatId).run();
       await askNext("add_time","⏰ مرحله ۳ از ۳ — ساعت ایونت\n\nساعت را به شکل HH:mm و قالب ۲۴ ساعته بفرست.\nمثال: 18:30\n\nپاسخ را در Reply همین پیام بفرست.");
       await reply("✅ تاریخ دریافت شد. حالا ساعت را در Reply پیام جدید ربات بفرست."); return true;
     } else if(prompt.action==="add_time") {
