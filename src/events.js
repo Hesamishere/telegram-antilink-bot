@@ -136,14 +136,15 @@ export async function handleEventCallback(env,q) {
 export async function runEventCountdown(env) {
   await ensureEventTables(env);
   const p=localParts(new Date(),TZ(env));
+  if(p.hour!=="00" || p.minute!=="00") return;
+
   const today=dateKey(p.year,p.month,p.day);
-  const currentTime=p.hour+":"+p.minute;
   const channel=await getChannel(env);
   if(!channel) return;
 
   const rows=await env.DB.prepare(
-    "SELECT id,title,event_date,event_time,last_announced_on FROM countdown_events WHERE event_date>=? AND event_time=?"
-  ).bind(today,currentTime).all();
+    "SELECT id,title,event_date,last_announced_on FROM countdown_events WHERE event_date>=?"
+  ).bind(today).all();
 
   for(const e of rows.results||[]) {
     if(e.last_announced_on===today) continue;
