@@ -184,10 +184,9 @@ const MARKET_ALIASES = [
   { re: /^(?:قیمت[ ]+)?سولانا$/u, currency: "sol" },
   { re: /^(?:قیمت[ ]+)?ترون$/u, currency: "trx" },
   { re: /^(?:قیمت[ ]+)?(?:دوج[ ]*کوین|دوج)$/u, currency: "doge" },
-  { re: /^(?:قیمت[ ]+)?(?:تون|تون[ ]*کوین)$/u, currency: "ton" },
+  { re: /^(?:قیمت[ ]+)?(?:تون|تون[ ]*کوین|گرام|gram)$/iu, currency: "ton" },
   { re: /^(?:قیمت[ ]+)?(?:کاردانو|آدا|ادا)$/u, currency: "ada" },
   { re: /^(?:قیمت[ ]+)?(?:لایت[ ]*کوین|لایتکوین)$/u, currency: "ltc" },
-  { re: /^(?:قیمت[ ]+)?(?:گرام|gram)$/iu, currency: "gram" },
   { re: /^(?:قیمت[ ]+)?(?:پولکادات|dot)$/iu, currency: "dot" },
   { re: /^(?:قیمت[ ]+)?(?:آوالانچ|avax)$/iu, currency: "avax" },
   { re: /^(?:قیمت[ ]+)?(?:چین لینک|link)$/iu, currency: "link" },
@@ -1981,27 +1980,50 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
 }
 
 const MARKET_INFO = {
-  usdt: { symbol: "USDTIRT", key: "usdt-rls", name: "تتر (دلار)", ticker: "USDT" },
-  btc: { symbol: "BTCIRT", key: "btc-rls", name: "بیت‌کوین", ticker: "BTC" },
-  eth: { symbol: "ETHIRT", key: "eth-rls", name: "اتریوم", ticker: "ETH" },
-  bnb: { symbol: "BNBIRT", key: "bnb-rls", name: "بایننس کوین", ticker: "BNB" },
-  xrp: { symbol: "XRPIRT", key: "xrp-rls", name: "ریپل", ticker: "XRP" },
-  sol: { symbol: "SOLIRT", key: "sol-rls", name: "سولانا", ticker: "SOL" },
-  trx: { symbol: "TRXIRT", key: "trx-rls", name: "ترون", ticker: "TRX" },
-  doge: { symbol: "DOGEIRT", key: "doge-rls", name: "دوج‌کوین", ticker: "DOGE" },
-  ton: { symbol: "TONIRT", key: "ton-rls", name: "تون", ticker: "TON" },
-  ada: { symbol: "ADAIRT", key: "ada-rls", name: "کاردانو", ticker: "ADA" },
-  ltc: { symbol: "LTCIRT", key: "ltc-rls", name: "لایت‌کوین", ticker: "LTC" },
-  gram: { symbol: "GRAMIRT", key: "gram-rls", name: "گرام", ticker: "GRAM" },
-  dot: { symbol: "DOTIRT", key: "dot-rls", name: "پولکادات", ticker: "DOT" },
-  avax: { symbol: "AVAXIRT", key: "avax-rls", name: "آوالانچ", ticker: "AVAX" },
-  link: { symbol: "LINKIRT", key: "link-rls", name: "چین‌لینک", ticker: "LINK" },
-  shib: { symbol: "SHIBIRT", key: "shib-rls", name: "شیبا اینو", ticker: "SHIB" },
-  bch: { symbol: "BCHIRT", key: "bch-rls", name: "بیت‌کوین کش", ticker: "BCH" },
-  xlm: { symbol: "XLMIRT", key: "xlm-rls", name: "استلار", ticker: "XLM" },
-  xmr: { symbol: "XMRIRT", key: "xmr-rls", name: "مونرو", ticker: "XMR" },
+  usdt: { symbol: "USDTIRT", key: "usdt-rls", name: "تتر (دلار)", ticker: "USDT", coingecko: "tether" },
+  btc: { symbol: "BTCIRT", key: "btc-rls", name: "بیت‌کوین", ticker: "BTC", coingecko: "bitcoin" },
+  eth: { symbol: "ETHIRT", key: "eth-rls", name: "اتریوم", ticker: "ETH", coingecko: "ethereum" },
+  bnb: { symbol: "BNBIRT", key: "bnb-rls", name: "بایننس کوین", ticker: "BNB", coingecko: "binancecoin" },
+  xrp: { symbol: "XRPIRT", key: "xrp-rls", name: "ریپل", ticker: "XRP", coingecko: "ripple" },
+  sol: { symbol: "SOLIRT", key: "sol-rls", name: "سولانا", ticker: "SOL", coingecko: "solana" },
+  trx: { symbol: "TRXIRT", key: "trx-rls", name: "ترون", ticker: "TRX", coingecko: "tron" },
+  doge: { symbol: "DOGEIRT", key: "doge-rls", name: "دوج‌کوین", ticker: "DOGE", coingecko: "dogecoin" },
+  ton: { symbol: "TONIRT", key: "ton-rls", name: "تون‌کوین (نام قدیمی: Gram)", ticker: "TON", coingecko: "the-open-network" },
+  ada: { symbol: "ADAIRT", key: "ada-rls", name: "کاردانو", ticker: "ADA", coingecko: "cardano" },
+  ltc: { symbol: "LTCIRT", key: "ltc-rls", name: "لایت‌کوین", ticker: "LTC", coingecko: "litecoin" },
+  dot: { symbol: "DOTIRT", key: "dot-rls", name: "پولکادات", ticker: "DOT", coingecko: "polkadot" },
+  avax: { symbol: "AVAXIRT", key: "avax-rls", name: "آوالانچ", ticker: "AVAX", coingecko: "avalanche-2" },
+  link: { symbol: "LINKIRT", key: "link-rls", name: "چین‌لینک", ticker: "LINK", coingecko: "chainlink" },
+  shib: { symbol: "SHIBIRT", key: "shib-rls", name: "شیبا اینو", ticker: "SHIB", coingecko: "shiba-inu" },
+  bch: { symbol: "BCHIRT", key: "bch-rls", name: "بیت‌کوین کش", ticker: "BCH", coingecko: "bitcoin-cash" },
+  xlm: { symbol: "XLMIRT", key: "xlm-rls", name: "استلار", ticker: "XLM", coingecko: "stellar" },
+  xmr: { symbol: "XMRIRT", key: "xmr-rls", name: "مونرو", ticker: "XMR", coingecko: "monero" },
 };
 
+async function fetchUsdPrices(ids) {
+  const unique=[...new Set(ids.filter(Boolean))];
+  if(!unique.length) return {};
+  const response=await fetch("https://api.coingecko.com/api/v3/simple/price?ids="+encodeURIComponent(unique.join(","))+"&vs_currencies=usd",{headers:{"Accept":"application/json"}});
+  if(!response.ok) throw new Error("CoinGecko HTTP "+response.status);
+  return await response.json();
+}
+async function allCryptoUsdPrice(env,chatId,messageId) {
+  const entries=Object.entries(MARKET_INFO).filter(([,info])=>info.coingecko);
+  try {
+    const prices=await fetchUsdPrices(entries.map(([,info])=>info.coingecko));
+    const lines=["🌐 <b>قیمت جهانی ارزهای دیجیتال</b>",""];
+    for(const [code,info] of entries) {
+      const value=Number(prices?.[info.coingecko]?.usd);
+      if(value>0) lines.push("• "+escapeHtml(info.name)+" (<b>"+info.ticker+"</b>): <b>$"+value.toLocaleString("en-US",{maximumFractionDigits:value<1?8:2})+"</b>");
+    }
+    if(lines.length===2) throw new Error("No USD prices returned");
+    lines.push("","منبع: CoinGecko","<i>قیمت‌ها تقریبی و مربوط به زمان درخواست هستند.</i>");
+    return send(env,chatId,lines.join("\n"),{parse_mode:"HTML",reply_parameters:{message_id:messageId,allow_sending_without_reply:true}});
+  } catch(error) {
+    console.log("all crypto USD prices failed",error?.message||String(error));
+    return send(env,chatId,"❌ دریافت فهرست قیمت‌های دلاری فعلاً ممکن نشد. کمی بعد دوباره امتحان کن.",{reply_parameters:{message_id:messageId,allow_sending_without_reply:true}});
+  }
+}
 async function sendChartPhoto(env, chatId, imageBytes, caption, messageId) {
   const form = new FormData();
   form.set("chat_id", String(chatId));
@@ -2050,8 +2072,10 @@ async function fiatPrice(env, chatId, messageId, currency) {
 }
 
 async function marketPrice(env, chatId, messageId, currency) {
-  const code = String(currency || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-  if (!/^[a-z0-9]{2,12}$/.test(code)) return send(env, chatId, "نماد ارز معتبر نیست. نمونه: /price gram یا /price btc");
+  let code = String(currency || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  if(code==="gram") code="ton";
+  if(code==="all"||code==="coins"||code==="crypto") return allCryptoUsdPrice(env,chatId,messageId);
+  if (!/^[a-z0-9]{2,12}$/.test(code)) return send(env, chatId, "نماد ارز معتبر نیست. نمونه: /price ton یا /price btc — فهرست همه قیمت‌های دلاری: /price all");
   if (FIAT_INFO[code]) return fiatPrice(env, chatId, messageId, code);
   const info = MARKET_INFO[code] || { symbol: code.toUpperCase() + "IRT", key: code + "-rls", name: code.toUpperCase(), ticker: code.toUpperCase() };
   const hosts = ["https://apiv2.nobitex.ir", "https://api.nobitex.ir"];
@@ -2080,6 +2104,12 @@ async function marketPrice(env, chatId, messageId, currency) {
 
     const currentToman = Number(stats.latest) / 10;
     if (!Number.isFinite(currentToman) || currentToman <= 0) throw new Error("Invalid market price");
+    let usdPrice=null;
+    try {
+      const usd=await fetchUsdPrices([info.coingecko]);
+      usdPrice=Number(usd?.[info.coingecko]?.usd);
+      if(!(usdPrice>0)) usdPrice=null;
+    } catch(error) { console.log("USD quote unavailable",code,error?.message||String(error)); }
 
     const now = Math.floor(Date.now() / 1000);
     for (const host of hosts) {
@@ -2111,7 +2141,9 @@ async function marketPrice(env, chatId, messageId, currency) {
     const priceText = Math.round(currentToman).toLocaleString("en-US");
     const change = Number(stats.dayChange);
     let caption = "📊 " + info.name + " (" + info.ticker + ")\n\n" +
-      "قیمت لحظه‌ای: " + priceText + " تومان";
+      "قیمت بازار ایران: " + priceText + " تومان";
+    if(usdPrice!==null) caption += "\nقیمت جهانی: $" + usdPrice.toLocaleString("en-US",{maximumFractionDigits:usdPrice<1?8:2});
+    else caption += "\nقیمت جهانی دلار: فعلاً در دسترس نیست";
     if (Number.isFinite(change)) {
       caption += "\nتغییر ۲۴ ساعت: " + (change > 0 ? "+" : "") + change.toFixed(2) + "%";
     }
