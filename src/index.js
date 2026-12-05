@@ -2087,7 +2087,7 @@ async function marketPrice(env, chatId, messageId, currency) {
     for (const host of hosts) {
       try {
         const response = await fetch(
-          host + "/market/stats?srcCurrency=" + currency + "&dstCurrency=rls",
+          host + "/market/stats?srcCurrency=" + code + "&dstCurrency=rls",
           { headers: { "Accept": "application/json" } }
         );
         if (!response.ok) continue;
@@ -2097,10 +2097,10 @@ async function marketPrice(env, chatId, messageId, currency) {
           break;
         }
       } catch (e) {
-        console.log("market stats error", currency, e?.message || String(e));
+        console.log("market stats error", code, e?.message || String(e));
       }
     }
-    if (!stats) throw new Error("Market stats unavailable for " + currency);
+    if (!stats) throw new Error("Market stats unavailable for " + code);
 
     const currentToman = Number(stats.latest) / 10;
     if (!Number.isFinite(currentToman) || currentToman <= 0) throw new Error("Invalid market price");
