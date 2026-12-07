@@ -1170,19 +1170,19 @@ async function handleFeatureCallback(env,update,webhookUrl) {
         const keyboard=[];
         for(const row of rows.results||[]) keyboard.push([{text:(Number(row.enabled)?"🟢 ":"⚪ ")+String(row.trigger_word).slice(0,24)+" · "+row.response_type,callback_data:"ar:toggle:"+row.id},{text:"🗑",callback_data:"ar:delete:"+row.id}]);
         keyboard.push([{text:"➕ افزودن پاسخ",callback_data:"ar:add"}],[{text:"⬅️ بازگشت به مدیریت پیام‌ها",callback_data:"p:folder:messages"}]);
-        await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"💬 <b>پاسخ خودکار</b>\\n\\nبرای فعال/غیرفعال‌کردن روی ردیف بزن؛ برای حذف از 🗑 استفاده کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});
+        await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"💬 <b>پاسخ خودکار</b>\n\nبرای فعال/غیرفعال‌کردن روی ردیف بزن؛ برای حذف از 🗑 استفاده کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});
         return true;
       }
       return true;
     }
     if(data==="p:home") {
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🎨 <b>مرکز مدیریت گروه</b>\\nهمه تنظیمات گروه را از دسته‌های رنگی زیر مدیریت کن.",parse_mode:"HTML",reply_markup:panelKeyboard(cfg)});
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🎨 <b>مرکز مدیریت گروه</b>\nهمه تنظیمات گروه را از دسته‌های رنگی زیر مدیریت کن.",parse_mode:"HTML",reply_markup:panelKeyboard(cfg)});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data.startsWith("p:folder:")) {
       const section=data.slice(9);
       if(!PANEL_CATEGORIES[section]) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"دسته‌بندی نامعتبر است.",show_alert:true}); return true; }
       const cat=PANEL_CATEGORIES[section];
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:cat.title+"\\n"+cat.description+"\\nیک قابلیت را انتخاب کن:",parse_mode:"HTML",reply_markup:panelKeyboard(cfg,section)});
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:cat.title+"\n"+cat.description+"\nیک قابلیت را انتخاب کن:",parse_mode:"HTML",reply_markup:panelKeyboard(cfg,section)});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data.startsWith("p:feature:")) {
       const parts=data.split(":"),key=parts[2],section=parts[3];
@@ -1201,13 +1201,13 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     } else if(data.startsWith("p:punish:")) {
       const key=data.slice(9);
       if(!PANEL_FEATURES[key]) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"قابلیت نامعتبر است.",show_alert:true}); return true; }
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"⚖️ <b>انتخاب واکنش به تخلف</b>\\n\\nقابلیت: "+escapeHtml(key)+"\\n\\nمدل برخورد موردنظر را انتخاب کن:",parse_mode:"HTML",reply_markup:panelPunishmentKeyboard(key,cfg)});
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"⚖️ <b>انتخاب واکنش به تخلف</b>\n\nقابلیت: "+escapeHtml(key)+"\n\nمدل برخورد موردنظر را انتخاب کن:",parse_mode:"HTML",reply_markup:panelPunishmentKeyboard(key,cfg)});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data.startsWith("p:punishset:")) {
       const parts=data.split(":"),key=parts[2],action=parts[3];
       if(!PANEL_FEATURES[key]||!PANEL_ACTIONS.some(x=>x[0]===action)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"انتخاب نامعتبر است.",show_alert:true}); return true; }
       cfg["punish_"+key]=action; await saveConfig(env,chatId,cfg);
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"⚖️ <b>واکنش ذخیره شد</b>\\n\\n"+panelFeatureText(cfg,key),parse_mode:"HTML",reply_markup:panelKeyboard(cfg,(["antilink","antiswear","antispam","antiphishing","antibot","antiraid","antiforward"].includes(key))?"security":(["autodelete","welcome","captcha"].includes(key)?"messages":"smart"),key)});
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"⚖️ <b>واکنش ذخیره شد</b>\n\n"+panelFeatureText(cfg,key),parse_mode:"HTML",reply_markup:panelKeyboard(cfg,(["antilink","antiswear","antispam","antiphishing","antibot","antiraid","antiforward"].includes(key))?"security":(["autodelete","welcome","captcha"].includes(key)?"messages":"smart"),key)});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"مدل جریمه ذخیره شد."});
       await audit(env,chatId,"مدل جریمه "+key+" روی "+action+" تنظیم شد."); return true;
     } else if(data.startsWith("p:about:")) {
@@ -1218,11 +1218,11 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     } else if(data==="p:spam") {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"ضداسپم فعلاً تکرار پیام در بازه کوتاه را تشخیص می‌دهد. تنظیم آستانه و بازه زمانی سفارشی در مرحله بعد به موتور تشخیص متصل می‌شود.",show_alert:true}); return true;
     } else if(data==="p:nsfw") {
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🧠 <b>بررسی هوشمند مدیا</b>\\n\\nحساسیت فعلی: <b>"+([25,50,75,100].includes(Number(cfg.nsfw_sensitivity))?Number(cfg.nsfw_sensitivity):50)+"٪</b>\\nحساسیت بالاتر یعنی موارد بیشتری برای بررسی انتخاب می‌شوند.",parse_mode:"HTML",reply_markup:nsfwSettingsKeyboard(cfg)});
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🧠 <b>بررسی هوشمند مدیا</b>\n\nحساسیت فعلی: <b>"+([25,50,75,100].includes(Number(cfg.nsfw_sensitivity))?Number(cfg.nsfw_sensitivity):50)+"٪</b>\nحساسیت بالاتر یعنی موارد بیشتری برای بررسی انتخاب می‌شوند.",parse_mode:"HTML",reply_markup:nsfwSettingsKeyboard(cfg)});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="p:warnpolicy") {
       const ma=Number(cfg.warnMuteAt||3),mm=Number(cfg.warnMuteMinutes||10),la=Number(cfg.warnLongAt||5),lm=Number(cfg.warnLongMinutes||60);
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"⚖️ <b>سیاست اخطار گروه</b>\\n\\nاخطار اول تا "+(ma-1)+": فقط ثبت اخطار\\nاز اخطار "+ma+": سکوت "+mm+" دقیقه\\nاز اخطار "+la+": سکوت "+lm+" دقیقه و پاک‌شدن شمارنده\\n\\nیکی از الگوهای آماده را انتخاب کن یا برای مقدار دلخواه از /warnsettings استفاده کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:[
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"⚖️ <b>سیاست اخطار گروه</b>\n\nاخطار اول تا "+(ma-1)+": فقط ثبت اخطار\nاز اخطار "+ma+": سکوت "+mm+" دقیقه\nاز اخطار "+la+": سکوت "+lm+" دقیقه و پاک‌شدن شمارنده\n\nیکی از الگوهای آماده را انتخاب کن یا برای مقدار دلخواه از /warnsettings استفاده کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:[
         [{text:"متعادل · ۳ اخطار / ۱۰ دقیقه / ۵ اخطار / ۱ ساعت",callback_data:"p:warnset:3:10:5:60"}],
         [{text:"سخت‌گیرانه · ۲ اخطار / ۵ دقیقه / ۴ اخطار / ۳۰ دقیقه",callback_data:"p:warnset:2:5:4:30"}],
         [{text:"ملایم · ۴ اخطار / ۱۵ دقیقه / ۶ اخطار / ۲ ساعت",callback_data:"p:warnset:4:15:6:120"}],
@@ -1239,14 +1239,14 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       await audit(env,chatId,"سیاست اخطار از پنل به "+v.join("/")+" تغییر کرد.");
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"سیاست اخطار ذخیره شد."});
       const ma=v[0],mm=v[1],la=v[2],lm=v[3];
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"✅ <b>سیاست اخطار ذخیره شد</b>\\n\\nاز اخطار "+ma+": سکوت "+mm+" دقیقه\\nاز اخطار "+la+": سکوت "+lm+" دقیقه و پاک‌شدن شمارنده.",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"⬅️ بازگشت به مدیریت اعضا",callback_data:"p:folder:members"}]]}});
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"✅ <b>سیاست اخطار ذخیره شد</b>\n\nاز اخطار "+ma+": سکوت "+mm+" دقیقه\nاز اخطار "+la+": سکوت "+lm+" دقیقه و پاک‌شدن شمارنده.",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"⬅️ بازگشت به مدیریت اعضا",callback_data:"p:folder:members"}]]}});
       return true;
     } else if(data.startsWith("p:tool:")) {
       const parts=data.split(":"),tool=parts[2],section=parts[3];
       const routes={locks:"p:locks",auto_responses:"ar:list",group_stats:"p:stats",nsfw_review:"p:feature:nsfw_review:smart",dump:"p:dumpinfo",size:"p:sizeinfo",schedule:"p:scheduleinfo",rules:"p:rulesinfo",channel:"p:channelinfo",audit_channel:"p:loginfo",warn_policy:"p:warnpolicy",vip_manager:"p:vipinfo",moderation_history:"p:historyinfo",game_spin:"p:gamesinfo",game_arena:"p:gamesinfo",game_quiz:"p:gamesinfo",game_word:"p:gamesinfo",game_dice:"p:gamesinfo",game_timer:"p:gamesinfo",game_slot:"p:gamesinfo"};
       const target=routes[tool];
-      if(target==="p:locks"){await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🔐 <b>تنظیم قفل انواع پیام</b>\\nروی هر مورد بزن تا مجوز ارسال تغییر کند.",parse_mode:"HTML",reply_markup:locksKeyboard(cfg)});}
-      else if(target==="ar:list"){const rows=await env.DB.prepare("SELECT id,trigger_word,response_type,enabled FROM auto_responses WHERE chat_id=? ORDER BY id DESC LIMIT 20").bind(String(chatId)).all();const keyboard=[];for(const row of rows.results||[])keyboard.push([{text:(Number(row.enabled)?"🟢 ":"⚪ ")+String(row.trigger_word).slice(0,24)+" · "+row.response_type,callback_data:"ar:toggle:"+row.id},{text:"🗑",callback_data:"ar:delete:"+row.id}]);keyboard.push([{text:"➕ افزودن پاسخ",callback_data:"ar:add"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:"+section}]);await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"💬 <b>پاسخ خودکار</b>\\n\\nبرای فعال/غیرفعال‌کردن روی ردیف بزن؛ برای حذف از 🗑 استفاده کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});}
+      if(target==="p:locks"){await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🔐 <b>تنظیم قفل انواع پیام</b>\nروی هر مورد بزن تا مجوز ارسال تغییر کند.",parse_mode:"HTML",reply_markup:locksKeyboard(cfg)});}
+      else if(target==="ar:list"){const rows=await env.DB.prepare("SELECT id,trigger_word,response_type,enabled FROM auto_responses WHERE chat_id=? ORDER BY id DESC LIMIT 20").bind(String(chatId)).all();const keyboard=[];for(const row of rows.results||[])keyboard.push([{text:(Number(row.enabled)?"🟢 ":"⚪ ")+String(row.trigger_word).slice(0,24)+" · "+row.response_type,callback_data:"ar:toggle:"+row.id},{text:"🗑",callback_data:"ar:delete:"+row.id}]);keyboard.push([{text:"➕ افزودن پاسخ",callback_data:"ar:add"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:"+section}]);await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"💬 <b>پاسخ خودکار</b>\n\nبرای فعال/غیرفعال‌کردن روی ردیف بزن؛ برای حذف از 🗑 استفاده کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});}
       else if(target==="p:gamesinfo"){await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"بازی‌ها با دستورهای /spin، /arena، /quiz، /word، /dice و /set timer اجرا می‌شوند. مدیریت تنظیمات اختصاصی بازی‌ها در توسعه بعدی اضافه می‌شود.",show_alert:true});return true;}
       else {const messages={group_stats:"آمار گروه از بخش /stats نیز در دسترس است.",dump:"برای دریافت آرشیو پیام‌ها از دستور /dump استفاده کن؛ دسترسی این ابزار محدود به Sudo است.",size:"برای مشاهده مشخصات مدیا، روی پیام موردنظر ریپلای و /size را اجرا کن.",schedule:"برای زمان‌بندی پیام از /schedule استفاده کن.",rules:"تنظیم قوانین با /setrules و نمایش آن با /rules انجام می‌شود.",channel:"اتصال کانال با /setchannel انجام می‌شود.",audit_channel:"کانال گزارش با /setlog تنظیم می‌شود.",warn_policy:"سیاست اخطار از /warnsettings قابل تنظیم است.",vip_manager:"مدیریت اعضای ویژه با /vip و /unvip انجام می‌شود.",moderation_history:"فهرست سکوت، محدودیت و بن از بخش مدیریت گروه قابل مشاهده است."};await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:messages[tool]||"این بخش هنوز به پنل عملیاتی متصل نشده است.",show_alert:true});return true;}
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
@@ -1901,10 +1901,10 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       const groupTag = cfg.tags?.[String(target.id)];
       const details = "👤 اطلاعات کاربر\n\n" +
         "نام: " + escapeHtml(fullName) + "\n" +
-        "آیدی عددی: <a href=\"tg://openmessage?user_id=" + target.id + "\">" + target.id + "</a>\n" +
+        ""
         "آیدی حروفی: " + escapeHtml(username) + "\n" +
         (groupTag ? "برچسب گروه: " + escapeHtml(groupTag) + "\n" : "") +
-        "شناسه ربات: " + (target.is_bot ? "بله" : "خیر");
+        "";
       const banMarkup = ["group","supergroup"].includes(msg.chat.type) && !target.is_bot ? {inline_keyboard:[[{text:"⛔ بن کردن کاربر",callback_data:"b:ask:"+target.id}]]} : undefined;
       try {
         const photos = await tg(env, "getUserProfilePhotos", { user_id: target.id, limit: 1 });
