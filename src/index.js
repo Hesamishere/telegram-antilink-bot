@@ -1510,10 +1510,13 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
   });
   const cfg = await config(env, chatId);
   let cleanArgs = cmd.args || "";
-  const mentionEntity = (msg.entities || []).find(e => e.type === "mention" || e.type === "text_mention");
-  if (mentionEntity) {
-    const mentionedText = msg.text.slice(mentionEntity.offset, mentionEntity.offset + mentionEntity.length);
-    if (cleanArgs.startsWith(mentionedText)) cleanArgs = cleanArgs.slice(mentionedText.length).trim();
+  // Keep @channel usernames intact for /setchannel; they are command arguments, not user targets.
+  if (cmd.name !== "setchannel") {
+    const mentionEntity = (msg.entities || []).find(e => e.type === "mention" || e.type === "text_mention");
+    if (mentionEntity) {
+      const mentionedText = msg.text.slice(mentionEntity.offset, mentionEntity.offset + mentionEntity.length);
+      if (cleanArgs.startsWith(mentionedText)) cleanArgs = cleanArgs.slice(mentionedText.length).trim();
+    }
   }
   const args = cleanArgs ? cleanArgs.split(/\s+/) : [];
   const u = await commandTarget(env, msg);
