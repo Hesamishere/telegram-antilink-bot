@@ -172,7 +172,7 @@ const COMMAND_ALIASES = {
 };
 const COMMANDS = new Set([
   "start","help","post","publish","cancel","groups","mute","unmute","lock","unlock","tag","untag","ban","unban","joke","bio","vip","unvip",
-  "viplist","setwelcome","setchannel","antilink","antiswear","welcome",
+  "viplist","setwelcome","setchannel","setjoin","antilink","antiswear","welcome",
   "ping","price","dollar","market","warn","warnings","resetwarn","id","spin","panel","stats","antispam","antiraid","captcha","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","sumdice","cancelgame","8ball","leaderboard","quiz","word","arena","dump","size" ,"events"
 ]);
 const COMMAND_LOOKUP = new Map();
@@ -239,7 +239,7 @@ function commandOf(text = "") {
 
   // Commands that legitimately accept arguments. All other commands must be the entire message.
   const argumentCommands = new Set([
-    "mute", "settimer", "tag", "setwelcome", "setchannel", "antilink", "antiswear",
+    "mute", "settimer", "tag", "setwelcome", "setchannel", "setjoin", "antilink", "antiswear",
     "welcome", "dump", "groupinfo", "sumdice", "quiz", "word", "nsfw", "setlog",
     "setwelcomephoto", "allowdomain", "removedomain", "setrules", "schedule",
     "warnsettings", "spin", "dice", "arena", "price", "market"
@@ -697,7 +697,7 @@ const PANEL_CATEGORIES = {
   security:{title:"🛡️ محافظت و امنیت",description:"🟦 قوانین تشخیص تخلف و واکنش خودکار",items:[["🔗 ضدلینک","antilink"],["🤬 ضد فحش","antiswear"],["📨 ضداسپم","antispam"],["🎣 ضد فیشینگ","antiphishing"],["🤖 ضدربات","antibot"],["👥 ضدریل","antiraid"],["↪️ ضد فوروارد","antiforward"]]},
   messages:{title:"💬 مدیریت پیام‌ها",description:"🟩 کنترل محتوا و رفتار پیام‌ها",items:[["🧹 حذف خودکار","autodelete"],["👋 خوش‌آمدگویی","welcome"],["🔐 قفل کپچا","captcha"]]},
   members:{title:"👤 مدیریت اعضا",description:"🟨 رسیدگی به اعضا و سوابق مدیریتی",items:[["⚖️ سیستم اخطار","warn_policy"],["⭐ اعضای ویژه","vip_manager"],["📋 سوابق مجازات","moderation_history"]]},
-  join:{title:"🚪 ورود و عضویت",description:"🟪 مدیریت ورود اعضای جدید و قوانین گروه",items:[["🔐 کپچا","captcha"],["👋 خوش‌آمد","welcome"],["👥 ضدریل","antiraid"],["📢 عضویت اجباری","required_join"]]},
+  join:{title:"🚪 عضویت اجباری",description:"🟪 تنظیم مستقل کانال الزامی برای اعضای گروه",items:[["📢 تنظیم عضویت اجباری","required_join"]]},
   smart:{title:"🧠 بررسی هوشمند مدیا",description:"🟧 بررسی مدیا و تنظیم نحوه برخورد",items:[["🧠 بررسی عکس و مدیا","nsfw_review"]]},
   reports:{title:"📊 گزارش و آمار",description:"🟦 گزارش عملکرد، رویدادها و فعالیت گروه",items:[["📅 گزارش روزانه","dailyreport"],["📈 آمار گروه","group_stats"],["🧾 کانال گزارش","audit_channel"]]},
   games:{title:"🎮 بازی‌ها و سرگرمی",description:"🟣 مدیریت بازی‌ها و مسابقات گروه",items:[["🎡 گردونه Spin","game_spin"],["⚔️ Arena","game_arena"],["🧩 مسابقه کوییز","game_quiz"],["🔤 حدس کلمه","game_word"],["🎲 تاس و مجموع تاس","game_dice"],["⏳ بازی سکوت","game_timer"],["🎰 اسلات","game_slot"]]},
@@ -1241,13 +1241,68 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       const ma=v[0],mm=v[1],la=v[2],lm=v[3];
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"✅ <b>سیاست اخطار ذخیره شد</b>\n\nاز اخطار "+ma+": سکوت "+mm+" دقیقه\nاز اخطار "+la+": سکوت "+lm+" دقیقه و پاک‌شدن شمارنده.",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"⬅️ بازگشت به مدیریت اعضا",callback_data:"p:folder:members"}]]}});
       return true;
+    } else if(data==="p:join:home") {
+      const active=!!cfg.required_channel, title=cfg.required_channel_title||cfg.required_channel_username||"کانال تنظیم نشده";
+      const body="📢 <b>عضویت اجباری</b>\\n\\nوضعیت: <b>"+(active?"🟢 فعال":"⚪ غیرفعال")+"</b>\\nکانال: <b>"+escapeHtml(title)+"</b>\\n\\nاین تنظیم فقط برای عضویت اجباری است و از کانال متصل برای بازی‌ها و انتشار پست جدا نگه داشته می‌شود.";
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:body,parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"➕ تنظیم یا تغییر کانال",callback_data:"p:join:set"}],...(active?[[{text:"🔴 خاموش‌کردن عضویت اجباری",callback_data:"p:join:off"}]]:[]),[{text:"⬅️ بازگشت",callback_data:"p:folder:join"}]]}});
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
+    } else if(data==="p:join:set") {
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"راهنمای تنظیم کانال ارسال شد."});
+      await send(env,chatId,"📢 برای تنظیم کانال عضویت اجباری، این دستور را بفرست:\\n<code>/setjoin @ChannelUsername</code>\\n\\nربات باید در کانال ادمین باشد.",{parse_mode:"HTML"});
+      return true;
+    } else if(data==="p:join:off") {
+      delete cfg.required_channel; delete cfg.required_channel_link; delete cfg.required_channel_username; delete cfg.required_channel_title;
+      await saveConfig(env,chatId,cfg);
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"عضویت اجباری خاموش شد."});
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📢 <b>عضویت اجباری</b>\\n\\nوضعیت: <b>⚪ غیرفعال</b>\\nکانالی ثبت نشده است.",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"➕ تنظیم کانال",callback_data:"p:join:set"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:join"}]]}});
+      return true;
+    } else if(data.startsWith("p:game:")) {
+      const parts=data.split(":"),game=parts[2],duration=Number(parts[3]||0);
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"در حال آماده‌سازی بازی..."});
+      if(game==="spin") {
+        try { await createWheelSession(env,chatId,q.from,new URL(webhookUrl).origin); } catch(e) { await send(env,chatId,"❌ ساخت گردونه ناموفق بود: "+escapeHtml(e?.message||"خطای نامشخص")); }
+      } else if(game==="arena") {
+        try { await createArenaSession(env,chatId,q.from,new URL(webhookUrl).origin); } catch(e) { await send(env,chatId,"❌ ساخت Arena ناموفق بود: "+escapeHtml(e?.message||"خطای نامشخص")); }
+      } else if(game==="quiz") {
+        await ensureQuizTables(env);
+        const active=await env.DB.prepare("SELECT id FROM quiz_sessions WHERE chat_id=? AND status='active' LIMIT 1").bind(String(chatId)).first();
+        if(active) { await send(env,chatId,"⚠️ در این گروه یک مسابقه کوییز فعال است. ابتدا همان مسابقه را تمام کن."); return true; }
+        const draftId=Array.from(crypto.getRandomValues(new Uint8Array(5)),b=>b.toString(16).padStart(2,"0")).join(""),hostName=q.from.first_name||q.from.username||"میزبان";
+        await env.DB.prepare("INSERT INTO quiz_drafts(id,chat_id,host_id,host_name,total_questions,created_at) VALUES(?,?,?,?,?,?)").bind(draftId,String(chatId),String(q.from.id),hostName,10,Math.floor(Date.now()/1000)).run();
+        const keyboard=[]; for(let j=0;j<QUIZ_GENRES.length;j+=2) keyboard.push(QUIZ_GENRES.slice(j,j+2).map(g=>({text:g[2]+" "+g[1],callback_data:"qg:"+draftId+":"+g[0]})));
+        keyboard.push([{text:"🎲 ترکیبی از همه ژانرها",callback_data:"qg:"+draftId+":mixed"}]);
+        const sent=await send(env,chatId,"🧩 <b>ساخت مسابقه کوییز</b>\\n\\n📚 تعداد سؤال‌ها: <b>۱۰</b>\\n🎙 میزبان: "+mention(q.from)+"\\n\\nموضوع مسابقه را انتخاب کن:",{parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});
+        await pinGameStart(env,chatId,sent);
+      } else if(game==="word") {
+        const words=["کهکشان","برنامه","تلگرام","کامپیوتر","آسمان","دریا"],word=words[randomIndex(words.length)],letters=[...word];
+        for(let j=letters.length-1;j>0;j--){const k=randomIndex(j+1);[letters[j],letters[k]]=[letters[k],letters[j]];}
+        if(letters.join("")===word) letters.push(letters.shift());
+        await env.DB.prepare("INSERT OR REPLACE INTO active_word_games(chat_id,word,created_at) VALUES(?,?,?)").bind(String(chatId),word,Math.floor(Date.now()/1000)).run();
+        const sent=await send(env,chatId,"🔤 <b>حدس کلمه شروع شد!</b>\\n\\nحروف را مرتب کن:\\n<code>"+escapeHtml(letters.join(" "))+"</code>\\n\\nاولین پاسخ درست برنده است.",{parse_mode:"HTML"});
+        await pinGameStart(env,chatId,sent);
+      } else if(game==="timer" && !duration) {
+        await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"⏳ <b>مدت بازی سکوت را انتخاب کن</b>\\nبعد از آخرین پیام، اگر تا پایان زمان انتخاب‌شده پیامی ارسال نشود، آخرین فرستنده برنده می‌شود.",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"۵ دقیقه",callback_data:"p:game:timer:300"},{text:"۱۵ دقیقه",callback_data:"p:game:timer:900"}],[{text:"۳۰ دقیقه",callback_data:"p:game:timer:1800"},{text:"۱ ساعت",callback_data:"p:game:timer:3600"}],[{text:"۶ ساعت",callback_data:"p:game:timer:21600"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:games"}]]}});
+      } else if(game==="timer" && [300,900,1800,3600,21600].includes(duration)) {
+        const active=await env.DB.prepare("SELECT chat_id FROM quiet_timer_games WHERE chat_id=? AND status='active'").bind(String(chatId)).first();
+        if(active) { await send(env,chatId,"⚠️ در این گروه یک بازی سکوت فعال است. ابتدا آن را تمام کن."); return true; }
+        const now=Math.floor(Date.now()/1000),hostName=[q.from.first_name,q.from.last_name].filter(Boolean).join(" ")||"سازنده بازی";
+        await env.DB.prepare("INSERT INTO quiet_timer_games(chat_id,duration_seconds,creator_id,creator_name,last_user_id,last_user_name,last_username,last_message_at,status,created_at,finished_at,prompt_message_id) VALUES(?,?,?,?,NULL,NULL,NULL,NULL,'active',?,NULL,NULL)").bind(String(chatId),duration,String(q.from.id),hostName,now).run();
+        const label=duration%3600===0?(duration/3600)+" ساعت":(duration/60)+" دقیقه";
+        const sent=await send(env,chatId,"⏳ <b>بازی سکوت شروع شد!</b>\\n\\nاگر پس از آخرین پیام به مدت <b>"+label+"</b> پیامی ارسال نشود، آخرین فرستنده برنده می‌شود و گروه قفل خواهد شد.",{parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"⏹ اتمام بازی",callback_data:"quiet:end:"+now}]]}});
+        await pinGameStart(env,chatId,sent);
+        if(sent?.message_id) await env.DB.prepare("UPDATE quiet_timer_games SET prompt_message_id=? WHERE chat_id=? AND created_at=? AND status='active'").bind(Number(sent.message_id),String(chatId),now).run();
+      } else if(game==="dice" || game==="slot") {
+        const emoji=game==="slot"?"🎰":"🎲",roll=await tg(env,"sendDice",{chat_id:chatId,emoji});
+        await send(env,chatId,(game==="slot"?"🎰 نتیجه اسلات: ":"🎲 نتیجه تاس: ")+String(roll?.dice?.value??"نامشخص"));
+      }
+      return true;
     } else if(data.startsWith("p:tool:")) {
       const parts=data.split(":"),tool=parts[2],section=parts[3];
-      const routes={locks:"p:locks",auto_responses:"ar:list",group_stats:"p:stats",nsfw_review:"p:feature:nsfw_review:smart",dump:"p:dumpinfo",size:"p:sizeinfo",schedule:"p:scheduleinfo",rules:"p:rulesinfo",channel:"p:channelinfo",audit_channel:"p:loginfo",warn_policy:"p:warnpolicy",vip_manager:"p:vipinfo",moderation_history:"p:historyinfo",game_spin:"p:gamesinfo",game_arena:"p:gamesinfo",game_quiz:"p:gamesinfo",game_word:"p:gamesinfo",game_dice:"p:gamesinfo",game_timer:"p:gamesinfo",game_slot:"p:gamesinfo"};
+      const routes={locks:"p:locks",auto_responses:"ar:list",group_stats:"p:stats",nsfw_review:"p:feature:nsfw_review:smart",dump:"p:dumpinfo",size:"p:sizeinfo",schedule:"p:scheduleinfo",rules:"p:rulesinfo",channel:"p:channelinfo",audit_channel:"p:loginfo",warn_policy:"p:warnpolicy",vip_manager:"p:vipinfo",moderation_history:"p:historyinfo",required_join:"p:join:home",game_spin:"p:gamesinfo",game_arena:"p:gamesinfo",game_quiz:"p:gamesinfo",game_word:"p:gamesinfo",game_dice:"p:gamesinfo",game_timer:"p:gamesinfo",game_slot:"p:gamesinfo"};
       const target=routes[tool];
       if(target==="p:locks"){await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🔐 <b>تنظیم قفل انواع پیام</b>\nروی هر مورد بزن تا مجوز ارسال تغییر کند.",parse_mode:"HTML",reply_markup:locksKeyboard(cfg)});}
       else if(target==="ar:list"){const rows=await env.DB.prepare("SELECT id,trigger_word,response_type,enabled FROM auto_responses WHERE chat_id=? ORDER BY id DESC LIMIT 20").bind(String(chatId)).all();const keyboard=[];for(const row of rows.results||[])keyboard.push([{text:(Number(row.enabled)?"🟢 ":"⚪ ")+String(row.trigger_word).slice(0,24)+" · "+row.response_type,callback_data:"ar:toggle:"+row.id},{text:"🗑",callback_data:"ar:delete:"+row.id}]);keyboard.push([{text:"➕ افزودن پاسخ",callback_data:"ar:add"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:"+section}]);await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"💬 <b>پاسخ خودکار</b>\n\nبرای فعال/غیرفعال‌کردن روی ردیف بزن؛ برای حذف از 🗑 استفاده کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});}
-      else if(target==="p:gamesinfo"){await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"بازی‌ها با دستورهای /spin، /arena، /quiz، /word، /dice و /set timer اجرا می‌شوند. مدیریت تنظیمات اختصاصی بازی‌ها در توسعه بعدی اضافه می‌شود.",show_alert:true});return true;}
+      else if(target==="p:gamesinfo"){await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🎮 <b>مرکز بازی‌های گروه</b>\n\nهر بازی را انتخاب کن تا ربات همان‌جا ساخت و شروعش را انجام دهد:",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"🎡 ساخت گردونه Spin",callback_data:"p:game:spin"}],[{text:"⚔️ ساخت Arena",callback_data:"p:game:arena"}],[{text:"🧩 شروع مسابقه کوییز",callback_data:"p:game:quiz"}],[{text:"🔤 شروع حدس کلمه",callback_data:"p:game:word"}],[{text:"🎲 تاس سریع",callback_data:"p:game:dice"},{text:"🎰 اسلات",callback_data:"p:game:slot"}],[{text:"⏳ ساخت بازی سکوت",callback_data:"p:game:timer"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:games"}]]}});}
       else {const messages={group_stats:"آمار گروه از بخش /stats نیز در دسترس است.",dump:"برای دریافت آرشیو پیام‌ها از دستور /dump استفاده کن؛ دسترسی این ابزار محدود به Sudo است.",size:"برای مشاهده مشخصات مدیا، روی پیام موردنظر ریپلای و /size را اجرا کن.",schedule:"برای زمان‌بندی پیام از /schedule استفاده کن.",rules:"تنظیم قوانین با /setrules و نمایش آن با /rules انجام می‌شود.",channel:"اتصال کانال با /setchannel انجام می‌شود.",audit_channel:"کانال گزارش با /setlog تنظیم می‌شود.",warn_policy:"سیاست اخطار از /warnsettings قابل تنظیم است.",vip_manager:"مدیریت اعضای ویژه با /vip و /unvip انجام می‌شود.",moderation_history:"فهرست سکوت، محدودیت و بن از بخش مدیریت گروه قابل مشاهده است."};await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:messages[tool]||"این بخش هنوز به پنل عملیاتی متصل نشده است.",show_alert:true});return true;}
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     }
@@ -1658,7 +1713,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
   const u = await commandTarget(env, msg);
   const adminCommands = new Set([
     "dump","size","mute","unmute","lock","unlock","settimer","tag","untag","ban","unban","vip","unvip","viplist",
-    "warn","warnings","resetwarn","setwelcome","setchannel","antilink","antiswear","welcome","panel","stats","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains", "setwelcomephoto","link","newlink","pin","unpin","purge","dice"
+    "warn","warnings","resetwarn","setwelcome","setchannel","setjoin","antilink","antiswear","welcome","panel","stats","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains", "setwelcomephoto","link","newlink","pin","unpin","purge","dice"
   ]);
   if (adminCommands.has(cmd.name) && !(await requireAdmin(env, msg))) return;
 
@@ -1709,6 +1764,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       return mediaSizeReport(env,chatId,msg.reply_to_message,msg.message_id);
     }
     case "start":
+      return reply("سلام! برای مدیریت گروه از /panel استفاده کن.");
     case "help":
       return reply(fullHelpText(),{parse_mode:"HTML"});
     case "mute": {
