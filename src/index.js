@@ -205,6 +205,8 @@ const MARKET_ALIASES = [
 ];
 function commandOf(text = "") {
   const raw = String(text).trim().replaceAll("ي", "ی").replaceAll("ك", "ک");
+  const setTimer = raw.match(/^(?:[/.])?set\s+timer(?:@\w+)?(?:\s+([\s\S]*))?$/iu);
+  if (setTimer) return { name: "settimer", args: (setTimer[1] || "").trim(), token: "set timer" };
   const cancelGame = raw.match(/^(?:[/.])?لغو[ _]+بازی(?:@\w+)?$/iu);
   if (cancelGame) return { name: "cancelgame", args: "", token: "لغو_بازی" };
   const sumDice = raw.match(/^(?:[/.])?مجموع[ _]+تاس(?:@\w+)?(?:\s+([\s\S]*))?$/iu);
@@ -223,6 +225,14 @@ function commandOf(text = "") {
   let args = (m[2] || "").trim();
   args = args.replace(/^روشن\b/u, "on").replace(/^خاموش\b/u, "off");
   return { name, args, token };
+}
+function parseQuietDuration(input) {
+  const raw=String(input||"").trim().toLowerCase().replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d)).replaceAll("ي","ی").replaceAll("ك","ک");
+  const m=raw.match(/^(\d+)\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours|دقیقه|دقیقه‌ای|ساعت)?$/iu);
+  if(!m) return null;
+  const n=Number(m[1]), unit=(m[2]||"m").toLowerCase();
+  const seconds=n*(["h","hr","hrs","hour","hours","ساعت"].includes(unit)?3600:60);
+  return Number.isSafeInteger(seconds)&&seconds>=60&&seconds<=7*86400?seconds:null;
 }
 function parseDuration(input) {
   if (!input) return 1800;
@@ -256,6 +266,7 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS auto_delete_messages (chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,delete_at INTEGER NOT NULL,PRIMARY KEY(chat_id,message_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS group_daily_stats (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,day TEXT NOT NULL,messages INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(chat_id,user_id,day))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS active_word_games (chat_id TEXT PRIMARY KEY,word TEXT NOT NULL,created_at INTEGER NOT NULL)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS quiet_timer_games (chat_id TEXT PRIMARY KEY,duration_seconds INTEGER NOT NULL,creator_id TEXT NOT NULL,creator_name TEXT NOT NULL,last_user_id TEXT,last_user_name TEXT,last_username TEXT,last_message_at INTEGER,status TEXT NOT NULL DEFAULT 'active',created_at INTEGER NOT NULL,finished_at INTEGER)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS nsfw_review_events (id INTEGER PRIMARY KEY AUTOINCREMENT,chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,user_id TEXT NOT NULL,category TEXT NOT NULL,confidence INTEGER NOT NULL,label TEXT NOT NULL,review_status TEXT NOT NULL DEFAULT 'pending',created_at INTEGER NOT NULL,UNIQUE(chat_id,message_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS nsfw_feedback_stats (chat_id TEXT NOT NULL,category TEXT NOT NULL,confirmed_count INTEGER NOT NULL DEFAULT 0,false_positive_count INTEGER NOT NULL DEFAULT 0,updated_at INTEGER NOT NULL,PRIMARY KEY(chat_id,category))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS nsfw_missed_events (chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,category TEXT NOT NULL,reported_by TEXT NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(chat_id,message_id))"),
@@ -1198,6 +1209,23 @@ async function runScheduled(env) {
   const groups=await env.DB.prepare("SELECT chat_id,config_json FROM group_settings").all();
   const utc=new Date(now*1000), day=utc.toISOString().slice(0,10);
   if(utc.getUTCHours()===20) for(const row of groups.results||[]) { try { const cfg=JSON.parse(row.config_json||"{}"); if(cfg.dailyreport===true && cfg.daily_report_date!==day) { const stats=await env.DB.prepare("SELECT COALESCE(SUM(messages),0) AS messages,COUNT(DISTINCT user_id) AS users FROM group_daily_stats WHERE chat_id=? AND day=?").bind(String(row.chat_id),day).first(); await send(env,row.chat_id,"📊 <b>گزارش روزانه گروه</b>\n\nپیام‌های امروز (UTC): "+Number(stats?.messages||0)+"\nکاربران فعال: "+Number(stats?.users||0),{parse_mode:"HTML"}); cfg.daily_report_date=day; await saveConfig(env,row.chat_id,cfg); } } catch(e) { console.log("daily report error",e?.message||String(e)); } }
+  const quietGames=await env.DB.prepare("SELECT * FROM quiet_timer_games WHERE status='active' AND last_user_id IS NOT NULL AND last_message_at IS NOT NULL AND last_message_at+duration_seconds<=? ORDER BY last_message_at LIMIT 30").bind(now).all();
+  for(const game of quietGames.results||[]) {
+    const claimed=await env.DB.prepare("UPDATE quiet_timer_games SET status='finished',finished_at=? WHERE chat_id=? AND status='active' AND last_message_at=? AND last_message_at+duration_seconds<=?").bind(now,String(game.chat_id),Number(game.last_message_at),now).run();
+    if(Number(claimed.meta?.changes||0)!==1) continue;
+    const locked={can_send_messages:false,can_send_audios:false,can_send_documents:false,can_send_photos:false,can_send_videos:false,can_send_video_notes:false,can_send_voice_notes:false,can_send_polls:false,can_send_other_messages:false,can_add_web_page_previews:false,can_invite_users:false};
+    try {
+      await tg(env,"setChatPermissions",{chat_id:game.chat_id,permissions:locked});
+      const cfg=await config(env,game.chat_id); cfg.locks=locked; cfg.timer_game_locked=true; await saveConfig(env,game.chat_id,cfg);
+      const winner="<a href=\"tg://openmessage?user_id="+escapeHtml(game.last_user_id)+"\">"+escapeHtml(game.last_user_name||"کاربر")+"</a>";
+      const creator="<a href=\"tg://openmessage?user_id="+escapeHtml(game.creator_id)+"\">"+escapeHtml(game.creator_name||"سازنده بازی")+"</a>";
+      await send(env,game.chat_id,"🏆 <b>بازی سکوت به پایان رسید!</b>\n\nبرنده: "+winner+"\nسازنده بازی: "+creator+"\n\nگروه به‌صورت خودکار قفل شد. برای بازکردن گروه از دستور /unlock استفاده کنید.",{parse_mode:"HTML"});
+      await audit(env,game.chat_id,"بازی سکوت تمام شد؛ برنده "+game.last_user_id+" و گروه قفل شد.");
+    } catch(e) {
+      await env.DB.prepare("UPDATE quiet_timer_games SET status='active',finished_at=NULL WHERE chat_id=? AND status='finished'").bind(String(game.chat_id)).run();
+      console.log("quiet timer finish error",e?.message||String(e));
+    }
+  }
   const dueDeletes=await env.DB.prepare("SELECT chat_id,message_id FROM auto_delete_messages WHERE delete_at<=? ORDER BY delete_at LIMIT 100").bind(now).all();
   for(const item of dueDeletes.results||[]) { try { await tg(env,"deleteMessage",{chat_id:item.chat_id,message_id:item.message_id}); } catch {} await env.DB.prepare("DELETE FROM auto_delete_messages WHERE chat_id=? AND message_id=?").bind(item.chat_id,item.message_id).run(); }
   await env.DB.prepare("UPDATE moderation_records SET active=0,updated_at=? WHERE active=1 AND expires_at IS NOT NULL AND expires_at<=?").bind(now,now).run();
@@ -1454,7 +1482,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
   const args = cleanArgs ? cleanArgs.split(/\s+/) : [];
   const u = await commandTarget(env, msg);
   const adminCommands = new Set([
-    "dump","size","mute","unmute","lock","unlock","tag","untag","ban","unban","vip","unvip","viplist",
+    "dump","size","mute","unmute","lock","unlock","settimer","tag","untag","ban","unban","vip","unvip","viplist",
     "warn","warnings","resetwarn","setwelcome","setchannel","antilink","antiswear","welcome","panel","stats","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains", "setwelcomephoto","link","newlink","pin","unpin","purge","dice"
   ]);
   if (adminCommands.has(cmd.name) && !(await requireAdmin(env, msg))) return;
@@ -1542,6 +1570,14 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       await audit(env,chatId,"کاربر "+u.id+" آنمیوت شد.");
       return reply( `${mention(u)} آنمیوت شد.`, { parse_mode: "HTML" });
     }
+    case "settimer": {
+      const duration=parseQuietDuration(cleanArgs);
+      if(duration===null) return reply("زمان نامعتبر است. نمونه: /set timer 5m یا /set timer 2h (حداقل ۱ دقیقه، حداکثر ۷ روز).");
+      const now=Math.floor(Date.now()/1000);
+      await env.DB.prepare("INSERT INTO quiet_timer_games(chat_id,duration_seconds,creator_id,creator_name,last_user_id,last_user_name,last_username,last_message_at,status,created_at,finished_at) VALUES(?,?,?,?,NULL,NULL,NULL,NULL,'active',?,NULL) ON CONFLICT(chat_id) DO UPDATE SET duration_seconds=excluded.duration_seconds,creator_id=excluded.creator_id,creator_name=excluded.creator_name,last_user_id=NULL,last_user_name=NULL,last_username=NULL,last_message_at=NULL,status='active',created_at=excluded.created_at,finished_at=NULL").bind(String(chatId),duration,String(msg.from.id),[msg.from.first_name,msg.from.last_name].filter(Boolean).join(" ")||"سازنده بازی",now).run();
+      const label=duration%3600===0?(duration/3600)+" ساعت":(duration/60)+" دقیقه";
+      return reply("⏳ <b>بازی سکوت شروع شد!</b>\n\nهر بار که عضوی پیام بدهد، زمان از نو محاسبه می‌شود. اگر بعد از آخرین پیام به مدت <b>"+label+"</b> هیچ پیامی ارسال نشود، همان کاربر برنده می‌شود و گروه قفل خواهد شد.\n\nبرای پایان بازی، ادمین می‌تواند /unlock را بزند.",{parse_mode:"HTML"});
+    }
     case "lock":
       cfg.locks={can_send_messages:false,can_send_audios:false,can_send_documents:false,can_send_photos:false,can_send_videos:false,can_send_video_notes:false,can_send_voice_notes:false,can_send_polls:false,can_send_other_messages:false,can_add_web_page_previews:false,can_invite_users:false};
       await saveConfig(env,chatId,cfg);
@@ -1551,6 +1587,8 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
     case "unlock":
       cfg.locks={...FULL_PERMISSIONS}; await saveConfig(env,chatId,cfg);
       await tg(env, "setChatPermissions", { chat_id: chatId, permissions: FULL_PERMISSIONS });
+      delete cfg.timer_game_locked;
+      await saveConfig(env,chatId,cfg);
       await audit(env,chatId,"قفل کلی گروه باز شد.");
       return reply( "قفل گروه باز شد.");
     case "tag": {
@@ -3151,6 +3189,10 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   try { await rememberGroupUser(env, msg); }
   catch (e) { console.log("remember user error", e?.message || String(e)); }
   try { await recordGroupMessage(env,msg); } catch(e) { console.log("stats record error",e?.message||String(e)); }
+  if(msg.from && !msg.from.is_bot && commandOf(msg.text||"")?.name!=="settimer") {
+    try { await env.DB.prepare("UPDATE quiet_timer_games SET last_user_id=?,last_user_name=?,last_username=?,last_message_at=? WHERE chat_id=? AND status='active'").bind(String(msg.from.id),[msg.from.first_name,msg.from.last_name].filter(Boolean).join(" ")||"کاربر",msg.from.username||null,Math.floor(Date.now()/1000),String(msg.chat.id)).run(); }
+    catch(e) { console.log("quiet timer activity update error",e?.message||String(e)); }
+  }
   // Accept a question count only as a reply to this bot's pending quiz prompt.
   if(msg.from && !msg.from.is_bot && msg.reply_to_message?.from?.is_bot && msg.text?.trim()) {
     const prompt=await env.DB.prepare("SELECT * FROM quiz_count_prompts WHERE chat_id=? AND prompt_message_id=?")
