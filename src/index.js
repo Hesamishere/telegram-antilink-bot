@@ -1482,7 +1482,33 @@ async function handleFeatureCallback(env,update,webhookUrl) {
         const sent=await send(env,chatId,"🧩 <b>ساخت مسابقه کوییز</b>\n\n<b>مرحله ۱ از ۲</b> — تعداد سؤال‌ها را انتخاب کن.\n🎙 میزبان: "+mention(q.from),{parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});
         await pinGameStart(env,chatId,sent);
       } else if(game==="casino") {
-        await handleSlotUpdate(env,{chat:q.message.chat,from:q.from,date:Math.floor(Date.now()/1000),message_id:q.message.message_id,text:"/casino"});
+        const step=parts[3]||"type",target=parts[4]||"all",count=Number(parts[5]||0);
+        if(step==="type") {
+          await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🎰 <b>تنظیم مسابقه اسلات</b>\\n\\n<b>مرحله ۱ از ۲</b> — نوع ست را مشخص کن:",parse_mode:"HTML",reply_markup:{inline_keyboard:[
+            [{text:"🎯 هر ست کامل",callback_data:"p:game:casino:wins:all"},{text:"7️⃣ ست 777",callback_data:"p:game:casino:wins:777"}],
+            [{text:"🍋 ست لیمو",callback_data:"p:game:casino:wins:lemon"},{text:"🍇 ست انگور",callback_data:"p:game:casino:wins:grape"}],
+            [{text:"🟫 ست BAR",callback_data:"p:game:casino:wins:bar"}],
+            [{text:"⬅️ بازگشت به بازی‌ها",callback_data:"p:folder:games"}]
+          ]}});
+        } else if(step==="wins") {
+          const selected=parts[4]||"all";
+          if(!["all","777","lemon","grape","bar"].includes(selected)) {
+            await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"نوع ست معتبر نیست.",show_alert:true}); return true;
+          }
+          await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🎰 <b>تنظیم مسابقه اسلات</b>\\n\\nنوع ست: <b>"+({all:"هر ست کامل","777":"777",lemon:"🍋 لیمو",grape:"🍇 انگور",bar:"BAR"}[selected])+"</b>\\n<b>مرحله ۲ از ۲</b> — تعداد برنده‌ها را انتخاب کن:",parse_mode:"HTML",reply_markup:{inline_keyboard:[
+            [1,2,3].map(n=>({text:"🏆 "+n+" برنده",callback_data:"p:game:casino:start:"+selected+":"+n})),
+            [5,10,20].map(n=>({text:"🏆 "+n+" برنده",callback_data:"p:game:casino:start:"+selected+":"+n})),
+            [{text:"🏆 ۳۰ برنده",callback_data:"p:game:casino:start:"+selected+":30"},{text:"🏆 ۵۰ برنده",callback_data:"p:game:casino:start:"+selected+":50"}],
+            [{text:"⬅️ تغییر نوع ست",callback_data:"p:game:casino:type"}]
+          ]}});
+        } else if(step==="start") {
+          const selected=parts[4]||"all",winners=Number(parts[5]||0);
+          if(!["all","777","lemon","grape","bar"].includes(selected)||!Number.isInteger(winners)||winners<1||winners>50) {
+            await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"تنظیمات مسابقه معتبر نیست.",show_alert:true}); return true;
+          }
+          await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"در حال شروع مسابقه..."});
+          await handleSlotUpdate(env,{chat:q.message.chat,from:q.from,date:Math.floor(Date.now()/1000),message_id:q.message.message_id,text:"/casino "+selected+" "+winners});
+        }
       } else if(game==="word") {
         const words=["کهکشان","برنامه","تلگرام","کامپیوتر","آسمان","دریا"],word=words[randomIndex(words.length)],letters=[...word];
         for(let j=letters.length-1;j>0;j--){const k=randomIndex(j+1);[letters[j],letters[k]]=[letters[k],letters[j]];}
