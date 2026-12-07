@@ -11,6 +11,62 @@ CREATE TABLE IF NOT EXISTS warning_cooldowns (
 );
 
 CREATE TABLE IF NOT EXISTS group_stats (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,messages INTEGER NOT NULL DEFAULT 0,last_message INTEGER NOT NULL,PRIMARY KEY(chat_id,user_id));
+CREATE TABLE IF NOT EXISTS group_daily_stats (
+  chat_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  day TEXT NOT NULL,
+  messages INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(chat_id,user_id,day)
+);
+CREATE INDEX IF NOT EXISTS group_daily_stats_day ON group_daily_stats(chat_id,day);
+CREATE TABLE IF NOT EXISTS group_users (
+  chat_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  username TEXT,
+  first_name TEXT,
+  last_name TEXT,
+  updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(chat_id,user_id)
+);
+CREATE TABLE IF NOT EXISTS panel_input_pending (
+  chat_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  action TEXT NOT NULL,
+  prompt_message_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY(chat_id,user_id)
+);
+CREATE TABLE IF NOT EXISTS moderation_records (
+  chat_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  username TEXT,
+  first_name TEXT,
+  last_name TEXT,
+  kind TEXT NOT NULL,
+  reason TEXT,
+  expires_at INTEGER,
+  active INTEGER NOT NULL DEFAULT 1,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY(chat_id,user_id,kind)
+);
+CREATE TABLE IF NOT EXISTS group_message_archive (
+  chat_id TEXT NOT NULL,
+  message_id INTEGER NOT NULL,
+  user_id TEXT,
+  username TEXT,
+  display_name TEXT NOT NULL DEFAULT '',
+  sender_chat TEXT,
+  message_date INTEGER NOT NULL,
+  message_type TEXT NOT NULL,
+  text_content TEXT NOT NULL DEFAULT '',
+  caption TEXT NOT NULL DEFAULT '',
+  reply_to_message_id INTEGER,
+  media_json TEXT,
+  entities_json TEXT,
+  PRIMARY KEY(chat_id,message_id)
+);
+CREATE INDEX IF NOT EXISTS group_message_archive_date ON group_message_archive(chat_id,message_date);
+
 CREATE TABLE IF NOT EXISTS spam_events (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,body_hash TEXT,created_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS spam_events_recent ON spam_events(chat_id,user_id,created_at);
 CREATE TABLE IF NOT EXISTS raid_joins (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,created_at INTEGER NOT NULL);
