@@ -703,6 +703,7 @@ const PANEL_CATEGORIES = {
   join:{title:"🚪 عضویت اجباری",description:"🟪 تنظیم مستقل کانال الزامی برای اعضای گروه",items:[["📢 تنظیم عضویت اجباری","required_join"]]},
   smart:{title:"🧠 بررسی هوشمند مدیا",description:"🟧 بررسی مدیا و تنظیم نحوه برخورد",items:[["🧠 بررسی عکس و مدیا","nsfw_review"]]},
   reports:{title:"📊 گزارش و آمار",description:"🟦 رتبه‌بندی اعضا، بازه‌های زمانی و گزارش خودکار",items:[["📈 آمار و برترین اعضا","group_stats"],["🌙 گزارش خودکار شبانه","dailyreport"],["🧾 کانال گزارش مدیریتی","audit_channel"]]},
+  games:{title:"🎮 بازی‌ها",description:"بازی موردنظرت را انتخاب کن تا تنظیمات و شروع همان بازی باز شود.",items:[]},
 
   tools:{title:"🧰 ابزارهای مدیریتی",description:"🟩 قفل‌ها، آرشیو و ابزارهای گروه",items:[["🔒 قفل انواع پیام","locks"],["💬 پاسخ خودکار","auto_responses"],["📦 آرشیو پیام‌ها","dump"],["📏 اطلاعات مدیا","size"],["🗓️ زمان‌بندی پیام","schedule"],["📜 قوانین گروه","rules"],["📣 کانال متصل","channel"]]}
 };
@@ -743,6 +744,14 @@ function panelKeyboard(cfg, section=null, feature=null) {
     ]};
   }
   if(section && PANEL_CATEGORIES[section]) {
+    if(section==="games") return {inline_keyboard:[
+      [{text:"🎡 Spin",callback_data:"p:game:spin"},{text:"⚔️ Arena",callback_data:"p:game:arena"}],
+      [{text:"🧩 کوییز",callback_data:"p:game:quiz"},{text:"🔤 حدس کلمه",callback_data:"p:game:word"}],
+      [{text:"🎲 تاس سریع",callback_data:"p:game:dice"},{text:"🎯 مجموع تاس",callback_data:"p:game:sumdice"}],
+      [{text:"⚖️ تاس زوج و فرد",callback_data:"p:game:oddeven"},{text:"⏳ بازی سکوت",callback_data:"p:game:timer"}],
+      [{text:"⬅️ بازگشت به داشبورد",callback_data:"p:home"}],
+      [{text:"✖️ بستن پنل",callback_data:"p:close"}]
+    ]};
     const cat=PANEL_CATEGORIES[section], rows=[];
     for(let i=0;i<cat.items.length;i+=2) {
       rows.push(cat.items.slice(i,i+2).map(([label,key])=>{
@@ -759,10 +768,7 @@ function panelKeyboard(cfg, section=null, feature=null) {
     [{text:"👤 مدیریت اعضا",callback_data:"p:folder:members"},{text:"🚪 ورود و عضویت",callback_data:"p:folder:join"}],
     [{text:"🧠 بررسی هوشمند مدیا",callback_data:"p:folder:smart"},{text:"📊 گزارش و آمار",callback_data:"p:folder:reports"}],
     [{text:"🧰 ابزارهای مدیریتی",callback_data:"p:folder:tools"}],
-    [{text:"🎡 Spin",callback_data:"p:game:spin"},{text:"⚔️ Arena",callback_data:"p:game:arena"}],
-    [{text:"🧩 کوییز",callback_data:"p:game:quiz"},{text:"🔤 حدس کلمه",callback_data:"p:game:word"}],
-    [{text:"🎲 تاس سریع",callback_data:"p:game:dice"},{text:"🎯 مجموع تاس",callback_data:"p:game:sumdice"}],
-    [{text:"⏳ بازی سکوت",callback_data:"p:game:timer"}],
+    [{text:"🎮 بازی‌ها و سرگرمی",callback_data:"p:folder:games"}],
     [{text:"✖️ بستن پنل",callback_data:"p:close"}]
   ];
   return {inline_keyboard:rows};
@@ -1006,6 +1012,22 @@ async function handleFeatureCallback(env,update,webhookUrl) {
   if (!q?.data) return false;
   const data=q.data;
   if(data.startsWith("p:") && q.message?.chat?.type && ["group","supergroup"].includes(q.message.chat.type) && !(await isAdmin(env,q.message.chat.id,q.from.id))) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط ادمین‌های گروه می‌توانند پنل را تغییر دهند.",show_alert:true}); return true; }
+  if(data.startsWith("oe:")) {
+    const choice=data.slice(3);
+    if(!["even","odd"].includes(choice) || !q.message?.chat?.id) {
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"انتخاب نامعتبر است.",show_alert:true}); return true;
+    }
+    await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"تاس در حال چرخش است..."});
+    try {
+      const result=await tg(env,"sendDice",{chat_id:q.message.chat.id,emoji:"🎲"});
+      const value=Number(result?.dice?.value);
+      const actual=value%2===0?"even":"odd";
+      await send(env,q.message.chat.id,"🎲 نتیجه: <b>"+value+"</b> ("+(actual==="even"?"زوج":"فرد")+")\n"+(actual===choice?"🏆 انتخابت درست بود!":"این بار انتخابت درست نبود."),{parse_mode:"HTML",reply_parameters:{message_id:result.message_id,allow_sending_without_reply:true}});
+    } catch(error) {
+      await send(env,q.message.chat.id,"❌ اجرای تاس ناموفق بود: "+escapeHtml(error?.message||"خطای تلگرام"));
+    }
+    return true;
+  }
   if(data.startsWith("ev:")) return handleEventCallback(env,q);
   if(data.startsWith("dice:")) return handleDiceCallback(env,q);
   if(data.startsWith("sumdice:")) return handleSumDiceCallback(env,q);
@@ -1320,10 +1342,6 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     } else if(data.startsWith("p:folder:")) {
       const section=data.slice(9);
       if(!PANEL_CATEGORIES[section]) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"دسته‌بندی نامعتبر است.",show_alert:true}); return true; }
-      if(section==="games") {
-        await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🎮 <b>بازی‌ها</b>\nهر بازی را مستقیم از دکمهٔ مربوط به خودش اجرا کن.",parse_mode:"HTML",reply_markup:panelKeyboard(cfg)});
-        await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
-      }
       const cat=PANEL_CATEGORIES[section];
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:cat.title+"\n"+cat.description+"\nیک قابلیت را انتخاب کن:",parse_mode:"HTML",reply_markup:panelKeyboard(cfg,section)});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
@@ -1465,6 +1483,10 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       } else if(game==="dice") {
         const roll=await tg(env,"sendDice",{chat_id:chatId,emoji:"🎲"});
         await send(env,chatId,"🎲 نتیجه تاس: "+String(roll?.dice?.value??"نامشخص"));
+      } else if(game==="oddeven") {
+        await send(env,chatId,"⚖️ <b>بازی تاس زوج و فرد</b>\n\nحدس بزن نتیجه تاس زوج می‌شود یا فرد:",{parse_mode:"HTML",reply_markup:{inline_keyboard:[
+          [{text:"🟦 زوج",callback_data:"oe:even"},{text:"🟥 فرد",callback_data:"oe:odd"}]
+        ]}});
       }
       return true;
     } else if(data.startsWith("p:tool:")) {
