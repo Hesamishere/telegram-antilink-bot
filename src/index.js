@@ -866,7 +866,7 @@ async function setRequiredJoinChannel(env,chatId,input) {
     cfg.required_channel=String(channel.id); cfg.required_channel_username=channel.username?"@"+channel.username:null;
     cfg.required_channel_title=channel.title||channel.username||"کانال عضویت"; cfg.required_channel_link=link;
     await saveConfig(env,chatId,cfg);
-    return "✅ عضویت اجباری ذخیره شد.\\nکانال: <b>"+escapeHtml(cfg.required_channel_title)+"</b>\\nدسترسی ادمین ربات تأیید شد.";
+    return "✅ عضویت اجباری ذخیره شد.\nکانال: <b>"+escapeHtml(cfg.required_channel_title)+"</b>\nدسترسی ادمین ربات تأیید شد.";
   } catch(e) { return "❌ کانال بررسی نشد: "+escapeHtml(e?.message||"خطای تلگرام"); }
 }
 async function showStats(env,chatId,reply) {
@@ -1342,7 +1342,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       return true;
     } else if(data==="p:join:home") {
       const active=!!cfg.required_channel, title=cfg.required_channel_title||cfg.required_channel_username||"کانال ثبت نشده";
-      const body="📢 <b>عضویت اجباری</b>\\n\\nوضعیت: <b>"+(active?"🟢 فعال":"⚪ غیرفعال")+"</b>\\nکانال: <b>"+escapeHtml(title)+"</b>\\nلینک عضویت: "+(cfg.required_channel_link?escapeHtml(cfg.required_channel_link):"ثبت نشده")+"\\n\\n<blockquote>این بخش فقط برای محدودیت عضویت اعضای همین گروه است و از کانال انتشار پست جداست.</blockquote>";
+      const body="📢 <b>عضویت اجباری</b>\n\nوضعیت: <b>"+(active?"🟢 فعال":"⚪ غیرفعال")+"</b>\nکانال: <b>"+escapeHtml(title)+"</b>\nلینک عضویت: "+(cfg.required_channel_link?escapeHtml(cfg.required_channel_link):"ثبت نشده")+"\n\n<blockquote>این بخش فقط برای محدودیت عضویت اعضای همین گروه است و از کانال انتشار پست جداست.</blockquote>";
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:body,parse_mode:"HTML",reply_markup:{inline_keyboard:[
         [{text:"➕ تنظیم یا تغییر کانال",callback_data:"p:join:set"}],
         ...(active?[[{text:"🧪 بررسی دسترسی کانال",callback_data:"p:join:check"}],[{text:"🔴 خاموش‌کردن عضویت اجباری",callback_data:"p:join:off"}]]:[]),
@@ -1350,7 +1350,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       ]}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="p:join:set") {
-      const prompt=await send(env,chatId,"📢 <b>تنظیم کانال عضویت اجباری</b>\\n\\nدر پاسخ به این پیام، آیدی عمومی یا شناسه عددی کانال را بفرست.\\nمثال: <code>@ChannelUsername</code>\\nربات باید در کانال ادمین باشد.",{parse_mode:"HTML",reply_markup:{force_reply:true,selective:true,input_field_placeholder:"@ChannelUsername"}});
+      const prompt=await send(env,chatId,"📢 <b>تنظیم کانال عضویت اجباری</b>\n\nدر پاسخ به این پیام، آیدی عمومی یا شناسه عددی کانال را بفرست.\nمثال: <code>@ChannelUsername</code>\nربات باید در کانال ادمین باشد.",{parse_mode:"HTML",reply_markup:{force_reply:true,selective:true,input_field_placeholder:"@ChannelUsername"}});
       await env.DB.prepare("INSERT OR REPLACE INTO panel_input_pending(chat_id,user_id,action,prompt_message_id,created_at) VALUES(?,?,?,?,?)").bind(String(chatId),String(q.from.id),"required_join",String(prompt.message_id),Math.floor(Date.now()/1000)).run();
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"به پیام راهنما پاسخ بده."}); return true;
     } else if(data==="p:join:check") {
@@ -1364,7 +1364,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       delete cfg.required_channel; delete cfg.required_channel_link; delete cfg.required_channel_username; delete cfg.required_channel_title;
       await saveConfig(env,chatId,cfg);
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"عضویت اجباری خاموش شد."});
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📢 <b>عضویت اجباری</b>\\n\\nوضعیت: <b>⚪ غیرفعال</b>\\nکانالی ثبت نشده است.",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"➕ تنظیم کانال",callback_data:"p:join:set"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:join"}]]}});
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📢 <b>عضویت اجباری</b>\n\nوضعیت: <b>⚪ غیرفعال</b>\nکانالی ثبت نشده است.",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"➕ تنظیم کانال",callback_data:"p:join:set"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:join"}]]}});
       return true;
     } else if(data.startsWith("p:game:")) {
       const parts=data.split(":"),game=parts[2],duration=Number(parts[3]||0);
@@ -1382,24 +1382,24 @@ async function handleFeatureCallback(env,update,webhookUrl) {
         const counts=[5,10,15,20,30,50],keyboard=[];
         for(let j=0;j<counts.length;j+=2) keyboard.push(counts.slice(j,j+2).map(n=>({text:"📝 "+n+" سؤال",callback_data:"pqc:"+draftId+":"+n})));
         keyboard.push([{text:"❌ لغو ساخت مسابقه",callback_data:"pqc:"+draftId+":cancel"}]);
-        const sent=await send(env,chatId,"🧩 <b>ساخت مسابقه کوییز</b>\\n\\n<b>مرحله ۱ از ۲</b> — تعداد سؤال‌ها را انتخاب کن.\\n🎙 میزبان: "+mention(q.from),{parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});
+        const sent=await send(env,chatId,"🧩 <b>ساخت مسابقه کوییز</b>\n\n<b>مرحله ۱ از ۲</b> — تعداد سؤال‌ها را انتخاب کن.\n🎙 میزبان: "+mention(q.from),{parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});
         await pinGameStart(env,chatId,sent);
       } else if(game==="word") {
         const words=["کهکشان","برنامه","تلگرام","کامپیوتر","آسمان","دریا"],word=words[randomIndex(words.length)],letters=[...word];
         for(let j=letters.length-1;j>0;j--){const k=randomIndex(j+1);[letters[j],letters[k]]=[letters[k],letters[j]];}
         if(letters.join("")===word) letters.push(letters.shift());
         await env.DB.prepare("INSERT OR REPLACE INTO active_word_games(chat_id,word,created_at) VALUES(?,?,?)").bind(String(chatId),word,Math.floor(Date.now()/1000)).run();
-        const sent=await send(env,chatId,"🔤 <b>حدس کلمه شروع شد!</b>\\n\\nحروف را مرتب کن:\\n<code>"+escapeHtml(letters.join(" "))+"</code>\\n\\nاولین پاسخ درست برنده است.",{parse_mode:"HTML"});
+        const sent=await send(env,chatId,"🔤 <b>حدس کلمه شروع شد!</b>\n\nحروف را مرتب کن:\n<code>"+escapeHtml(letters.join(" "))+"</code>\n\nاولین پاسخ درست برنده است.",{parse_mode:"HTML"});
         await pinGameStart(env,chatId,sent);
       } else if(game==="timer" && !duration) {
-        await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"⏳ <b>مدت بازی سکوت را انتخاب کن</b>\\nبعد از آخرین پیام، اگر تا پایان زمان انتخاب‌شده پیامی ارسال نشود، آخرین فرستنده برنده می‌شود.",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"۵ دقیقه",callback_data:"p:game:timer:300"},{text:"۱۵ دقیقه",callback_data:"p:game:timer:900"}],[{text:"۳۰ دقیقه",callback_data:"p:game:timer:1800"},{text:"۱ ساعت",callback_data:"p:game:timer:3600"}],[{text:"۶ ساعت",callback_data:"p:game:timer:21600"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:games"}]]}});
+        await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"⏳ <b>مدت بازی سکوت را انتخاب کن</b>\nبعد از آخرین پیام، اگر تا پایان زمان انتخاب‌شده پیامی ارسال نشود، آخرین فرستنده برنده می‌شود.",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"۵ دقیقه",callback_data:"p:game:timer:300"},{text:"۱۵ دقیقه",callback_data:"p:game:timer:900"}],[{text:"۳۰ دقیقه",callback_data:"p:game:timer:1800"},{text:"۱ ساعت",callback_data:"p:game:timer:3600"}],[{text:"۶ ساعت",callback_data:"p:game:timer:21600"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:games"}]]}});
       } else if(game==="timer" && [300,900,1800,3600,21600].includes(duration)) {
         const active=await env.DB.prepare("SELECT chat_id FROM quiet_timer_games WHERE chat_id=? AND status='active'").bind(String(chatId)).first();
         if(active) { await send(env,chatId,"⚠️ در این گروه یک بازی سکوت فعال است. ابتدا آن را تمام کن."); return true; }
         const now=Math.floor(Date.now()/1000),hostName=[q.from.first_name,q.from.last_name].filter(Boolean).join(" ")||"سازنده بازی";
         await env.DB.prepare("INSERT INTO quiet_timer_games(chat_id,duration_seconds,creator_id,creator_name,last_user_id,last_user_name,last_username,last_message_at,status,created_at,finished_at,prompt_message_id) VALUES(?,?,?,?,NULL,NULL,NULL,NULL,'active',?,NULL,NULL)").bind(String(chatId),duration,String(q.from.id),hostName,now).run();
         const label=duration%3600===0?(duration/3600)+" ساعت":(duration/60)+" دقیقه";
-        const sent=await send(env,chatId,"⏳ <b>بازی سکوت شروع شد!</b>\\n\\nاگر پس از آخرین پیام به مدت <b>"+label+"</b> پیامی ارسال نشود، آخرین فرستنده برنده می‌شود و گروه قفل خواهد شد.",{parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"⏹ اتمام بازی",callback_data:"quiet:end:"+now}]]}});
+        const sent=await send(env,chatId,"⏳ <b>بازی سکوت شروع شد!</b>\n\nاگر پس از آخرین پیام به مدت <b>"+label+"</b> پیامی ارسال نشود، آخرین فرستنده برنده می‌شود و گروه قفل خواهد شد.",{parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"⏹ اتمام بازی",callback_data:"quiet:end:"+now}]]}});
         await pinGameStart(env,chatId,sent);
         if(sent?.message_id) await env.DB.prepare("UPDATE quiet_timer_games SET prompt_message_id=? WHERE chat_id=? AND created_at=? AND status='active'").bind(Number(sent.message_id),String(chatId),now).run();
       } else if(game==="dice") {
@@ -1600,7 +1600,7 @@ async function runScheduled(env) {
       const cfg=JSON.parse(row.config_json||"{}"),reportTime=cfg.daily_report_time||"23:00";
       if(cfg.dailyreport===true && clock===reportTime && cfg.daily_report_date!==day) {
         const report=await buildGroupStatsText(env,row.chat_id,"day");
-        await send(env,row.chat_id,"🌙 <b>گزارش خودکار شبانه</b>\\n\\n"+report,{parse_mode:"HTML"});
+        await send(env,row.chat_id,"🌙 <b>گزارش خودکار شبانه</b>\n\n"+report,{parse_mode:"HTML"});
         cfg.daily_report_date=day; await saveConfig(env,row.chat_id,cfg);
       }
     } catch(e) { console.log("daily report error",e?.message||String(e)); }
