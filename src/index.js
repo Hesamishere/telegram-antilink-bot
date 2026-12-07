@@ -1351,7 +1351,20 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     } else if(data==="p:domains") {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"مدیریت دامنه‌ها با /allowdomain example.com و /removedomain example.com انجام می‌شود. /domains فهرست را نشان می‌دهد.",show_alert:true}); return true;
     } else if(data==="p:spam") {
-      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"ضداسپم فعلاً تکرار پیام در بازه کوتاه را تشخیص می‌دهد. تنظیم آستانه و بازه زمانی سفارشی در مرحله بعد به موتور تشخیص متصل می‌شود.",show_alert:true}); return true;
+      const windowSeconds=Number(cfg.antispam_window_seconds)||8,maxMessages=Number(cfg.antispam_max_messages)||5;
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📨 <b>تنظیمات ضداسپم</b>\\n\\nوضعیت: <b>"+(cfg.antispam===true?"🟢 فعال":"⚪ خاموش")+"</b>\\nآستانه فعلی: <b>"+maxMessages+" پیام در "+windowSeconds+" ثانیه</b>\\nپیام تکراری پشت‌سرهم نیز شناسایی می‌شود.\\n\\nالگوی موردنظر را انتخاب کن:",parse_mode:"HTML",reply_markup:{inline_keyboard:[
+        [{text:"🟢 متعادل · ۵ پیام / ۸ ثانیه",callback_data:"p:spamset:5:8"}],
+        [{text:"🟠 حساس · ۴ پیام / ۸ ثانیه",callback_data:"p:spamset:4:8"}],
+        [{text:"🔵 ملایم · ۷ پیام / ۱۲ ثانیه",callback_data:"p:spamset:7:12"}],
+        [{text:"⬅️ بازگشت",callback_data:"p:folder:security"}]
+      ]}});
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
+    } else if(data.startsWith("p:spamset:")) {
+      const values=data.split(":").slice(2).map(Number);
+      if(values.length!==2||![4,5,7].includes(values[0])||![8,12].includes(values[1])) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"تنظیم نامعتبر است.",show_alert:true}); return true; }
+      cfg.antispam_max_messages=values[0]; cfg.antispam_window_seconds=values[1]; await saveConfig(env,chatId,cfg);
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"✅ <b>تنظیم ضداسپم ذخیره شد</b>\\n\\nآستانه: <b>"+values[0]+" پیام در "+values[1]+" ثانیه</b>\\nپیام‌های تکراری متوالی هم شناسایی می‌شوند.",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"⬅️ بازگشت به ضداسپم",callback_data:"p:spam"}],[{text:"⬅️ بازگشت به امنیت",callback_data:"p:folder:security"}]]}});
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"تنظیمات ذخیره شد."}); return true;
     } else if(data==="p:nsfw") {
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🧠 <b>بررسی هوشمند مدیا</b>\n\nحساسیت فعلی: <b>"+([25,50,75,100].includes(Number(cfg.nsfw_sensitivity))?Number(cfg.nsfw_sensitivity):50)+"٪</b>\nحساسیت بالاتر یعنی موارد بیشتری برای بررسی انتخاب می‌شوند.",parse_mode:"HTML",reply_markup:nsfwSettingsKeyboard(cfg)});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
@@ -1693,11 +1706,13 @@ async function detectSpam(env,msg,cfg) {
   const body=String(msg.text||msg.caption||"").trim().toLowerCase().replace(/\s+/g," ").slice(0,500);
   if(!body) return false;
   const now=Math.floor(Date.now()/1000);
+  const windowSeconds=Math.max(3,Math.min(30,Number(cfg.antispam_window_seconds)||8));
+  const maxMessages=Math.max(3,Math.min(20,Number(cfg.antispam_max_messages)||5));
   const recent=await env.DB.prepare("SELECT COUNT(*) AS n,SUM(CASE WHEN body_hash=? THEN 1 ELSE 0 END) AS duplicates FROM spam_events WHERE chat_id=? AND user_id=? AND created_at>=?")
-    .bind(body,String(msg.chat.id),String(msg.from.id),now-8).first();
+    .bind(body,String(msg.chat.id),String(msg.from.id),now-windowSeconds).first();
   await env.DB.prepare("INSERT INTO spam_events(chat_id,user_id,body_hash,created_at) VALUES(?,?,?,?)").bind(String(msg.chat.id),String(msg.from.id),body,now).run();
   await env.DB.prepare("DELETE FROM spam_events WHERE created_at<?").bind(now-120).run();
-  return Number(recent?.duplicates||0)>=1 || Number(recent?.n||0)>=5;
+  return Number(recent?.duplicates||0)>=1 || Number(recent?.n||0)>=maxMessages;
 }
 async function challengeNewMember(env,chatId,user) {
   const bytes=new Uint8Array(8); crypto.getRandomValues(bytes);
