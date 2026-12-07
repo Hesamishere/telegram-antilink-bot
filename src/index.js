@@ -1212,6 +1212,34 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     } else if(data.startsWith("p:about:")) {
       const key=data.slice(8);
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:PANEL_FEATURES[key]||"توضیحات در دسترس نیست.",show_alert:true}); return true;
+    } else if(data==="p:domains") {
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"مدیریت دامنه‌ها با /allowdomain example.com و /removedomain example.com انجام می‌شود. /domains فهرست را نشان می‌دهد.",show_alert:true}); return true;
+    } else if(data==="p:spam") {
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"ضداسپم فعلاً تکرار پیام در بازه کوتاه را تشخیص می‌دهد. تنظیم آستانه و بازه زمانی سفارشی در مرحله بعد به موتور تشخیص متصل می‌شود.",show_alert:true}); return true;
+    } else if(data==="p:nsfw") {
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🧠 <b>بررسی هوشمند مدیا</b>\\n\\nحساسیت فعلی: <b>"+([25,50,75,100].includes(Number(cfg.nsfw_sensitivity))?Number(cfg.nsfw_sensitivity):50)+"٪</b>\\nحساسیت بالاتر یعنی موارد بیشتری برای بررسی انتخاب می‌شوند.",parse_mode:"HTML",reply_markup:nsfwSettingsKeyboard(cfg)});
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
+    } else if(data==="p:warnpolicy") {
+      const ma=Number(cfg.warnMuteAt||3),mm=Number(cfg.warnMuteMinutes||10),la=Number(cfg.warnLongAt||5),lm=Number(cfg.warnLongMinutes||60);
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"⚖️ <b>سیاست اخطار گروه</b>\\n\\nاخطار اول تا "+(ma-1)+": فقط ثبت اخطار\\nاز اخطار "+ma+": سکوت "+mm+" دقیقه\\nاز اخطار "+la+": سکوت "+lm+" دقیقه و پاک‌شدن شمارنده\\n\\nیکی از الگوهای آماده را انتخاب کن یا برای مقدار دلخواه از /warnsettings استفاده کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:[
+        [{text:"متعادل · ۳ اخطار / ۱۰ دقیقه / ۵ اخطار / ۱ ساعت",callback_data:"p:warnset:3:10:5:60"}],
+        [{text:"سخت‌گیرانه · ۲ اخطار / ۵ دقیقه / ۴ اخطار / ۳۰ دقیقه",callback_data:"p:warnset:2:5:4:30"}],
+        [{text:"ملایم · ۴ اخطار / ۱۵ دقیقه / ۶ اخطار / ۲ ساعت",callback_data:"p:warnset:4:15:6:120"}],
+        [{text:"⬅️ بازگشت",callback_data:"p:folder:members"}]
+      ]}});
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
+    } else if(data.startsWith("p:warnset:")) {
+      const v=data.split(":").slice(2).map(Number);
+      if(v.length!==4||v.some(x=>!Number.isInteger(x))||v[0]<1||v[2]<=v[0]||v[2]>20||v[1]<1||v[1]>1440||v[3]<1||v[3]>10080) {
+        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"مقادیر سیاست اخطار معتبر نیست.",show_alert:true}); return true;
+      }
+      [cfg.warnMuteAt,cfg.warnMuteMinutes,cfg.warnLongAt,cfg.warnLongMinutes]=v;
+      await saveConfig(env,chatId,cfg);
+      await audit(env,chatId,"سیاست اخطار از پنل به "+v.join("/")+" تغییر کرد.");
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"سیاست اخطار ذخیره شد."});
+      const ma=v[0],mm=v[1],la=v[2],lm=v[3];
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"✅ <b>سیاست اخطار ذخیره شد</b>\\n\\nاز اخطار "+ma+": سکوت "+mm+" دقیقه\\nاز اخطار "+la+": سکوت "+lm+" دقیقه و پاک‌شدن شمارنده.",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"⬅️ بازگشت به مدیریت اعضا",callback_data:"p:folder:members"}]]}});
+      return true;
     } else if(data.startsWith("p:tool:")) {
       const parts=data.split(":"),tool=parts[2],section=parts[3];
       const routes={locks:"p:locks",auto_responses:"ar:list",group_stats:"p:stats",nsfw_review:"p:feature:nsfw_review:smart",dump:"p:dumpinfo",size:"p:sizeinfo",schedule:"p:scheduleinfo",rules:"p:rulesinfo",channel:"p:channelinfo",audit_channel:"p:loginfo",warn_policy:"p:warnpolicy",vip_manager:"p:vipinfo",moderation_history:"p:historyinfo"};
