@@ -1096,6 +1096,16 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"در این گروه یک مسابقه فعال وجود دارد.",show_alert:true});
       return true;
     }
+    const available=genre==="mixed"
+      ? await env.DB.prepare("SELECT COUNT(*) AS n FROM quiz_questions").first()
+      : await env.DB.prepare("SELECT COUNT(*) AS n FROM quiz_questions WHERE genre=?").bind(genre).first();
+    if(Number(available?.n||0)<Number(draft.total_questions)) {
+      const max=Number(available?.n||0),counts=[5,10,15,20,30,50].filter(n=>n<=max),keyboard=[];
+      for(let j=0;j<counts.length;j+=2) keyboard.push(counts.slice(j,j+2).map(n=>({text:"📝 "+n+" سؤال",callback_data:"pqc:"+draftId+":"+n})));
+      keyboard.push([{text:"🎲 انتخاب ژانر ترکیبی",callback_data:"qg:"+draftId+":mixed"}],[{text:"⬅️ بازگشت به ژانرها",callback_data:"pqc:"+draftId+":back"}]);
+      await tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:"⚠️ <b>تعداد سؤال برای این ژانر کافی نیست.</b>\\n\\nدر این ژانر فعلاً <b>"+max+"</b> سؤال موجود است. تعداد کمتری انتخاب کن یا ژانر ترکیبی را بزن.",parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"تعداد سؤال‌ها را تغییر بده.",show_alert:true}); return true;
+    }
     await env.DB.prepare("DELETE FROM quiz_drafts WHERE id=?").bind(draftId).run();
     await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"ژانر انتخاب شد؛ مسابقه شروع می‌شود."});
     try {
