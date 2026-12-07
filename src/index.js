@@ -748,7 +748,7 @@ function panelKeyboard(cfg, section=null, feature=null) {
       [{text:"🎡 Spin",callback_data:"p:game:spin"},{text:"⚔️ Arena",callback_data:"p:game:arena"}],
       [{text:"🧩 کوییز",callback_data:"p:game:quiz"},{text:"🔤 حدس کلمه",callback_data:"p:game:word"}],
       [{text:"🎯 مجموع تاس",callback_data:"p:game:sumdice"},{text:"⚖️ تاس زوج و فرد",callback_data:"p:game:oddeven"}],
-      [{text:"⏳ بازی سکوت",callback_data:"p:game:timer"}],
+      [{text:"⏳ بازی سکوت",callback_data:"p:game:timer"},{text:"🎰 اسلات",callback_data:"p:game:casino"}],
       [{text:"⬅️ بازگشت به داشبورد",callback_data:"p:home"}],
       [{text:"✖️ بستن پنل",callback_data:"p:close"}]
     ]};
@@ -1481,6 +1481,8 @@ async function handleFeatureCallback(env,update,webhookUrl) {
         keyboard.push([{text:"❌ لغو ساخت مسابقه",callback_data:"pqc:"+draftId+":cancel"}]);
         const sent=await send(env,chatId,"🧩 <b>ساخت مسابقه کوییز</b>\n\n<b>مرحله ۱ از ۲</b> — تعداد سؤال‌ها را انتخاب کن.\n🎙 میزبان: "+mention(q.from),{parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});
         await pinGameStart(env,chatId,sent);
+      } else if(game==="casino") {
+        await handleSlotUpdate(env,{chat:q.message.chat,from:q.from,date:Math.floor(Date.now()/1000),message_id:q.message.message_id,text:"/casino"});
       } else if(game==="word") {
         const words=["کهکشان","برنامه","تلگرام","کامپیوتر","آسمان","دریا"],word=words[randomIndex(words.length)],letters=[...word];
         for(let j=letters.length-1;j>0;j--){const k=randomIndex(j+1);[letters[j],letters[k]]=[letters[k],letters[j]];}
