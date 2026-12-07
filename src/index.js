@@ -987,6 +987,35 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     }
     return true;
   }
+  if(data.startsWith("pqc:")) {
+    const parts=data.split(":"),draftId=parts[1],choice=parts[2];
+    await ensureQuizTables(env);
+    const draft=await env.DB.prepare("SELECT * FROM quiz_drafts WHERE id=?").bind(draftId).first();
+    if(!draft || String(draft.host_id)!==String(q.from.id) || String(draft.chat_id)!==String(q.message?.chat?.id) || Math.floor(Date.now()/1000)-Number(draft.created_at)>900) {
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این پنل منقضی شده یا متعلق به میزبان دیگری است.",show_alert:true}); return true;
+    }
+    if(choice==="cancel") {
+      await env.DB.prepare("DELETE FROM quiz_drafts WHERE id=?").bind(draftId).run();
+      await tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:"ساخت مسابقه لغو شد.",reply_markup:{inline_keyboard:[]}});
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"لغو شد."}); return true;
+    }
+    if(choice==="back") {
+      const counts=[5,10,15,20,30,50],keyboard=[];
+      for(let j=0;j<counts.length;j+=2) keyboard.push(counts.slice(j,j+2).map(n=>({text:"📝 "+n+" سؤال",callback_data:"pqc:"+draftId+":"+n})));
+      keyboard.push([{text:"❌ لغو ساخت مسابقه",callback_data:"pqc:"+draftId+":cancel"}]);
+      await tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:"🧩 <b>مرحله ۱ از ۲</b> — تعداد سؤال‌ها را انتخاب کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
+    }
+    const count=Number(choice);
+    if(![5,10,15,20,30,50].includes(count)) {
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"تعداد سؤال نامعتبر است.",show_alert:true}); return true;
+    }
+    await env.DB.prepare("UPDATE quiz_drafts SET total_questions=? WHERE id=?").bind(count,draftId).run();
+    const keyboard=[]; for(let j=0;j<QUIZ_GENRES.length;j+=2) keyboard.push(QUIZ_GENRES.slice(j,j+2).map(g=>({text:g[2]+" "+g[1],callback_data:"qg:"+draftId+":"+g[0]})));
+    keyboard.push([{text:"🎲 ترکیبی از همه ژانرها",callback_data:"qg:"+draftId+":mixed"}],[{text:"⬅️ تغییر تعداد سؤال",callback_data:"pqc:"+draftId+":back"}]);
+    await tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:"🧩 <b>ساخت مسابقه کوییز</b>\\n\\n<b>مرحله ۲ از ۲</b> — ژانر را انتخاب کن.\\n📚 تعداد سؤال‌ها: <b>"+count+"</b>\\n🎙 میزبان: "+mention(q.from),parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});
+    await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:count+" سؤال انتخاب شد."}); return true;
+  }
   if(data.startsWith("qg:")) {
     const parts=data.split(":"),draftId=parts[1],genre=parts[2];
     await ensureQuizTables(env);
@@ -995,6 +1024,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این پنل منقضی شده یا متعلق به میزبان دیگری است.",show_alert:true});
       return true;
     }
+    if(!Number(draft.total_questions)||Number(draft.total_questions)<1||Number(draft.total_questions)>50) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"ابتدا تعداد سؤال‌ها را انتخاب کن.",show_alert:true}); return true; }
     if(genre!=="mixed" && !QUIZ_GENRES.some(x=>x[0]===genre)) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"ژانر نامعتبر است.",show_alert:true});
       return true;
@@ -1300,10 +1330,11 @@ async function handleFeatureCallback(env,update,webhookUrl) {
         const active=await env.DB.prepare("SELECT id FROM quiz_sessions WHERE chat_id=? AND status='active' LIMIT 1").bind(String(chatId)).first();
         if(active) { await send(env,chatId,"⚠️ در این گروه یک مسابقه کوییز فعال است. ابتدا همان مسابقه را تمام کن."); return true; }
         const draftId=Array.from(crypto.getRandomValues(new Uint8Array(5)),b=>b.toString(16).padStart(2,"0")).join(""),hostName=q.from.first_name||q.from.username||"میزبان";
-        await env.DB.prepare("INSERT INTO quiz_drafts(id,chat_id,host_id,host_name,total_questions,created_at) VALUES(?,?,?,?,?,?)").bind(draftId,String(chatId),String(q.from.id),hostName,10,Math.floor(Date.now()/1000)).run();
-        const keyboard=[]; for(let j=0;j<QUIZ_GENRES.length;j+=2) keyboard.push(QUIZ_GENRES.slice(j,j+2).map(g=>({text:g[2]+" "+g[1],callback_data:"qg:"+draftId+":"+g[0]})));
-        keyboard.push([{text:"🎲 ترکیبی از همه ژانرها",callback_data:"qg:"+draftId+":mixed"}]);
-        const sent=await send(env,chatId,"🧩 <b>ساخت مسابقه کوییز</b>\\n\\n📚 تعداد سؤال‌ها: <b>۱۰</b>\\n🎙 میزبان: "+mention(q.from)+"\\n\\nموضوع مسابقه را انتخاب کن:",{parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});
+        await env.DB.prepare("INSERT INTO quiz_drafts(id,chat_id,host_id,host_name,total_questions,created_at) VALUES(?,?,?,?,?,?)").bind(draftId,String(chatId),String(q.from.id),hostName,0,Math.floor(Date.now()/1000)).run();
+        const counts=[5,10,15,20,30,50],keyboard=[];
+        for(let j=0;j<counts.length;j+=2) keyboard.push(counts.slice(j,j+2).map(n=>({text:"📝 "+n+" سؤال",callback_data:"pqc:"+draftId+":"+n})));
+        keyboard.push([{text:"❌ لغو ساخت مسابقه",callback_data:"pqc:"+draftId+":cancel"}]);
+        const sent=await send(env,chatId,"🧩 <b>ساخت مسابقه کوییز</b>\\n\\n<b>مرحله ۱ از ۲</b> — تعداد سؤال‌ها را انتخاب کن.\\n🎙 میزبان: "+mention(q.from),{parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});
         await pinGameStart(env,chatId,sent);
       } else if(game==="word") {
         const words=["کهکشان","برنامه","تلگرام","کامپیوتر","آسمان","دریا"],word=words[randomIndex(words.length)],letters=[...word];
