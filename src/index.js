@@ -1898,6 +1898,30 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       await audit(env,chatId,"متن خوش‌آمدگویی تغییر کرد.");
       return reply( "پیام خوش‌آمد ذخیره شد.");
     }
+    case "setjoin": {
+      const arg=(cleanArgs||"").trim();
+      if(arg.toLowerCase()==="off"||arg==="خاموش") {
+        delete cfg.required_channel; delete cfg.required_channel_link; delete cfg.required_channel_username; delete cfg.required_channel_title;
+        await saveConfig(env,chatId,cfg); return reply("عضویت اجباری برای این گروه خاموش شد.");
+      }
+      let channelRef=arg;
+      if(arg.startsWith("https://t.me/")||arg.startsWith("http://t.me/")) channelRef="@"+arg.slice(arg.indexOf("t.me/")+5).split(/[/?#]/)[0];
+      const publicName=channelRef.startsWith("@")&&channelRef.slice(1).length>=5&&/^[A-Za-z0-9_]+$/.test(channelRef.slice(1));
+      const privateId=channelRef.startsWith("-100")&&Number.isFinite(Number(channelRef));
+      if(!publicName&&!privateId) return reply("روش استفاده:\\n/setjoin @ChannelUsername\\nبرای خاموش کردن: /setjoin off\\nربات باید در کانال ادمین باشد.");
+      try {
+        const channel=await tg(env,"getChat",{chat_id:channelRef});
+        if(channel.type!=="channel") return reply("این مقصد یک کانال تلگرامی نیست.");
+        const me=await tg(env,"getMe",{}),botMember=await tg(env,"getChatMember",{chat_id:channel.id,user_id:me.id});
+        if(botMember.status!=="administrator"&&botMember.status!=="creator") return reply("ربات باید در کانال عضویت اجباری ادمین باشد.");
+        let link=channel.username?"https://t.me/"+channel.username:null;
+        if(!link&&botMember.can_invite_users!==false) { try { link=(await tg(env,"createChatInviteLink",{chat_id:channel.id})).invite_link; } catch {} }
+        cfg.required_channel=String(channel.id); cfg.required_channel_username=channel.username?"@"+channel.username:null;
+        cfg.required_channel_title=channel.title||channel.username||"کانال عضویت"; cfg.required_channel_link=link;
+        await saveConfig(env,chatId,cfg);
+        return reply("✅ عضویت اجباری ذخیره شد.\\nکانال: <b>"+escapeHtml(cfg.required_channel_title)+"</b>\\nاین تنظیم از کانال متصل بازی‌ها و انتشار پست جداست.",{parse_mode:"HTML"});
+      } catch(e) { return reply("❌ کانال بررسی نشد. مطمئن شو ربات ادمین کانال است و لینک یا شناسه درست است.\\n"+escapeHtml(e?.message||"خطای تلگرام")); }
+    }
     case "setchannel": {
       const arg = (cleanArgs || "").trim();
       if (arg.toLowerCase() === "off" || arg === "خاموش") {
@@ -3092,13 +3116,13 @@ async function moderate(env, ctx, msg) {
   else if (cfg.antiforward === true && isForwardedMessage(msg)) reason = "ارسال پیام فورواردی ممنوع است";
   else if (cfg.antiswear === true && hasSwear(msg.text || msg.caption || "")) reason = "فحش ممنوعه";
 
-  if (!reason && cfg.channel) {
+  if (!reason && cfg.required_channel) {
     try {
-      const m = await tg(env, "getChatMember", { chat_id: cfg.channel, user_id: user.id });
+      const m = await tg(env, "getChatMember", { chat_id: cfg.required_channel, user_id: user.id });
       const joined = ["member","administrator","creator"].includes(m.status) || (m.status === "restricted" && m.is_member);
       if (!joined) {
-        reason = `برای چت باید عضو کانال ${cfg.channel} باشی`;
-        markup = cfg.channel_link ? { inline_keyboard: [[{ text: "عضویت در کانال", url: cfg.channel_link }]] } : null;
+        reason = `برای چت باید عضو کانال ${cfg.required_channel_title||cfg.required_channel_username||"عضویت اجباری"} باشی`;
+        markup = cfg.required_channel_link ? { inline_keyboard: [[{ text: "عضویت در کانال", url: cfg.required_channel_link }]] } : null;
       }
     } catch { return; }
   }
