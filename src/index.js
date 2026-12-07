@@ -1506,7 +1506,6 @@ async function handleFeatureCallback(env,update,webhookUrl) {
           if(!["all","777","lemon","grape","bar"].includes(selected)||!Number.isInteger(winners)||winners<1||winners>50) {
             await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"تنظیمات مسابقه معتبر نیست.",show_alert:true}); return true;
           }
-          await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"در حال شروع مسابقه..."});
           await handleSlotUpdate(env,{chat:q.message.chat,from:q.from,date:Math.floor(Date.now()/1000),message_id:q.message.message_id,text:"/casino "+selected+" "+winners});
         }
       } else if(game==="word") {
