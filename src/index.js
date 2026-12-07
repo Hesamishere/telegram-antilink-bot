@@ -1721,7 +1721,7 @@ async function runScheduled(env) {
   for(const row of groups.results||[]) {
     try {
       const cfg=JSON.parse(row.config_json||"{}"),reportTime=cfg.daily_report_time||"23:00";
-      if(cfg.dailyreport===true && clock===reportTime && cfg.daily_report_date!==day) {
+      if(cfg.dailyreport===true && clock>=reportTime && cfg.daily_report_date!==day) {
         const report=await buildGroupStatsText(env,row.chat_id,"day");
         await send(env,row.chat_id,"🌙 <b>گزارش خودکار شبانه</b>\n\n"+report,{parse_mode:"HTML"});
         cfg.daily_report_date=day; await saveConfig(env,row.chat_id,cfg);
@@ -3744,7 +3744,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   try { await rememberGroupUser(env, msg); }
   catch (e) { console.log("remember user error", e?.message || String(e)); }
   try { await recordGroupMessage(env,msg); } catch(e) { console.log("stats record error",e?.message||String(e)); }
-  if(msg.from && !msg.from.is_bot) {
+  if(msg.from && !msg.from.is_bot && !msg.new_chat_members && !msg.left_chat_member) {
     const groupCfg=await config(env,msg.chat.id);
     if(groupCfg.required_channel && !(await isAdmin(env,msg.chat.id,msg.from.id))) {
       try {
