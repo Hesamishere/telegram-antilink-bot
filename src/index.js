@@ -3784,7 +3784,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
         return send(env,msg.chat.id,"✅ ساعت گزارش خودکار روی <b>"+raw+"</b> به وقت تهران ذخیره شد.",{parse_mode:"HTML"});
       }
       if(panelPending.action==="sumdice_setup") {
-        const target=await commandTarget(env,msg);
+        const target=await commandTarget(env,{...msg,reply_to_message:null});
         const rawCount=msg.text.trim().match(/(?:^|\\s)(\\d{1,2})\\s*$/);
         const count=rawCount?Number(rawCount[1]):1;
         if(!target?.id||target.is_bot||String(target.id)===String(msg.from.id)) return send(env,msg.chat.id,"حریف معتبر پیدا نشد. منشن یک عضو دیگر گروه کن؛ مثال: @username 3");
@@ -3802,7 +3802,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
         return send(env,msg.chat.id,"✅ لینک قوانین گروه ذخیره شد.",{parse_mode:"HTML"});
       }
       if(panelPending.action==="vip_add") {
-        const target=await commandTarget(env,msg);
+        const target=await commandTarget(env,{...msg,reply_to_message:null});
         if(!target?.id||target.is_bot) return send(env,msg.chat.id,"عضو پیدا نشد. با منشن واقعی مثل @username پاسخ بده یا روی پیام عضو ریپلای کن.");
         const cfg=await config(env,msg.chat.id); cfg.vips=[...new Set([...(cfg.vips||[]).map(String),String(target.id)])]; await saveConfig(env,msg.chat.id,cfg);
         return send(env,msg.chat.id,mention(target)+" به اعضای ویژه اضافه شد.",{parse_mode:"HTML"});
