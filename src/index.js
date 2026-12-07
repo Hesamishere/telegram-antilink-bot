@@ -280,6 +280,7 @@ async function ensureFeatureTables(env) {
   ]);
   for (const column of ["joined_first_name TEXT","joined_last_name TEXT","joined_username TEXT","status TEXT NOT NULL DEFAULT 'approved'"]) { try { await env.DB.prepare("ALTER TABLE referral_events ADD COLUMN "+column).run(); } catch {} }
   try { await env.DB.prepare("ALTER TABLE nsfw_feedback_stats ADD COLUMN missed_count INTEGER NOT NULL DEFAULT 0").run(); } catch {}
+  try { await env.DB.prepare("ALTER TABLE quiet_timer_games ADD COLUMN prompt_message_id INTEGER").run(); } catch {}
   featureTablesReady = true;
 }
 
