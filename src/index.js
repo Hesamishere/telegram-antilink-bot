@@ -123,7 +123,7 @@ async function adminOnly(env, msg) {
 }
 function mention(user) {
   const name = [user.first_name, user.last_name].filter(Boolean).join(" ") || "کاربر";
-  return `<a href="tg://openmessage?user_id=${user.id}">${escapeHtml(name)}</a>`;
+  return `<a href="tg://user?id=${user.id}">${escapeHtml(name)}</a>`;
 }
 function escapeHtml(s) {
   return String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;")
@@ -294,6 +294,7 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE INDEX IF NOT EXISTS referral_events_referrer ON referral_events(referrer_id,joined_at)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS auto_delete_messages (chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,delete_at INTEGER NOT NULL,PRIMARY KEY(chat_id,message_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS group_daily_stats (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,day TEXT NOT NULL,messages INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(chat_id,user_id,day))"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS group_daily_stats_day ON group_daily_stats(chat_id,day)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS group_users (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,username TEXT,first_name TEXT,last_name TEXT,updated_at TEXT DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(chat_id,user_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS panel_input_pending (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,action TEXT NOT NULL,prompt_message_id TEXT NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(chat_id,user_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS active_word_games (chat_id TEXT PRIMARY KEY,word TEXT NOT NULL,created_at INTEGER NOT NULL)"),
@@ -885,6 +886,7 @@ async function setRequiredJoinChannel(env,chatId,input) {
     if(member.status!=="administrator"&&member.status!=="creator") return "⛔ ربات باید در کانال عضویت اجباری ادمین باشد.";
     let link=channel.username?"https://t.me/"+channel.username:null;
     if(!link&&member.can_invite_users!==false) { try { link=(await tg(env,"createChatInviteLink",{chat_id:channel.id})).invite_link; } catch {} }
+    if(!link) return "⛔ لینک عضویت ساخته نشد. برای کانال خصوصی به ربات اجازه ساخت لینک دعوت بده یا کانال عمومی انتخاب کن.";
     const cfg=await config(env,chatId);
     cfg.required_channel=String(channel.id); cfg.required_channel_username=channel.username?"@"+channel.username:null;
     cfg.required_channel_title=channel.title||channel.username||"کانال عضویت"; cfg.required_channel_link=link;
