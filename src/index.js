@@ -1425,6 +1425,9 @@ async function handleFeatureCallback(env,update,webhookUrl) {
         const sent=await send(env,chatId,"⏳ <b>بازی سکوت شروع شد!</b>\n\nاگر پس از آخرین پیام به مدت <b>"+label+"</b> پیامی ارسال نشود، آخرین فرستنده برنده می‌شود و گروه قفل خواهد شد.",{parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"⏹ اتمام بازی",callback_data:"quiet:end:"+now}]]}});
         await pinGameStart(env,chatId,sent);
         if(sent?.message_id) await env.DB.prepare("UPDATE quiet_timer_games SET prompt_message_id=? WHERE chat_id=? AND created_at=? AND status='active'").bind(Number(sent.message_id),String(chatId),now).run();
+      } else if(game==="sumdice") {
+        const prompt=await send(env,chatId,"🎯 <b>ساخت بازی مجموع تاس</b>\\n\\nدر پاسخ به این پیام، حریف را منشن کن و تعداد تاس را بنویس.\\nمثال: <code>@username 3</code>",{parse_mode:"HTML",reply_markup:{force_reply:true,selective:true,input_field_placeholder:"@username 3"}});
+        await env.DB.prepare("INSERT OR REPLACE INTO panel_input_pending(chat_id,user_id,action,prompt_message_id,created_at) VALUES(?,?,?,?,?)").bind(String(chatId),String(q.from.id),"sumdice_setup",String(prompt.message_id),Math.floor(Date.now()/1000)).run();
       } else if(game==="dice") {
         const roll=await tg(env,"sendDice",{chat_id:chatId,emoji:"🎲"});
         await send(env,chatId,"🎲 نتیجه تاس: "+String(roll?.dice?.value??"نامشخص"));
@@ -1436,7 +1439,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       const target=routes[tool];
       if(target==="p:locks"){await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🔐 <b>تنظیم قفل انواع پیام</b>\nروی هر مورد بزن تا مجوز ارسال تغییر کند.",parse_mode:"HTML",reply_markup:locksKeyboard(cfg)});}
       else if(target==="ar:list"){const rows=await env.DB.prepare("SELECT id,trigger_word,response_type,enabled FROM auto_responses WHERE chat_id=? ORDER BY id DESC LIMIT 20").bind(String(chatId)).all();const keyboard=[];for(const row of rows.results||[])keyboard.push([{text:(Number(row.enabled)?"🟢 ":"⚪ ")+String(row.trigger_word).slice(0,24)+" · "+row.response_type,callback_data:"ar:toggle:"+row.id},{text:"🗑",callback_data:"ar:delete:"+row.id}]);keyboard.push([{text:"➕ افزودن پاسخ",callback_data:"ar:add"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:"+section}]);await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"💬 <b>پاسخ خودکار</b>\n\nبرای فعال/غیرفعال‌کردن روی ردیف بزن؛ برای حذف از 🗑 استفاده کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});}
-      else if(target==="p:gamesinfo"){await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🎮 <b>مرکز بازی‌های گروه</b>\n\nهر بازی را انتخاب کن تا ربات همان‌جا ساخت و شروعش را انجام دهد:",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"🎡 ساخت گردونه Spin",callback_data:"p:game:spin"}],[{text:"⚔️ ساخت Arena",callback_data:"p:game:arena"}],[{text:"🧩 شروع مسابقه کوییز",callback_data:"p:game:quiz"}],[{text:"🔤 شروع حدس کلمه",callback_data:"p:game:word"}],[{text:"🎲 تاس سریع",callback_data:"p:game:dice"}],[{text:"⏳ ساخت بازی سکوت",callback_data:"p:game:timer"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:games"}]]}});}
+      else if(target==="p:gamesinfo"){await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🎮 <b>مرکز بازی‌های گروه</b>\n\nهر بازی را انتخاب کن تا ربات همان‌جا ساخت و شروعش را انجام دهد:",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"🎡 ساخت گردونه Spin",callback_data:"p:game:spin"}],[{text:"⚔️ ساخت Arena",callback_data:"p:game:arena"}],[{text:"🧩 شروع مسابقه کوییز",callback_data:"p:game:quiz"}],[{text:"🔤 شروع حدس کلمه",callback_data:"p:game:word"}],[{text:"🎲 تاس سریع",callback_data:"p:game:dice"},{text:"🎯 مجموع تاس",callback_data:"p:game:sumdice"}],[{text:"⏳ ساخت بازی سکوت",callback_data:"p:game:timer"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:games"}]]}});}
       else if(["p:join:home","p:stats","p:reports","p:loginfo","p:warnpolicy","p:channelinfo","p:rulesinfo","p:historyinfo","p:vipinfo","p:scheduleinfo","p:sizeinfo","p:dumpinfo"].includes(target)) { q.data=target; return await handleFeatureCallback(env,{callback_query:q},webhookUrl); }
       else {const messages={group_stats:"آمار گروه از بخش /stats نیز در دسترس است.",dump:"برای دریافت آرشیو پیام‌ها از دستور /dump استفاده کن؛ دسترسی این ابزار محدود به Sudo است.",size:"برای مشاهده مشخصات مدیا، روی پیام موردنظر ریپلای و /size را اجرا کن.",schedule:"برای زمان‌بندی پیام از /schedule استفاده کن.",rules:"تنظیم قوانین با /setrules و نمایش آن با /rules انجام می‌شود.",channel:"اتصال کانال با /setchannel انجام می‌شود.",audit_channel:"کانال گزارش با /setlog تنظیم می‌شود.",warn_policy:"سیاست اخطار از /warnsettings قابل تنظیم است.",vip_manager:"مدیریت اعضای ویژه با /vip و /unvip انجام می‌شود.",moderation_history:"فهرست سکوت، محدودیت و بن از بخش مدیریت گروه قابل مشاهده است."};await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:messages[tool]||"این بخش هنوز به پنل عملیاتی متصل نشده است.",show_alert:true});return true;}
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
@@ -3768,6 +3771,15 @@ async function processUpdate(env,ctx,update,webhookUrl) {
         if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(raw)) return send(env,msg.chat.id,"ساعت معتبر نیست. از قالب HH:MM مثل 22:45 استفاده کن.");
         const cfg=await config(env,msg.chat.id); cfg.daily_report_time=raw; await saveConfig(env,msg.chat.id,cfg);
         return send(env,msg.chat.id,"✅ ساعت گزارش خودکار روی <b>"+raw+"</b> به وقت تهران ذخیره شد.",{parse_mode:"HTML"});
+      }
+      if(panelPending.action==="sumdice_setup") {
+        const target=await commandTarget(env,msg);
+        const rawCount=msg.text.trim().match(/(?:^|\\s)(\\d{1,2})\\s*$/);
+        const count=rawCount?Number(rawCount[1]):1;
+        if(!target?.id||target.is_bot||String(target.id)===String(msg.from.id)) return send(env,msg.chat.id,"حریف معتبر پیدا نشد. منشن یک عضو دیگر گروه کن؛ مثال: @username 3");
+        if(!Number.isInteger(count)||count<1||count>10) return send(env,msg.chat.id,"تعداد تاس باید بین ۱ تا ۱۰ باشد.");
+        try { await startSumDiceGame(env,{chat:msg.chat,from:msg.from},target,count); return send(env,msg.chat.id,"🎯 بازی مجموع تاس برای "+mention(target)+" ساخته شد.",{parse_mode:"HTML"}); }
+        catch(e) { return send(env,msg.chat.id,"❌ ساخت بازی ناموفق بود: "+escapeHtml(e?.message||"خطای نامشخص")); }
       }
       if(panelPending.action==="linked_channel") {
         const result=await setLinkedChannel(env,msg.chat.id,raw);
