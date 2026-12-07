@@ -1499,7 +1499,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
         [{text:cfg.dailyreport===true?"🔴 خاموش‌کردن گزارش":"🟢 روشن‌کردن گزارش",callback_data:"p:report:toggle"}],
         [{text:"۲۱:۰۰",callback_data:"p:report:time:21:00"},{text:"۲۲:۰۰",callback_data:"p:report:time:22:00"}],
         [{text:"۲۳:۰۰",callback_data:"p:report:time:23:00"},{text:"۰۰:۰۰",callback_data:"p:report:time:00:00"}],
-        [{text:"۰۱:۰۰",callback_data:"p:report:time:01:00"},{text:"ارسال آزمایشی",callback_data:"p:report:test"}],
+        [{text:"۰۱:۰۰",callback_data:"p:report:time:01:00"},{text:"⌨️ ساعت دلخواه",callback_data:"p:report:custom"}],[{text:"📨 ارسال آزمایشی",callback_data:"p:report:test"}],
         [{text:"⬅️ بازگشت",callback_data:"p:folder:reports"}]
       ]}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
@@ -1510,7 +1510,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
         [{text:cfg.dailyreport?"🔴 خاموش‌کردن گزارش":"🟢 روشن‌کردن گزارش",callback_data:"p:report:toggle"}],
         [{text:"۲۱:۰۰",callback_data:"p:report:time:21:00"},{text:"۲۲:۰۰",callback_data:"p:report:time:22:00"}],
         [{text:"۲۳:۰۰",callback_data:"p:report:time:23:00"},{text:"۰۰:۰۰",callback_data:"p:report:time:00:00"}],
-        [{text:"۰۱:۰۰",callback_data:"p:report:time:01:00"},{text:"ارسال آزمایشی",callback_data:"p:report:test"}],
+        [{text:"۰۱:۰۰",callback_data:"p:report:time:01:00"},{text:"⌨️ ساعت دلخواه",callback_data:"p:report:custom"}],[{text:"📨 ارسال آزمایشی",callback_data:"p:report:test"}],
         [{text:"⬅️ بازگشت",callback_data:"p:folder:reports"}]
       ]}}); return true;
     } else if(data.startsWith("p:report:time:")) {
@@ -1522,9 +1522,13 @@ async function handleFeatureCallback(env,update,webhookUrl) {
         [{text:cfg.dailyreport?"🔴 خاموش‌کردن گزارش":"🟢 روشن‌کردن گزارش",callback_data:"p:report:toggle"}],
         [{text:"۲۱:۰۰",callback_data:"p:report:time:21:00"},{text:"۲۲:۰۰",callback_data:"p:report:time:22:00"}],
         [{text:"۲۳:۰۰",callback_data:"p:report:time:23:00"},{text:"۰۰:۰۰",callback_data:"p:report:time:00:00"}],
-        [{text:"۰۱:۰۰",callback_data:"p:report:time:01:00"},{text:"ارسال آزمایشی",callback_data:"p:report:test"}],
+        [{text:"۰۱:۰۰",callback_data:"p:report:time:01:00"},{text:"⌨️ ساعت دلخواه",callback_data:"p:report:custom"}],[{text:"📨 ارسال آزمایشی",callback_data:"p:report:test"}],
         [{text:"⬅️ بازگشت",callback_data:"p:folder:reports"}]
       ]}}); return true;
+    } else if(data==="p:report:custom") {
+      const prompt=await send(env,chatId,"⌚ <b>ساعت گزارش خودکار</b>\n\nدر پاسخ به این پیام ساعت را به شکل <code>HH:MM</code> و به وقت تهران بفرست. مثال: <code>22:45</code>",{parse_mode:"HTML",reply_markup:{force_reply:true,selective:true,input_field_placeholder:"22:45"}});
+      await env.DB.prepare("INSERT OR REPLACE INTO panel_input_pending(chat_id,user_id,action,prompt_message_id,created_at) VALUES(?,?,?,?,?)").bind(String(chatId),String(q.from.id),"report_time",String(prompt.message_id),Math.floor(Date.now()/1000)).run();
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"به پیام راهنما پاسخ بده."}); return true;
     } else if(data==="p:report:test") {
       await send(env,chatId,"🌙 <b>گزارش آزمایشی</b>\\n\\n"+await buildGroupStatsText(env,chatId,"day"),{parse_mode:"HTML"});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"گزارش آزمایشی ارسال شد."}); return true;
@@ -3657,6 +3661,12 @@ async function processUpdate(env,ctx,update,webhookUrl) {
       if(panelPending.action==="required_join") {
         const result=await setRequiredJoinChannel(env,msg.chat.id,raw);
         return send(env,msg.chat.id,result,{parse_mode:"HTML",reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
+      }
+      if(panelPending.action==="report_time") {
+        const raw=msg.text.trim().replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d));
+        if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(raw)) return send(env,msg.chat.id,"ساعت معتبر نیست. از قالب HH:MM مثل 22:45 استفاده کن.");
+        const cfg=await config(env,msg.chat.id); cfg.daily_report_time=raw; await saveConfig(env,msg.chat.id,cfg);
+        return send(env,msg.chat.id,"✅ ساعت گزارش خودکار روی <b>"+raw+"</b> به وقت تهران ذخیره شد.",{parse_mode:"HTML"});
       }
       if(panelPending.action==="audit_channel") {
         if(!(raw.startsWith("@")||/^-?\d+$/.test(raw))) return send(env,msg.chat.id,"آیدی کانال معتبر نیست. دوباره از پنل اقدام کن.");
