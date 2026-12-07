@@ -1012,6 +1012,18 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     }
     return true;
   }
+  if(data.startsWith("rj:")) {
+    const userId=data.slice(3);
+    if(String(userId)!==String(q.from.id)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این دکمه برای عضو دیگری است.",show_alert:true}); return true; }
+    const groupCfg=await config(env,q.message.chat.id);
+    try {
+      const member=await tg(env,"getChatMember",{chat_id:groupCfg.required_channel,user_id:q.from.id});
+      const joined=["member","administrator","creator"].includes(member.status)||(member.status==="restricted"&&member.is_member===true);
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:joined?"عضویت تأیید شد؛ حالا می‌توانی پیام بفرستی.":"هنوز عضویتت تأیید نشده است.",show_alert:!joined});
+      if(joined) await tg(env,"deleteMessage",{chat_id:q.message.chat.id,message_id:q.message.message_id});
+    } catch { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"بررسی عضویت ناموفق بود.",show_alert:true}); }
+    return true;
+  }
   if(data.startsWith("pqc:")) {
     const parts=data.split(":"),draftId=parts[1],choice=parts[2];
     await ensureQuizTables(env);
@@ -1582,8 +1594,17 @@ async function runScheduled(env) {
     await env.DB.prepare("DELETE FROM scheduled_messages WHERE id=?").bind(item.id).run();
   }
   const groups=await env.DB.prepare("SELECT chat_id,config_json FROM group_settings").all();
-  const utc=new Date(now*1000), day=utc.toISOString().slice(0,10);
-  if(utc.getUTCHours()===20) for(const row of groups.results||[]) { try { const cfg=JSON.parse(row.config_json||"{}"); if(cfg.dailyreport===true && cfg.daily_report_date!==day) { const stats=await env.DB.prepare("SELECT COALESCE(SUM(messages),0) AS messages,COUNT(DISTINCT user_id) AS users FROM group_daily_stats WHERE chat_id=? AND day=?").bind(String(row.chat_id),day).first(); await send(env,row.chat_id,"📊 <b>گزارش روزانه گروه</b>\n\nپیام‌های امروز (UTC): "+Number(stats?.messages||0)+"\nکاربران فعال: "+Number(stats?.users||0),{parse_mode:"HTML"}); cfg.daily_report_date=day; await saveConfig(env,row.chat_id,cfg); } } catch(e) { console.log("daily report error",e?.message||String(e)); } }
+  const day=tehranDateKey(now), clock=tehranClock(now);
+  for(const row of groups.results||[]) {
+    try {
+      const cfg=JSON.parse(row.config_json||"{}"),reportTime=cfg.daily_report_time||"23:00";
+      if(cfg.dailyreport===true && clock===reportTime && cfg.daily_report_date!==day) {
+        const report=await buildGroupStatsText(env,row.chat_id,"day");
+        await send(env,row.chat_id,"🌙 <b>گزارش خودکار شبانه</b>\\n\\n"+report,{parse_mode:"HTML"});
+        cfg.daily_report_date=day; await saveConfig(env,row.chat_id,cfg);
+      }
+    } catch(e) { console.log("daily report error",e?.message||String(e)); }
+  }
   const quietGames=await env.DB.prepare("SELECT * FROM quiet_timer_games WHERE status='active' AND last_user_id IS NOT NULL AND last_message_at IS NOT NULL AND last_message_at+duration_seconds<=? ORDER BY last_message_at LIMIT 30").bind(now).all();
   for(const game of quietGames.results||[]) {
     const claimed=await env.DB.prepare("UPDATE quiet_timer_games SET status='finished',finished_at=? WHERE chat_id=? AND status='active' AND last_message_at=? AND last_message_at+duration_seconds<=?").bind(now,String(game.chat_id),Number(game.last_message_at),now).run();
@@ -3602,6 +3623,23 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   try { await rememberGroupUser(env, msg); }
   catch (e) { console.log("remember user error", e?.message || String(e)); }
   try { await recordGroupMessage(env,msg); } catch(e) { console.log("stats record error",e?.message||String(e)); }
+  if(msg.from && !msg.from.is_bot) {
+    const groupCfg=await config(env,msg.chat.id);
+    if(groupCfg.required_channel && !(await isAdmin(env,msg.chat.id,msg.from.id))) {
+      try {
+        const member=await tg(env,"getChatMember",{chat_id:groupCfg.required_channel,user_id:msg.from.id});
+        const joined=["member","administrator","creator"].includes(member.status)||(member.status==="restricted"&&member.is_member===true);
+        if(!joined) {
+          try { await tg(env,"deleteMessage",{chat_id:msg.chat.id,message_id:msg.message_id}); } catch {}
+          await send(env,msg.chat.id,"📢 برای ارسال پیام، ابتدا عضو کانال <b>"+escapeHtml(groupCfg.required_channel_title||"عضویت اجباری")+"</b> شو.",{parse_mode:"HTML",reply_markup:{inline_keyboard:[
+            ...(groupCfg.required_channel_link?[[{text:"عضویت در کانال",url:groupCfg.required_channel_link}]]:[]),
+            [{text:"✅ عضو شدم؛ بررسی کن",callback_data:"rj:"+msg.from.id}]
+          ]}});
+          return;
+        }
+      } catch(e) { console.log("required join check error",e?.message||String(e)); }
+    }
+  }
   if(msg.from && !msg.from.is_bot && commandOf(msg.text||"")?.name!=="settimer") {
     try {
       const activityAt=Math.floor(Date.now()/1000);
