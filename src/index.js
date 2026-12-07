@@ -294,6 +294,7 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE INDEX IF NOT EXISTS referral_events_referrer ON referral_events(referrer_id,joined_at)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS auto_delete_messages (chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,delete_at INTEGER NOT NULL,PRIMARY KEY(chat_id,message_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS group_daily_stats (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,day TEXT NOT NULL,messages INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(chat_id,user_id,day))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS panel_input_pending (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,action TEXT NOT NULL,prompt_message_id TEXT NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(chat_id,user_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS active_word_games (chat_id TEXT PRIMARY KEY,word TEXT NOT NULL,created_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS quiet_timer_games (chat_id TEXT PRIMARY KEY,duration_seconds INTEGER NOT NULL,creator_id TEXT NOT NULL,creator_name TEXT NOT NULL,last_user_id TEXT,last_user_name TEXT,last_username TEXT,last_message_at INTEGER,status TEXT NOT NULL DEFAULT 'active',created_at INTEGER NOT NULL,finished_at INTEGER,prompt_message_id INTEGER)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS nsfw_review_events (id INTEGER PRIMARY KEY AUTOINCREMENT,chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,user_id TEXT NOT NULL,category TEXT NOT NULL,confidence INTEGER NOT NULL,label TEXT NOT NULL,review_status TEXT NOT NULL DEFAULT 'pending',created_at INTEGER NOT NULL,UNIQUE(chat_id,message_id))"),
@@ -606,7 +607,7 @@ async function audit(env,chatId,text) {
 }
 async function recordGroupMessage(env,msg) {
   if (!msg.from || msg.from.is_bot || msg.sender_chat) return;
-  const now=Math.floor(Date.now()/1000), day=new Date(now*1000).toISOString().slice(0,10);
+  const now=Math.floor(Date.now()/1000), day=tehranDateKey(now);
   await env.DB.batch([
     env.DB.prepare("INSERT INTO group_stats(chat_id,user_id,messages,last_message) VALUES(?,?,1,?) ON CONFLICT(chat_id,user_id) DO UPDATE SET messages=messages+1,last_message=excluded.last_message").bind(String(msg.chat.id),String(msg.from.id),now),
     env.DB.prepare("INSERT INTO group_daily_stats(chat_id,user_id,day,messages) VALUES(?,?,?,1) ON CONFLICT(chat_id,user_id,day) DO UPDATE SET messages=messages+1").bind(String(msg.chat.id),String(msg.from.id),day)
@@ -699,7 +700,7 @@ const PANEL_CATEGORIES = {
   members:{title:"👤 مدیریت اعضا",description:"🟨 رسیدگی به اعضا و سوابق مدیریتی",items:[["⚖️ سیستم اخطار","warn_policy"],["⭐ اعضای ویژه","vip_manager"],["📋 سوابق مجازات","moderation_history"]]},
   join:{title:"🚪 عضویت اجباری",description:"🟪 تنظیم مستقل کانال الزامی برای اعضای گروه",items:[["📢 تنظیم عضویت اجباری","required_join"]]},
   smart:{title:"🧠 بررسی هوشمند مدیا",description:"🟧 بررسی مدیا و تنظیم نحوه برخورد",items:[["🧠 بررسی عکس و مدیا","nsfw_review"]]},
-  reports:{title:"📊 گزارش و آمار",description:"🟦 گزارش عملکرد، رویدادها و فعالیت گروه",items:[["📅 گزارش روزانه","dailyreport"],["📈 آمار گروه","group_stats"],["🧾 کانال گزارش","audit_channel"]]},
+  reports:{title:"📊 گزارش و آمار",description:"🟦 رتبه‌بندی اعضا، بازه‌های زمانی و گزارش خودکار",items:[["📈 آمار و برترین اعضا","group_stats"],["🌙 گزارش خودکار شبانه","dailyreport"],["🧾 کانال گزارش مدیریتی","audit_channel"]]},
   games:{title:"🎮 بازی‌ها و سرگرمی",description:"🟣 مدیریت بازی‌ها و مسابقات گروه",items:[["🎡 گردونه Spin","game_spin"],["⚔️ Arena","game_arena"],["🧩 مسابقه کوییز","game_quiz"],["🔤 حدس کلمه","game_word"],["🎲 تاس و مجموع تاس","game_dice"],["⏳ بازی سکوت","game_timer"]]},
   tools:{title:"🧰 ابزارهای مدیریتی",description:"🟩 قفل‌ها، آرشیو و ابزارهای گروه",items:[["🔒 قفل انواع پیام","locks"],["💬 پاسخ خودکار","auto_responses"],["📦 آرشیو پیام‌ها","dump"],["📏 اطلاعات مدیا","size"],["🗓️ زمان‌بندی پیام","schedule"],["📜 قوانین گروه","rules"],["📣 کانال متصل","channel"]]}
 };
@@ -809,11 +810,42 @@ function locksKeyboard(cfg) {
 async function applyConfiguredLocks(env,chatId,cfg) {
   await tg(env,"setChatPermissions",{chat_id:chatId,permissions:{...FULL_PERMISSIONS,...(cfg.locks||{})}});
 }
+function tehranDateKey(timestamp=Math.floor(Date.now()/1000)) {
+  const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Tehran",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date(timestamp*1000));
+  const p=Object.fromEntries(parts.map(x=>[x.type,x.value]));
+  return p.year+"-"+p.month+"-"+p.day;
+}
+function tehranClock(timestamp=Math.floor(Date.now()/1000)) {
+  const parts=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Tehran",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date(timestamp*1000));
+  const p=Object.fromEntries(parts.map(x=>[x.type,x.value]));
+  return p.hour+":"+p.minute;
+}
+function faNumber(value) { return Number(value||0).toLocaleString("fa-IR"); }
+function statsKeyboard(period="day") {
+  const options=[["day","امروز"],["week","۷ روز"],["month","۳۰ روز"],["all","کل عمر"]];
+  return {inline_keyboard:[options.map(([key,label])=>({text:(period===key?"🔹 ":"")+label,callback_data:"p:stats:"+key})),[{text:"🔄 بروزرسانی",callback_data:"p:stats:"+period},{text:"⬅️ بازگشت",callback_data:"p:folder:reports"}]]};
+}
+async function buildGroupStatsText(env,chatId,period="day") {
+  const today=tehranDateKey(),days=period==="week"?7:period==="month"?30:1;
+  const start=new Date(Date.parse(today+"T00:00:00Z")-(days-1)*86400000).toISOString().slice(0,10);
+  let totals,top;
+  if(period==="all") {
+    totals=await env.DB.prepare("SELECT COALESCE(SUM(messages),0) AS messages,COUNT(*) AS users FROM group_stats WHERE chat_id=?").bind(String(chatId)).first();
+    top=await env.DB.prepare("SELECT s.user_id,s.messages,COALESCE(u.first_name,'') AS first_name,COALESCE(u.last_name,'') AS last_name,COALESCE(u.username,'') AS username FROM group_stats s LEFT JOIN group_users u ON u.chat_id=s.chat_id AND u.user_id=s.user_id WHERE s.chat_id=? ORDER BY s.messages DESC LIMIT 10").bind(String(chatId)).all();
+  } else {
+    const clause=period==="day"?"day=?":"day>=?";
+    totals=await env.DB.prepare("SELECT COALESCE(SUM(messages),0) AS messages,COUNT(DISTINCT user_id) AS users FROM group_daily_stats WHERE chat_id=? AND "+clause).bind(String(chatId),period==="day"?today:start).first();
+    top=await env.DB.prepare("SELECT d.user_id,SUM(d.messages) AS messages,COALESCE(u.first_name,'') AS first_name,COALESCE(u.last_name,'') AS last_name,COALESCE(u.username,'') AS username FROM group_daily_stats d LEFT JOIN group_users u ON u.chat_id=d.chat_id AND u.user_id=d.user_id WHERE d.chat_id=? AND "+clause+" GROUP BY d.user_id ORDER BY messages DESC LIMIT 10").bind(String(chatId),period==="day"?today:start).all();
+  }
+  const labels={day:"امروز",week:"۷ روز اخیر",month:"۳۰ روز اخیر",all:"کل عمر گروه"};
+  const lines=(top.results||[]).map((u,i)=>{
+    const name=[u.first_name,u.last_name].filter(Boolean).join(" ")||(u.username?"@"+u.username:"عضو گروه");
+    return (i+1)+". <a href=\"tg://user?id="+escapeHtml(u.user_id)+"\">"+escapeHtml(name)+"</a> — <b>"+faNumber(u.messages)+"</b> پیام";
+  });
+  return "📊 <b>آمار و فعالیت گروه</b>\n🗓 بازه: <b>"+labels[period]+"</b>\n💬 مجموع پیام‌ها: <b>"+faNumber(totals?.messages)+"</b>\n👥 اعضای فعال: <b>"+faNumber(totals?.users)+"</b>\n\n🏆 <b>فعال‌ترین اعضا</b>\n"+(lines.length?lines.join("\n"):"هنوز آماری برای این بازه ثبت نشده است.")+(period==="day"?"\n\n<i>زمان محاسبه: تهران</i>":"");
+}
 async function showStats(env,chatId,reply) {
-  const totals=await env.DB.prepare("SELECT COALESCE(SUM(messages),0) AS messages,COUNT(*) AS users FROM group_stats WHERE chat_id=?").bind(String(chatId)).first();
-  const top=await env.DB.prepare("SELECT user_id,messages FROM group_stats WHERE chat_id=? ORDER BY messages DESC LIMIT 5").bind(String(chatId)).all();
-  const lines=(top.results||[]).map((r,i)=>(i+1)+". <a href=\"tg://openmessage?user_id="+r.user_id+"\">"+r.user_id+"</a> — "+r.messages+" پیام");
-  return reply("📊 آمار گروه\n\nتعداد پیام‌های ثبت‌شده: "+(totals?.messages||0)+"\nکاربران فعال ثبت‌شده: "+(totals?.users||0)+(lines.length?"\n\nفعال‌ترین اعضا:\n"+lines.join("\n"):"\n\nهنوز آماری ثبت نشده است."),{parse_mode:"HTML"});
+  return reply(await buildGroupStatsText(env,chatId,"day"),{parse_mode:"HTML",reply_markup:statsKeyboard("day")});
 }
 async function trackModeration(env,chatId,user,kind,active=true,reason=null,expiresAt=null){if(!user?.id)return;await env.DB.prepare("INSERT INTO moderation_records(chat_id,user_id,username,first_name,last_name,kind,reason,expires_at,active,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(chat_id,user_id,kind) DO UPDATE SET username=excluded.username,first_name=excluded.first_name,last_name=excluded.last_name,reason=excluded.reason,expires_at=excluded.expires_at,active=excluded.active,updated_at=excluded.updated_at").bind(String(chatId),String(user.id),user.username||null,user.first_name||"",user.last_name||"",kind,reason,expiresAt,active?1:0,Math.floor(Date.now()/1000)).run();}
 async function moderationListText(env,chatId,kind){const labels={mute:"سکوت‌شده‌ها",restriction:"محدودیت‌ها",ban:"بن‌شده‌ها"},r=await env.DB.prepare("SELECT user_id,username,first_name,last_name,reason,expires_at FROM moderation_records WHERE chat_id=? AND kind=? AND active=1 ORDER BY updated_at DESC LIMIT 50").bind(String(chatId),kind).all(),lines=["📋 <b>"+labels[kind]+"</b>"];if(!r.results?.length)lines.push("فعلاً مورد فعالی در این فهرست ثبت نشده است.");for(const u of r.results||[]){const name=[u.first_name,u.last_name].filter(Boolean).join(" ")||u.username||"عضو گروه";lines.push("• <a href=\"tg://user?id="+escapeHtml(u.user_id)+"\">"+escapeHtml(name)+"</a>"+(u.username?" (@"+escapeHtml(u.username)+")":"")+(u.reason?"\n  دلیل: "+escapeHtml(u.reason):"")+(u.expires_at?"\n  پایان: "+new Date(Number(u.expires_at)*1000).toLocaleString("fa-IR"):""));}return lines.join("\n");}
@@ -1298,7 +1330,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       return true;
     } else if(data.startsWith("p:tool:")) {
       const parts=data.split(":"),tool=parts[2],section=parts[3];
-      const routes={locks:"p:locks",auto_responses:"ar:list",group_stats:"p:stats",nsfw_review:"p:feature:nsfw_review:smart",dump:"p:dumpinfo",size:"p:sizeinfo",schedule:"p:scheduleinfo",rules:"p:rulesinfo",channel:"p:channelinfo",audit_channel:"p:loginfo",warn_policy:"p:warnpolicy",vip_manager:"p:vipinfo",moderation_history:"p:historyinfo",required_join:"p:join:home",game_spin:"p:gamesinfo",game_arena:"p:gamesinfo",game_quiz:"p:gamesinfo",game_word:"p:gamesinfo",game_dice:"p:gamesinfo",game_timer:"p:gamesinfo",game_slot:"p:gamesinfo"};
+      const routes={locks:"p:locks",auto_responses:"ar:list",group_stats:"p:stats",dailyreport:"p:reports",nsfw_review:"p:feature:nsfw_review:smart",dump:"p:dumpinfo",size:"p:sizeinfo",schedule:"p:scheduleinfo",rules:"p:rulesinfo",channel:"p:channelinfo",audit_channel:"p:loginfo",warn_policy:"p:warnpolicy",vip_manager:"p:vipinfo",moderation_history:"p:historyinfo",required_join:"p:join:home",game_spin:"p:gamesinfo",game_arena:"p:gamesinfo",game_quiz:"p:gamesinfo",game_word:"p:gamesinfo",game_dice:"p:gamesinfo",game_timer:"p:gamesinfo"};
       const target=routes[tool];
       if(target==="p:locks"){await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🔐 <b>تنظیم قفل انواع پیام</b>\nروی هر مورد بزن تا مجوز ارسال تغییر کند.",parse_mode:"HTML",reply_markup:locksKeyboard(cfg)});}
       else if(target==="ar:list"){const rows=await env.DB.prepare("SELECT id,trigger_word,response_type,enabled FROM auto_responses WHERE chat_id=? ORDER BY id DESC LIMIT 20").bind(String(chatId)).all();const keyboard=[];for(const row of rows.results||[])keyboard.push([{text:(Number(row.enabled)?"🟢 ":"⚪ ")+String(row.trigger_word).slice(0,24)+" · "+row.response_type,callback_data:"ar:toggle:"+row.id},{text:"🗑",callback_data:"ar:delete:"+row.id}]);keyboard.push([{text:"➕ افزودن پاسخ",callback_data:"ar:add"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:"+section}]);await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"💬 <b>پاسخ خودکار</b>\n\nبرای فعال/غیرفعال‌کردن روی ردیف بزن؛ برای حذف از 🗑 استفاده کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});}
