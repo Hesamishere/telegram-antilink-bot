@@ -266,7 +266,7 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS auto_delete_messages (chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,delete_at INTEGER NOT NULL,PRIMARY KEY(chat_id,message_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS group_daily_stats (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,day TEXT NOT NULL,messages INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(chat_id,user_id,day))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS active_word_games (chat_id TEXT PRIMARY KEY,word TEXT NOT NULL,created_at INTEGER NOT NULL)"),
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS quiet_timer_games (chat_id TEXT PRIMARY KEY,duration_seconds INTEGER NOT NULL,creator_id TEXT NOT NULL,creator_name TEXT NOT NULL,last_user_id TEXT,last_user_name TEXT,last_username TEXT,last_message_at INTEGER,status TEXT NOT NULL DEFAULT 'active',created_at INTEGER NOT NULL,finished_at INTEGER)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS quiet_timer_games (chat_id TEXT PRIMARY KEY,duration_seconds INTEGER NOT NULL,creator_id TEXT NOT NULL,creator_name TEXT NOT NULL,last_user_id TEXT,last_user_name TEXT,last_username TEXT,last_message_at INTEGER,status TEXT NOT NULL DEFAULT 'active',created_at INTEGER NOT NULL,finished_at INTEGER,prompt_message_id INTEGER)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS nsfw_review_events (id INTEGER PRIMARY KEY AUTOINCREMENT,chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,user_id TEXT NOT NULL,category TEXT NOT NULL,confidence INTEGER NOT NULL,label TEXT NOT NULL,review_status TEXT NOT NULL DEFAULT 'pending',created_at INTEGER NOT NULL,UNIQUE(chat_id,message_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS nsfw_feedback_stats (chat_id TEXT NOT NULL,category TEXT NOT NULL,confirmed_count INTEGER NOT NULL DEFAULT 0,false_positive_count INTEGER NOT NULL DEFAULT 0,updated_at INTEGER NOT NULL,PRIMARY KEY(chat_id,category))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS nsfw_missed_events (chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,category TEXT NOT NULL,reported_by TEXT NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(chat_id,message_id))"),
@@ -1574,9 +1574,11 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       const duration=parseQuietDuration(cleanArgs);
       if(duration===null) return reply("زمان نامعتبر است. نمونه: /set timer 5m یا /set timer 2h (حداقل ۱ دقیقه، حداکثر ۷ روز).");
       const now=Math.floor(Date.now()/1000);
-      await env.DB.prepare("INSERT INTO quiet_timer_games(chat_id,duration_seconds,creator_id,creator_name,last_user_id,last_user_name,last_username,last_message_at,status,created_at,finished_at) VALUES(?,?,?,?,NULL,NULL,NULL,NULL,'active',?,NULL) ON CONFLICT(chat_id) DO UPDATE SET duration_seconds=excluded.duration_seconds,creator_id=excluded.creator_id,creator_name=excluded.creator_name,last_user_id=NULL,last_user_name=NULL,last_username=NULL,last_message_at=NULL,status='active',created_at=excluded.created_at,finished_at=NULL").bind(String(chatId),duration,String(msg.from.id),[msg.from.first_name,msg.from.last_name].filter(Boolean).join(" ")||"سازنده بازی",now).run();
+      await env.DB.prepare("INSERT INTO quiet_timer_games(chat_id,duration_seconds,creator_id,creator_name,last_user_id,last_user_name,last_username,last_message_at,status,created_at,finished_at,prompt_message_id) VALUES(?,?,?,?,NULL,NULL,NULL,NULL,'active',?,NULL,NULL) ON CONFLICT(chat_id) DO UPDATE SET duration_seconds=excluded.duration_seconds,creator_id=excluded.creator_id,creator_name=excluded.creator_name,last_user_id=NULL,last_user_name=NULL,last_username=NULL,last_message_at=NULL,status='active',created_at=excluded.created_at,finished_at=NULL,prompt_message_id=NULL").bind(String(chatId),duration,String(msg.from.id),[msg.from.first_name,msg.from.last_name].filter(Boolean).join(" ")||"سازنده بازی",now).run();
       const label=duration%3600===0?(duration/3600)+" ساعت":(duration/60)+" دقیقه";
-      return reply("⏳ <b>بازی سکوت شروع شد!</b>\n\nهر بار که عضوی پیام بدهد، زمان از نو محاسبه می‌شود. اگر بعد از آخرین پیام به مدت <b>"+label+"</b> هیچ پیامی ارسال نشود، همان کاربر برنده می‌شود و گروه قفل خواهد شد.\n\nبرای پایان بازی، ادمین می‌تواند /unlock را بزند.",{parse_mode:"HTML"});
+      const sent=await reply("⏳ <b>بازی سکوت شروع شد!</b>\n\nهر بار که عضوی پیام بدهد، زمان از نو محاسبه می‌شود. اگر بعد از آخرین پیام به مدت <b>"+label+"</b> هیچ پیامی ارسال نشود، همان کاربر برنده می‌شود و گروه قفل خواهد شد.",{parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"⏹ اتمام بازی",callback_data:"quiet:end:"+now}]]}});
+      if(sent?.message_id) await env.DB.prepare("UPDATE quiet_timer_games SET prompt_message_id=? WHERE chat_id=? AND created_at=? AND status='active'").bind(Number(sent.message_id),String(chatId),now).run();
+      return sent;
     }
     case "lock":
       cfg.locks={can_send_messages:false,can_send_audios:false,can_send_documents:false,can_send_photos:false,can_send_videos:false,can_send_video_notes:false,can_send_voice_notes:false,can_send_polls:false,can_send_other_messages:false,can_add_web_page_previews:false,can_invite_users:false};
@@ -3076,6 +3078,27 @@ async function processUpdate(env,ctx,update,webhookUrl) {
     if(!(await isRequiredChannelMember(env,q.from.id))) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"ابتدا عضو کانال اصلی شو.",show_alert:true});
       await promptRequiredChannel(env,q.message.chat.id);
+      return;
+    }
+  }
+  if(update.callback_query?.message?.chat?.type==="group" || update.callback_query?.message?.chat?.type==="supergroup") {
+    const q=update.callback_query;
+    const match=String(q.data||"").match(/^quiet:end:(\d+)$/);
+    if(match) {
+      const chatId=String(q.message.chat.id), startedAt=Number(match[1]);
+      if(!(await isAdmin(env,chatId,q.from.id))) {
+        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط ادمین‌های گروه می‌توانند بازی را تمام کنند.",show_alert:true});
+        return;
+      }
+      const game=await env.DB.prepare("SELECT prompt_message_id FROM quiet_timer_games WHERE chat_id=? AND status='active' AND created_at=?").bind(chatId,startedAt).first();
+      if(!game || Number(game.prompt_message_id)!==Number(q.message.message_id)) {
+        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این بازی دیگر فعال نیست.",show_alert:true});
+        return;
+      }
+      await env.DB.prepare("UPDATE quiet_timer_games SET status='cancelled',finished_at=? WHERE chat_id=? AND status='active' AND created_at=?").bind(Math.floor(Date.now()/1000),chatId,startedAt).run();
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"بازی با موفقیت تمام شد."});
+      await tg(env,"editMessageReplyMarkup",{chat_id:chatId,message_id:q.message.message_id,reply_markup:{inline_keyboard:[]}});
+      await send(env,chatId,"⏹ <b>بازی سکوت توسط ادمین متوقف شد.</b>",{parse_mode:"HTML"});
       return;
     }
   }
