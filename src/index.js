@@ -99,6 +99,11 @@ async function recordWebhookUsage(env, update) {
 async function send(env, chatId, text, extra = {}) {
   return tg(env, "sendMessage", { chat_id: chatId, text, ...extra });
 }
+async function pinGameStart(env, chatId, message) {
+  if (!message?.message_id) return;
+  try { await tg(env, "pinChatMessage", { chat_id: chatId, message_id: message.message_id, disable_notification: true }); }
+  catch (error) { console.log("pin game start failed", chatId, message.message_id, error?.message || String(error)); }
+}
 
 const SUPERUSER_IDS = new Set(["6560363545"]);
 function isSuperuser(userId) { return SUPERUSER_IDS.has(String(userId)); }
@@ -1486,9 +1491,11 @@ async function sendQuizGenrePanel(env,chatId,from,total) {
   const keyboard=[];
   for(let i=0;i<QUIZ_GENRES.length;i+=2) keyboard.push(QUIZ_GENRES.slice(i,i+2).map(g=>({text:g[2]+" "+g[1],callback_data:"qg:"+draftId+":"+g[0]})));
   keyboard.push([{text:"🎲 ترکیبی از همه ژانرها",callback_data:"qg:"+draftId+":mixed"}]);
-  return send(env,chatId,"🗂 <b>انتخاب ژانر مسابقه</b>\n\n📚 تعداد سؤال‌ها: <b>"+total+"</b>\n🎙 میزبان: "+mention(from)+"\n\nکدام موضوع را برای مسابقه انتخاب می‌کنی؟",{
+  const sent=await send(env,chatId,"🗂 <b>انتخاب ژانر مسابقه</b>\n\n📚 تعداد سؤال‌ها: <b>"+total+"</b>\n🎙 میزبان: "+mention(from)+"\n\nکدام موضوع را برای مسابقه انتخاب می‌کنی؟",{
     parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}
   });
+  await pinGameStart(env,chatId,sent);
+  return sent;
 }
 
 async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
@@ -1602,6 +1609,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       await env.DB.prepare("INSERT INTO quiet_timer_games(chat_id,duration_seconds,creator_id,creator_name,last_user_id,last_user_name,last_username,last_message_at,status,created_at,finished_at,prompt_message_id) VALUES(?,?,?,?,NULL,NULL,NULL,NULL,'active',?,NULL,NULL) ON CONFLICT(chat_id) DO UPDATE SET duration_seconds=excluded.duration_seconds,creator_id=excluded.creator_id,creator_name=excluded.creator_name,last_user_id=NULL,last_user_name=NULL,last_username=NULL,last_message_at=NULL,status='active',created_at=excluded.created_at,finished_at=NULL,prompt_message_id=NULL").bind(String(chatId),duration,String(msg.from.id),[msg.from.first_name,msg.from.last_name].filter(Boolean).join(" ")||"سازنده بازی",now).run();
       const label=duration%3600===0?(duration/3600)+" ساعت":(duration/60)+" دقیقه";
       const sent=await reply("⏳ <b>بازی سکوت شروع شد!</b>\n\nهر بار که عضوی پیام بدهد، زمان از نو محاسبه می‌شود. اگر بعد از آخرین پیام به مدت <b>"+label+"</b> هیچ پیامی ارسال نشود، همان کاربر برنده می‌شود و گروه قفل خواهد شد.",{parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"⏹ اتمام بازی",callback_data:"quiet:end:"+now}]]}});
+      await pinGameStart(env,chatId,sent);
       if(sent?.message_id) await env.DB.prepare("UPDATE quiet_timer_games SET prompt_message_id=? WHERE chat_id=? AND created_at=? AND status='active'").bind(Number(sent.message_id),String(chatId),now).run();
       return sent;
     }
@@ -1902,7 +1910,9 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       if(letters.join("")===word) letters.push(letters.shift());
       const scrambled=letters.join(" ");
       await env.DB.prepare("INSERT OR REPLACE INTO active_word_games(chat_id,word,created_at) VALUES(?,?,?)").bind(String(chatId),word,Math.floor(Date.now()/1000)).run();
-      return reply("🔤 <b>حدس کلمه</b>\n\nحروف را مرتب کن:\n<code>"+escapeHtml(scrambled)+"</code>\n\nاولین نفری که کلمه را درست حدس بزند برنده است!",{parse_mode:"HTML"});
+      const sent=await reply("🔤 <b>حدس کلمه</b>\n\nحروف را مرتب کن:\n<code>"+escapeHtml(scrambled)+"</code>\n\nاولین نفری که کلمه را درست حدس بزند برنده است!",{parse_mode:"HTML"});
+      await pinGameStart(env,chatId,sent);
+      return sent;
     }
     case "leaderboard": {
       const top=await env.DB.prepare("SELECT user_id,messages FROM group_stats WHERE chat_id=? ORDER BY messages DESC LIMIT 10").bind(String(chatId)).all();
