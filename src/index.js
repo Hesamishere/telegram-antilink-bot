@@ -3785,7 +3785,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
       }
       if(panelPending.action==="sumdice_setup") {
         const target=await commandTarget(env,{...msg,reply_to_message:null});
-        const rawCount=msg.text.trim().match(/(?:^|\\s)(\\d{1,2})\\s*$/);
+        const rawCount=msg.text.trim().match(/(?:^|\s)(\d{1,2})\s*$/);
         const count=rawCount?Number(rawCount[1]):1;
         if(!target?.id||target.is_bot||String(target.id)===String(msg.from.id)) return send(env,msg.chat.id,"حریف معتبر پیدا نشد. منشن یک عضو دیگر گروه کن؛ مثال: @username 3");
         if(!Number.isInteger(count)||count<1||count>10) return send(env,msg.chat.id,"تعداد تاس باید بین ۱ تا ۱۰ باشد.");
