@@ -94,6 +94,8 @@ async function createDiceGame(env, msg, target, count = 1, resultChannelId = nul
     "INSERT INTO dice_games(id,chat_id,target_id,target_name,creator_id,creator_name,rounds_total,current_round,status,message_id,vote,wins,losses,history_json,last_roll_message_id,channel_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,1,'active',?,NULL,0,0,'[]',NULL,?,?,?)"
   ).bind(id, game.chat_id, game.target_id, game.target_name, game.creator_id, game.creator_name,
     count, Number(sent.message_id), resultChannelId ? String(resultChannelId) : null, now(), now()).run();
+  try { await tg(env, "pinChatMessage", { chat_id: msg.chat.id, message_id: sent.message_id, disable_notification: true }); }
+  catch (error) { console.log("pin dice game failed", error?.message || String(error)); }
   return sent;
 }
 
