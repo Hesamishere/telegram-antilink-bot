@@ -68,6 +68,8 @@ export async function createChannelWheelSession(env, chatId, apiOrigin) {
     parse_mode: "HTML",
     reply_markup: keyboard
   });
+  try { await telegram(env, "pinChatMessage", { chat_id: chatId, message_id: announcement.message_id, disable_notification: true }); }
+  catch (error) { console.log("pin channel wheel failed", error?.message || String(error)); }
   await env.DB.prepare("UPDATE wheel_sessions SET announcement_message_id=? WHERE id=?")
     .bind(announcement.message_id, id).run();
   return { id, link };
@@ -91,6 +93,8 @@ export async function createWheelSession(env, chatId, creator, apiOrigin, privat
   const announcement = await telegram(env, "sendMessage", {
     chat_id: chatId, text: groupText, parse_mode: "HTML", reply_markup: keyboard
   });
+  try { await telegram(env, "pinChatMessage", { chat_id: chatId, message_id: announcement.message_id, disable_notification: true }); }
+  catch (error) { console.log("pin wheel start failed", error?.message || String(error)); }
   await env.DB.prepare("UPDATE wheel_sessions SET announcement_message_id=? WHERE id=?")
     .bind(announcement.message_id, id).run();
 
