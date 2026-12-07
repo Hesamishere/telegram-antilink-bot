@@ -703,7 +703,7 @@ const PANEL_CATEGORIES = {
   join:{title:"🚪 عضویت اجباری",description:"🟪 تنظیم مستقل کانال الزامی برای اعضای گروه",items:[["📢 تنظیم عضویت اجباری","required_join"]]},
   smart:{title:"🧠 بررسی هوشمند مدیا",description:"🟧 بررسی مدیا و تنظیم نحوه برخورد",items:[["🧠 بررسی عکس و مدیا","nsfw_review"]]},
   reports:{title:"📊 گزارش و آمار",description:"🟦 رتبه‌بندی اعضا، بازه‌های زمانی و گزارش خودکار",items:[["📈 آمار و برترین اعضا","group_stats"],["🌙 گزارش خودکار شبانه","dailyreport"],["🧾 کانال گزارش مدیریتی","audit_channel"]]},
-  games:{title:"🎮 بازی‌ها و سرگرمی",description:"🟣 مدیریت بازی‌ها و مسابقات گروه",items:[["🎡 گردونه Spin","game_spin"],["⚔️ Arena","game_arena"],["🧩 مسابقه کوییز","game_quiz"],["🔤 حدس کلمه","game_word"],["🎲 تاس و مجموع تاس","game_dice"],["⏳ بازی سکوت","game_timer"]]},
+
   tools:{title:"🧰 ابزارهای مدیریتی",description:"🟩 قفل‌ها، آرشیو و ابزارهای گروه",items:[["🔒 قفل انواع پیام","locks"],["💬 پاسخ خودکار","auto_responses"],["📦 آرشیو پیام‌ها","dump"],["📏 اطلاعات مدیا","size"],["🗓️ زمان‌بندی پیام","schedule"],["📜 قوانین گروه","rules"],["📣 کانال متصل","channel"]]}
 };
 const PANEL_FEATURES = {
@@ -1320,6 +1320,10 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     } else if(data.startsWith("p:folder:")) {
       const section=data.slice(9);
       if(!PANEL_CATEGORIES[section]) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"دسته‌بندی نامعتبر است.",show_alert:true}); return true; }
+      if(section==="games") {
+        await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🎮 <b>بازی‌ها</b>\nهر بازی را مستقیم از دکمهٔ مربوط به خودش اجرا کن.",parse_mode:"HTML",reply_markup:panelKeyboard(cfg)});
+        await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
+      }
       const cat=PANEL_CATEGORIES[section];
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:cat.title+"\n"+cat.description+"\nیک قابلیت را انتخاب کن:",parse_mode:"HTML",reply_markup:panelKeyboard(cfg,section)});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
@@ -1469,7 +1473,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       const target=routes[tool];
       if(target==="p:locks"){await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🔐 <b>تنظیم قفل انواع پیام</b>\nروی هر مورد بزن تا مجوز ارسال تغییر کند.",parse_mode:"HTML",reply_markup:locksKeyboard(cfg)});}
       else if(target==="ar:list"){const rows=await env.DB.prepare("SELECT id,trigger_word,response_type,enabled FROM auto_responses WHERE chat_id=? ORDER BY id DESC LIMIT 20").bind(String(chatId)).all();const keyboard=[];for(const row of rows.results||[])keyboard.push([{text:(Number(row.enabled)?"🟢 ":"⚪ ")+String(row.trigger_word).slice(0,24)+" · "+row.response_type,callback_data:"ar:toggle:"+row.id},{text:"🗑",callback_data:"ar:delete:"+row.id}]);keyboard.push([{text:"➕ افزودن پاسخ",callback_data:"ar:add"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:"+section}]);await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"💬 <b>پاسخ خودکار</b>\n\nبرای فعال/غیرفعال‌کردن روی ردیف بزن؛ برای حذف از 🗑 استفاده کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});}
-      else if(target==="p:gamesinfo"){await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🎮 <b>بازی‌ها مستقیماً از داشبورد اجرا می‌شوند.</b>\nبرای بازگشت از دکمهٔ زیر استفاده کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"⬅️ بازگشت به داشبورد",callback_data:"p:home"}]]}});}
+      else if(target==="p:gamesinfo"){await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🎮 <b>برای اجرای بازی از دکمهٔ همان بازی در داشبورد استفاده کن.</b>",parse_mode:"HTML",reply_markup:panelKeyboard(cfg)});}
       else if(["p:join:home","p:stats","p:reports","p:loginfo","p:warnpolicy","p:channelinfo","p:rulesinfo","p:historyinfo","p:vipinfo","p:scheduleinfo","p:sizeinfo","p:dumpinfo"].includes(target) || String(target||"").startsWith("p:feature:") || String(target||"").startsWith("p:game:")) { q.data=target; return await handleFeatureCallback(env,{callback_query:q},webhookUrl); }
       else {const messages={group_stats:"آمار گروه از بخش /stats نیز در دسترس است.",dump:"برای دریافت آرشیو پیام‌ها از دستور /dump استفاده کن؛ دسترسی این ابزار محدود به Sudo است.",size:"برای مشاهده مشخصات مدیا، روی پیام موردنظر ریپلای و /size را اجرا کن.",schedule:"برای زمان‌بندی پیام از /schedule استفاده کن.",rules:"تنظیم قوانین با /setrules و نمایش آن با /rules انجام می‌شود.",channel:"اتصال کانال با /setchannel انجام می‌شود.",audit_channel:"کانال گزارش با /setlog تنظیم می‌شود.",warn_policy:"سیاست اخطار از /warnsettings قابل تنظیم است.",vip_manager:"مدیریت اعضای ویژه با /vip و /unvip انجام می‌شود.",moderation_history:"فهرست سکوت، محدودیت و بن از بخش مدیریت گروه قابل مشاهده است."};await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:messages[tool]||"این بخش هنوز به پنل عملیاتی متصل نشده است.",show_alert:true});return true;}
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
