@@ -5,7 +5,6 @@ const NAMES = { bar: "BAR", grape: "🍇🍇🍇", lemon: "🍋🍋🍋", "777":
 const MEDALS = ["🥇", "🥈", "🥉"];
 
 const ADMIN_ONLY = true;
-const MAX_LIMIT = 50;
 const ANIMATION_MS = 2500;
 
 async function tg(env, method, payload = {}) {
@@ -128,7 +127,11 @@ async function startGame(env, msg, rest) {
     countStr = arg;
   }
   if (target !== "all" && !(target in JACKPOTS)) return send(env, chatId, HELP, msg.message_id);
-  const max = Math.min(Math.max(parseInt(countStr, 10) || 1, 1), MAX_LIMIT);
+  const requestedWinners = countStr === undefined ? 1 : Number(countStr);
+  if (!Number.isSafeInteger(requestedWinners) || requestedWinners < 1) {
+    return send(env, chatId, "تعداد برنده‌ها باید یک عدد صحیح بزرگ‌تر از صفر باشد.", msg.message_id);
+  }
+  const max = requestedWinners;
   await env.DB.prepare("UPDATE slot_games SET status='cancelled' WHERE chat_id=? AND status='open'")
     .bind(String(chatId)).run();
   await env.DB.prepare(
