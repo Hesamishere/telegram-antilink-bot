@@ -722,6 +722,7 @@ const PANEL_ACTIONS = [
 ];
 function panelFeatureEnabled(cfg,key) {
   if(key==="nsfw_review") return cfg.nsfw_review===true;
+  if(key==="welcome") return cfg.welcome!==false;
   return cfg[key]===true;
 }
 function panelKeyboard(cfg, section=null, feature=null) {
