@@ -700,7 +700,7 @@ const PANEL_CATEGORIES = {
   join:{title:"🚪 عضویت اجباری",description:"🟪 تنظیم مستقل کانال الزامی برای اعضای گروه",items:[["📢 تنظیم عضویت اجباری","required_join"]]},
   smart:{title:"🧠 بررسی هوشمند مدیا",description:"🟧 بررسی مدیا و تنظیم نحوه برخورد",items:[["🧠 بررسی عکس و مدیا","nsfw_review"]]},
   reports:{title:"📊 گزارش و آمار",description:"🟦 گزارش عملکرد، رویدادها و فعالیت گروه",items:[["📅 گزارش روزانه","dailyreport"],["📈 آمار گروه","group_stats"],["🧾 کانال گزارش","audit_channel"]]},
-  games:{title:"🎮 بازی‌ها و سرگرمی",description:"🟣 مدیریت بازی‌ها و مسابقات گروه",items:[["🎡 گردونه Spin","game_spin"],["⚔️ Arena","game_arena"],["🧩 مسابقه کوییز","game_quiz"],["🔤 حدس کلمه","game_word"],["🎲 تاس و مجموع تاس","game_dice"],["⏳ بازی سکوت","game_timer"],["🎰 اسلات","game_slot"]]},
+  games:{title:"🎮 بازی‌ها و سرگرمی",description:"🟣 مدیریت بازی‌ها و مسابقات گروه",items:[["🎡 گردونه Spin","game_spin"],["⚔️ Arena","game_arena"],["🧩 مسابقه کوییز","game_quiz"],["🔤 حدس کلمه","game_word"],["🎲 تاس و مجموع تاس","game_dice"],["⏳ بازی سکوت","game_timer"]]},
   tools:{title:"🧰 ابزارهای مدیریتی",description:"🟩 قفل‌ها، آرشیو و ابزارهای گروه",items:[["🔒 قفل انواع پیام","locks"],["💬 پاسخ خودکار","auto_responses"],["📦 آرشیو پیام‌ها","dump"],["📏 اطلاعات مدیا","size"],["🗓️ زمان‌بندی پیام","schedule"],["📜 قوانین گروه","rules"],["📣 کانال متصل","channel"]]}
 };
 const PANEL_FEATURES = {
