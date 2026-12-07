@@ -41,6 +41,8 @@ async function createSession(env,chatId,creator,origin,channel=false) {
     ? "🏟️ <b>Arena جدید ساخته شد!</b>\n\n"+esc(title)+"\nادمین کانال با باز کردن Arena مدیریت بازی را در اختیار می‌گیرد. همه اعضا می‌توانند بازی را زنده تماشا کنند."
     : "🏟️ <b>Arena جدید ساخته شد!</b>\n\nسازنده: <b>"+esc(creatorName)+"</b>\nپلیرها را اضافه کن و بازی را شروع کن؛ بقیه اعضا می‌توانند حرکت توپ را زنده ببینند.";
   const message=await tg(env,"sendMessage",{chat_id:chatId,text,parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"🏟️ باز کردن Arena زنده",url:link}]]}});
+  try { await tg(env,"pinChatMessage",{chat_id:chatId,message_id:message.message_id,disable_notification:true}); }
+  catch(error) { console.log("pin arena start failed",error?.message||String(error)); }
   await env.DB.prepare("UPDATE arena_sessions SET announcement_message_id=? WHERE id=?").bind(message.message_id,id).run();
   return {id,link};
 }
