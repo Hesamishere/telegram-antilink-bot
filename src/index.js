@@ -1105,7 +1105,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       const max=Number(available?.n||0),counts=[5,10,15,20,30,50].filter(n=>n<=max),keyboard=[];
       for(let j=0;j<counts.length;j+=2) keyboard.push(counts.slice(j,j+2).map(n=>({text:"📝 "+n+" سؤال",callback_data:"pqc:"+draftId+":"+n})));
       keyboard.push([{text:"🎲 انتخاب ژانر ترکیبی",callback_data:"qg:"+draftId+":mixed"}],[{text:"⬅️ بازگشت به ژانرها",callback_data:"pqc:"+draftId+":back"}]);
-      await tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:"⚠️ <b>تعداد سؤال برای این ژانر کافی نیست.</b>\\n\\nدر این ژانر فعلاً <b>"+max+"</b> سؤال موجود است. تعداد کمتری انتخاب کن یا ژانر ترکیبی را بزن.",parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});
+      await tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:"⚠️ <b>تعداد سؤال برای این ژانر کافی نیست.</b>\n\nدر این ژانر فعلاً <b>"+max+"</b> سؤال موجود است. تعداد کمتری انتخاب کن یا ژانر ترکیبی را بزن.",parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"تعداد سؤال‌ها را تغییر بده.",show_alert:true}); return true;
     }
     await env.DB.prepare("DELETE FROM quiz_drafts WHERE id=?").bind(draftId).run();
@@ -1532,7 +1532,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="p:reports") {
       const time=cfg.daily_report_time||"23:00";
-      const text="🌙 <b>گزارش خودکار گروه</b>\\n\\nوضعیت: <b>"+(cfg.dailyreport===true?"🟢 فعال":"⚪ خاموش")+"</b>\\nساعت ارسال: <b>"+time+"</b> به وقت تهران\\n\\nگزارش شامل تعداد پیام‌ها، اعضای فعال و ۱۰ عضو برتر روز است.";
+      const text="🌙 <b>گزارش خودکار گروه</b>\n\nوضعیت: <b>"+(cfg.dailyreport===true?"🟢 فعال":"⚪ خاموش")+"</b>\nساعت ارسال: <b>"+time+"</b> به وقت تهران\n\nگزارش شامل تعداد پیام‌ها، اعضای فعال و ۱۰ عضو برتر روز است.";
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text,parse_mode:"HTML",reply_markup:{inline_keyboard:[
         [{text:cfg.dailyreport===true?"🔴 خاموش‌کردن گزارش":"🟢 روشن‌کردن گزارش",callback_data:"p:report:toggle"}],
         [{text:"۲۱:۰۰",callback_data:"p:report:time:21:00"},{text:"۲۲:۰۰",callback_data:"p:report:time:22:00"}],
@@ -1544,7 +1544,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     } else if(data==="p:report:toggle") {
       cfg.dailyreport=cfg.dailyreport!==true; if(!cfg.daily_report_time) cfg.daily_report_time="23:00"; await saveConfig(env,chatId,cfg);
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:cfg.dailyreport?"گزارش خودکار فعال شد.":"گزارش خودکار خاموش شد."});
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🌙 <b>گزارش خودکار گروه</b>\\n\\nوضعیت: <b>"+(cfg.dailyreport?"🟢 فعال":"⚪ خاموش")+"</b>\\nساعت ارسال: <b>"+cfg.daily_report_time+"</b> به وقت تهران",parse_mode:"HTML",reply_markup:{inline_keyboard:[
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🌙 <b>گزارش خودکار گروه</b>\n\nوضعیت: <b>"+(cfg.dailyreport?"🟢 فعال":"⚪ خاموش")+"</b>\nساعت ارسال: <b>"+cfg.daily_report_time+"</b> به وقت تهران",parse_mode:"HTML",reply_markup:{inline_keyboard:[
         [{text:cfg.dailyreport?"🔴 خاموش‌کردن گزارش":"🟢 روشن‌کردن گزارش",callback_data:"p:report:toggle"}],
         [{text:"۲۱:۰۰",callback_data:"p:report:time:21:00"},{text:"۲۲:۰۰",callback_data:"p:report:time:22:00"}],
         [{text:"۲۳:۰۰",callback_data:"p:report:time:23:00"},{text:"۰۰:۰۰",callback_data:"p:report:time:00:00"}],
@@ -1556,7 +1556,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"ساعت نامعتبر است.",show_alert:true}); return true; }
       cfg.daily_report_time=time; await saveConfig(env,chatId,cfg);
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"ساعت گزارش روی "+time+" ذخیره شد."});
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🌙 <b>گزارش خودکار گروه</b>\\n\\nوضعیت: <b>"+(cfg.dailyreport===true?"🟢 فعال":"⚪ خاموش")+"</b>\\nساعت ارسال: <b>"+time+"</b> به وقت تهران",parse_mode:"HTML",reply_markup:{inline_keyboard:[
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🌙 <b>گزارش خودکار گروه</b>\n\nوضعیت: <b>"+(cfg.dailyreport===true?"🟢 فعال":"⚪ خاموش")+"</b>\nساعت ارسال: <b>"+time+"</b> به وقت تهران",parse_mode:"HTML",reply_markup:{inline_keyboard:[
         [{text:cfg.dailyreport?"🔴 خاموش‌کردن گزارش":"🟢 روشن‌کردن گزارش",callback_data:"p:report:toggle"}],
         [{text:"۲۱:۰۰",callback_data:"p:report:time:21:00"},{text:"۲۲:۰۰",callback_data:"p:report:time:22:00"}],
         [{text:"۲۳:۰۰",callback_data:"p:report:time:23:00"},{text:"۰۰:۰۰",callback_data:"p:report:time:00:00"}],
@@ -1568,7 +1568,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       await env.DB.prepare("INSERT OR REPLACE INTO panel_input_pending(chat_id,user_id,action,prompt_message_id,created_at) VALUES(?,?,?,?,?)").bind(String(chatId),String(q.from.id),"report_time",String(prompt.message_id),Math.floor(Date.now()/1000)).run();
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"به پیام راهنما پاسخ بده."}); return true;
     } else if(data==="p:report:test") {
-      await send(env,chatId,"🌙 <b>گزارش آزمایشی</b>\\n\\n"+await buildGroupStatsText(env,chatId,"day"),{parse_mode:"HTML"});
+      await send(env,chatId,"🌙 <b>گزارش آزمایشی</b>\n\n"+await buildGroupStatsText(env,chatId,"day"),{parse_mode:"HTML"});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"گزارش آزمایشی ارسال شد."}); return true;
     } else if(data==="p:channelinfo") {
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📣 <b>کانال متصل گروه</b>\n\nوضعیت: <b>"+(cfg.channel?"🟢 متصل":"⚪ متصل نیست")+"</b>\nکانال: <b>"+escapeHtml(cfg.channel_username||"ثبت نشده")+"</b>\n\nاین کانال برای انتشار پست و بازی‌های کانالی استفاده می‌شود؛ عضویت اجباری در بخش جداگانه است.",parse_mode:"HTML",reply_markup:{inline_keyboard:[
@@ -1650,20 +1650,20 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       await sendHtmlDocument(env,q.from.id,dump.html,"antilink-dump-"+String(chatId)+".html","📦 آرشیو گروه · "+dump.count+" پیام");
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فایل آرشیو به پیوی ارسال شد."}); return true;
     } else if(data==="p:loginfo") {
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🧾 <b>کانال گزارش مدیریتی</b>\\n\\nوضعیت: <b>"+(cfg.audit_channel?"🟢 متصل":"⚪ متصل نیست")+"</b>\\nمقصد: <b>"+escapeHtml(cfg.audit_channel||"ثبت نشده")+"</b>",parse_mode:"HTML",reply_markup:{inline_keyboard:[
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🧾 <b>کانال گزارش مدیریتی</b>\n\nوضعیت: <b>"+(cfg.audit_channel?"🟢 متصل":"⚪ متصل نیست")+"</b>\nمقصد: <b>"+escapeHtml(cfg.audit_channel||"ثبت نشده")+"</b>",parse_mode:"HTML",reply_markup:{inline_keyboard:[
         [{text:"➕ تنظیم کانال گزارش",callback_data:"p:log:set"}],
         ...(cfg.audit_channel?[[{text:"🔴 قطع اتصال",callback_data:"p:log:off"}]]:[]),
         [{text:"⬅️ بازگشت",callback_data:"p:folder:reports"}]
       ]}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="p:log:set") {
-      const prompt=await send(env,chatId,"🧾 <b>تنظیم کانال گزارش مدیریتی</b>\\n\\nدر پاسخ به این پیام، آیدی کانال را بفرست؛ ربات باید در آن ادمین باشد.\\nمثال: <code>@ChannelUsername</code>",{parse_mode:"HTML",reply_markup:{force_reply:true,selective:true,input_field_placeholder:"@ChannelUsername"}});
+      const prompt=await send(env,chatId,"🧾 <b>تنظیم کانال گزارش مدیریتی</b>\n\nدر پاسخ به این پیام، آیدی کانال را بفرست؛ ربات باید در آن ادمین باشد.\nمثال: <code>@ChannelUsername</code>",{parse_mode:"HTML",reply_markup:{force_reply:true,selective:true,input_field_placeholder:"@ChannelUsername"}});
       await env.DB.prepare("INSERT OR REPLACE INTO panel_input_pending(chat_id,user_id,action,prompt_message_id,created_at) VALUES(?,?,?,?,?)").bind(String(chatId),String(q.from.id),"audit_channel",String(prompt.message_id),Math.floor(Date.now()/1000)).run();
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"به پیام راهنما پاسخ بده."}); return true;
     } else if(data==="p:log:off") {
       cfg.audit_channel=null; await saveConfig(env,chatId,cfg);
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"کانال گزارش قطع شد."});
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🧾 <b>کانال گزارش مدیریتی</b>\\n\\nوضعیت: <b>⚪ متصل نیست</b>",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"➕ تنظیم کانال گزارش",callback_data:"p:log:set"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:reports"}]]}}); return true;
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🧾 <b>کانال گزارش مدیریتی</b>\n\nوضعیت: <b>⚪ متصل نیست</b>",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"➕ تنظیم کانال گزارش",callback_data:"p:log:set"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:reports"}]]}}); return true;
     } else if(data.startsWith("p:")) {
       const key=data.slice(2), allowed=["antilink","antiswear","antispam","welcome","captcha","antiraid","antiforward","antiphishing","antibot","autodelete","dailyreport"];
       if(!allowed.includes(key)) return true;
