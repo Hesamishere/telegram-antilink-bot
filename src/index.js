@@ -1509,7 +1509,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"⚙️ پنل مدیریت گروه\nیکی از پوشه‌ها را انتخاب کن:",reply_markup:panelKeyboard(cfg)});
     } else if(data.startsWith("p:folder:")) {
       const section=data.slice("p:folder:".length);
-      if(!["security","messages","tools"].includes(section)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"پوشه نامعتبر است.",show_alert:true}); return true; }
+      if(!["security","messages","tools","games"].includes(section)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"پوشه نامعتبر است.",show_alert:true}); return true; }
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"⚙️ پنل مدیریت گروه",reply_markup:panelKeyboard(cfg,section)});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data.startsWith("p:item:")) {
