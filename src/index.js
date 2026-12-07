@@ -1437,7 +1437,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       if(target==="p:locks"){await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🔐 <b>تنظیم قفل انواع پیام</b>\nروی هر مورد بزن تا مجوز ارسال تغییر کند.",parse_mode:"HTML",reply_markup:locksKeyboard(cfg)});}
       else if(target==="ar:list"){const rows=await env.DB.prepare("SELECT id,trigger_word,response_type,enabled FROM auto_responses WHERE chat_id=? ORDER BY id DESC LIMIT 20").bind(String(chatId)).all();const keyboard=[];for(const row of rows.results||[])keyboard.push([{text:(Number(row.enabled)?"🟢 ":"⚪ ")+String(row.trigger_word).slice(0,24)+" · "+row.response_type,callback_data:"ar:toggle:"+row.id},{text:"🗑",callback_data:"ar:delete:"+row.id}]);keyboard.push([{text:"➕ افزودن پاسخ",callback_data:"ar:add"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:"+section}]);await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"💬 <b>پاسخ خودکار</b>\n\nبرای فعال/غیرفعال‌کردن روی ردیف بزن؛ برای حذف از 🗑 استفاده کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});}
       else if(target==="p:gamesinfo"){await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🎮 <b>مرکز بازی‌های گروه</b>\n\nهر بازی را انتخاب کن تا ربات همان‌جا ساخت و شروعش را انجام دهد:",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"🎡 ساخت گردونه Spin",callback_data:"p:game:spin"}],[{text:"⚔️ ساخت Arena",callback_data:"p:game:arena"}],[{text:"🧩 شروع مسابقه کوییز",callback_data:"p:game:quiz"}],[{text:"🔤 شروع حدس کلمه",callback_data:"p:game:word"}],[{text:"🎲 تاس سریع",callback_data:"p:game:dice"}],[{text:"⏳ ساخت بازی سکوت",callback_data:"p:game:timer"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:games"}]]}});}
-      else if(["p:join:home","p:stats","p:reports","p:loginfo"].includes(target)) { q.data=target; return await handleFeatureCallback(env,{callback_query:q},webhookUrl); }
+      else if(["p:join:home","p:stats","p:reports","p:loginfo","p:warnpolicy","p:channelinfo","p:rulesinfo","p:historyinfo","p:vipinfo","p:scheduleinfo","p:sizeinfo","p:dumpinfo"].includes(target)) { q.data=target; return await handleFeatureCallback(env,{callback_query:q},webhookUrl); }
       else {const messages={group_stats:"آمار گروه از بخش /stats نیز در دسترس است.",dump:"برای دریافت آرشیو پیام‌ها از دستور /dump استفاده کن؛ دسترسی این ابزار محدود به Sudo است.",size:"برای مشاهده مشخصات مدیا، روی پیام موردنظر ریپلای و /size را اجرا کن.",schedule:"برای زمان‌بندی پیام از /schedule استفاده کن.",rules:"تنظیم قوانین با /setrules و نمایش آن با /rules انجام می‌شود.",channel:"اتصال کانال با /setchannel انجام می‌شود.",audit_channel:"کانال گزارش با /setlog تنظیم می‌شود.",warn_policy:"سیاست اخطار از /warnsettings قابل تنظیم است.",vip_manager:"مدیریت اعضای ویژه با /vip و /unvip انجام می‌شود.",moderation_history:"فهرست سکوت، محدودیت و بن از بخش مدیریت گروه قابل مشاهده است."};await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:messages[tool]||"این بخش هنوز به پنل عملیاتی متصل نشده است.",show_alert:true});return true;}
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     }
@@ -1555,14 +1555,14 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       await send(env,chatId,"🌙 <b>گزارش آزمایشی</b>\\n\\n"+await buildGroupStatsText(env,chatId,"day"),{parse_mode:"HTML"});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"گزارش آزمایشی ارسال شد."}); return true;
     } else if(data==="p:channelinfo") {
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📣 <b>کانال متصل گروه</b>\\n\\nوضعیت: <b>"+(cfg.channel?"🟢 متصل":"⚪ متصل نیست")+"</b>\\nکانال: <b>"+escapeHtml(cfg.channel_username||"ثبت نشده")+"</b>\\n\\nاین کانال برای انتشار پست و بازی‌های کانالی استفاده می‌شود؛ عضویت اجباری در بخش جداگانه است.",parse_mode:"HTML",reply_markup:{inline_keyboard:[
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📣 <b>کانال متصل گروه</b>\n\nوضعیت: <b>"+(cfg.channel?"🟢 متصل":"⚪ متصل نیست")+"</b>\nکانال: <b>"+escapeHtml(cfg.channel_username||"ثبت نشده")+"</b>\n\nاین کانال برای انتشار پست و بازی‌های کانالی استفاده می‌شود؛ عضویت اجباری در بخش جداگانه است.",parse_mode:"HTML",reply_markup:{inline_keyboard:[
         [{text:"➕ اتصال یا تغییر کانال",callback_data:"p:channel:set"}],
         ...(cfg.channel?[[{text:"🔴 قطع اتصال",callback_data:"p:channel:off"}]]:[]),
         [{text:"⬅️ بازگشت",callback_data:"p:folder:tools"}]
       ]}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="p:channel:set") {
-      const prompt=await send(env,chatId,"📣 <b>اتصال کانال</b>\\n\\nدر پاسخ به این پیام آیدی کانال را بفرست؛ ربات باید ادمین و دارای مجوز انتشار باشد.\\nمثال: <code>@ChannelUsername</code>",{parse_mode:"HTML",reply_markup:{force_reply:true,selective:true,input_field_placeholder:"@ChannelUsername"}});
+      const prompt=await send(env,chatId,"📣 <b>اتصال کانال</b>\n\nدر پاسخ به این پیام آیدی کانال را بفرست؛ ربات باید ادمین و دارای مجوز انتشار باشد.\nمثال: <code>@ChannelUsername</code>",{parse_mode:"HTML",reply_markup:{force_reply:true,selective:true,input_field_placeholder:"@ChannelUsername"}});
       await env.DB.prepare("INSERT OR REPLACE INTO panel_input_pending(chat_id,user_id,action,prompt_message_id,created_at) VALUES(?,?,?,?,?)").bind(String(chatId),String(q.from.id),"linked_channel",String(prompt.message_id),Math.floor(Date.now()/1000)).run();
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"به پیام راهنما پاسخ بده."}); return true;
     } else if(data==="p:channel:off") {
@@ -1570,14 +1570,14 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:result});
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📣 <b>کانال متصل قطع شد.</b>",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"➕ اتصال کانال",callback_data:"p:channel:set"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:tools"}]]}}); return true;
     } else if(data==="p:rulesinfo") {
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📜 <b>قوانین گروه</b>\\n\\nوضعیت لینک قوانین: <b>"+(cfg.rules_url?"🟢 ثبت شده":"⚪ ثبت نشده")+"</b>\\n"+(cfg.rules_url?escapeHtml(cfg.rules_url):"هنوز لینکی برای قوانین ثبت نشده است."),parse_mode:"HTML",reply_markup:{inline_keyboard:[
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📜 <b>قوانین گروه</b>\n\nوضعیت لینک قوانین: <b>"+(cfg.rules_url?"🟢 ثبت شده":"⚪ ثبت نشده")+"</b>\n"+(cfg.rules_url?escapeHtml(cfg.rules_url):"هنوز لینکی برای قوانین ثبت نشده است."),parse_mode:"HTML",reply_markup:{inline_keyboard:[
         [{text:"➕ ثبت یا تغییر لینک قوانین",callback_data:"p:rules:set"}],
         ...(cfg.rules_url?[[{text:"🔴 حذف لینک قوانین",callback_data:"p:rules:off"}],[{text:"🔗 مشاهده قوانین",url:cfg.rules_url}]]:[]),
         [{text:"⬅️ بازگشت",callback_data:"p:folder:tools"}]
       ]}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="p:rules:set") {
-      const prompt=await send(env,chatId,"📜 <b>لینک قوانین گروه</b>\\n\\nدر پاسخ به این پیام لینک کامل HTTPS را بفرست.",{parse_mode:"HTML",reply_markup:{force_reply:true,selective:true,input_field_placeholder:"https://example.com/rules"}});
+      const prompt=await send(env,chatId,"📜 <b>لینک قوانین گروه</b>\n\nدر پاسخ به این پیام لینک کامل HTTPS را بفرست.",{parse_mode:"HTML",reply_markup:{force_reply:true,selective:true,input_field_placeholder:"https://example.com/rules"}});
       await env.DB.prepare("INSERT OR REPLACE INTO panel_input_pending(chat_id,user_id,action,prompt_message_id,created_at) VALUES(?,?,?,?,?)").bind(String(chatId),String(q.from.id),"rules_url",String(prompt.message_id),Math.floor(Date.now()/1000)).run();
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"به پیام راهنما پاسخ بده."}); return true;
     } else if(data==="p:rules:off") {
@@ -1589,10 +1589,10 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       const byId=new Map((rows.results||[]).map(u=>[String(u.user_id),u])),keyboard=[],lines=[];
       for(const id of ids) { const u=byId.get(id),name=u?([u.first_name,u.last_name].filter(Boolean).join(" ")|| (u.username?"@"+u.username:"عضو ویژه")):"عضو ویژه"; lines.push("• <a href=\"tg://user?id="+escapeHtml(id)+"\">"+escapeHtml(name)+"</a>"); keyboard.push([{text:"➖ حذف "+name.slice(0,25),callback_data:"p:vip:remove:"+id}]); }
       keyboard.unshift([{text:"➕ افزودن عضو ویژه",callback_data:"p:vip:add"}]); keyboard.push([{text:"⬅️ بازگشت",callback_data:"p:folder:members"}]);
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"⭐ <b>اعضای ویژه</b>\\n\\n"+(lines.join("\\n")||"هنوز عضوی به فهرست ویژه اضافه نشده است."),parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"⭐ <b>اعضای ویژه</b>\n\n"+(lines.join("\n")||"هنوز عضوی به فهرست ویژه اضافه نشده است."),parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="p:vip:add") {
-      const prompt=await send(env,chatId,"⭐ <b>افزودن عضو ویژه</b>\\n\\nدر پاسخ به این پیام عضو را منشن کن یا روی پیام او ریپلای کن.",{parse_mode:"HTML",reply_markup:{force_reply:true,selective:true,input_field_placeholder:"@username"}});
+      const prompt=await send(env,chatId,"⭐ <b>افزودن عضو ویژه</b>\n\nدر پاسخ به این پیام عضو را منشن کن یا روی پیام او ریپلای کن.",{parse_mode:"HTML",reply_markup:{force_reply:true,selective:true,input_field_placeholder:"@username"}});
       await env.DB.prepare("INSERT OR REPLACE INTO panel_input_pending(chat_id,user_id,action,prompt_message_id,created_at) VALUES(?,?,?,?,?)").bind(String(chatId),String(q.from.id),"vip_add",String(prompt.message_id),Math.floor(Date.now()/1000)).run();
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"به پیام راهنما پاسخ بده."}); return true;
     } else if(data.startsWith("p:vip:remove:")) {
@@ -1602,17 +1602,17 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     } else if(data==="p:historyinfo") {
       const rows=await env.DB.prepare("SELECT user_id,first_name,last_name,username,kind,reason,updated_at FROM moderation_records WHERE chat_id=? ORDER BY updated_at DESC LIMIT 12").bind(String(chatId)).all();
       const lines=(rows.results||[]).map((u,i)=>{const name=[u.first_name,u.last_name].filter(Boolean).join(" ")||(u.username?"@"+u.username:"عضو گروه");return (i+1)+". <a href=\"tg://user?id="+escapeHtml(u.user_id)+"\">"+escapeHtml(name)+"</a> — "+escapeHtml(({mute:"سکوت",restriction:"محدودیت",ban:"بن"}[u.kind]||u.kind))+(u.reason?" · "+escapeHtml(u.reason):"");});
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📋 <b>سوابق مدیریتی گروه</b>\\n\\n"+(lines.join("\\n")||"هنوز سابقه‌ای ثبت نشده است."),parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"🔄 بروزرسانی",callback_data:"p:historyinfo"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:members"}]]}});
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📋 <b>سوابق مدیریتی گروه</b>\n\n"+(lines.join("\n")||"هنوز سابقه‌ای ثبت نشده است."),parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"🔄 بروزرسانی",callback_data:"p:historyinfo"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:members"}]]}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="p:scheduleinfo") {
       const rows=await env.DB.prepare("SELECT id,text,send_at FROM scheduled_messages WHERE chat_id=? AND send_at>? ORDER BY send_at LIMIT 10").bind(String(chatId),Math.floor(Date.now()/1000)).all();
       const lines=(rows.results||[]).map((x,i)=>(i+1)+". <b>"+escapeHtml(new Date(Number(x.send_at)*1000).toLocaleString("fa-IR",{timeZone:"Asia/Tehran"}))+"</b> — "+escapeHtml(String(x.text).slice(0,70)));
       const keyboard=(rows.results||[]).map(x=>[{text:"🗑 لغو پیام "+x.id,callback_data:"p:schedule:cancel:"+x.id}]);
       keyboard.unshift([{text:"➕ راهنمای ساخت پیام زمان‌بندی",callback_data:"p:schedule:help"}]); keyboard.push([{text:"⬅️ بازگشت",callback_data:"p:folder:tools"}]);
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🗓️ <b>پیام‌های زمان‌بندی‌شده</b>\\n\\n"+(lines.join("\\n")||"پیام آینده‌ای ثبت نشده است."),parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🗓️ <b>پیام‌های زمان‌بندی‌شده</b>\n\n"+(lines.join("\n")||"پیام آینده‌ای ثبت نشده است."),parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="p:schedule:help") {
-      await send(env,chatId,"🗓️ برای ساخت پیام، دستور زیر را در همین گروه بفرست:\\n<code>/schedule 2026-12-31T18:30Z متن پیام</code>\\n\\nزمان باید UTC، در آینده و حداکثر تا ۹۰ روز دیگر باشد.");
+      await send(env,chatId,"🗓️ برای ساخت پیام، دستور زیر را در همین گروه بفرست:\n<code>/schedule 2026-12-31T18:30Z متن پیام</code>\n\nزمان باید UTC، در آینده و حداکثر تا ۹۰ روز دیگر باشد.");
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data.startsWith("p:schedule:cancel:")) {
       const id=Number(data.slice("p:schedule:cancel:".length));
@@ -1620,12 +1620,12 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"پیام زمان‌بندی لغو شد."});
       q.data="p:scheduleinfo"; return await handleFeatureCallback(env,{callback_query:q},webhookUrl);
     } else if(data==="p:sizeinfo") {
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📏 <b>اطلاعات مدیا</b>\\n\\nبرای دریافت نوع، حجم، ابعاد و مشخصات فایل، روی پیام مدیای موردنظر ریپلای کن و دستور <code>/size</code> را بفرست.\\nاین ابزار در حال حاضر مخصوص Sudo است.",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"⬅️ بازگشت",callback_data:"p:folder:tools"}]]}});
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📏 <b>اطلاعات مدیا</b>\n\nبرای دریافت نوع، حجم، ابعاد و مشخصات فایل، روی پیام مدیای موردنظر ریپلای کن و دستور <code>/size</code> را بفرست.\nاین ابزار در حال حاضر مخصوص Sudo است.",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"⬅️ بازگشت",callback_data:"p:folder:tools"}]]}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="p:dumpinfo") {
       const total=await env.DB.prepare("SELECT COUNT(*) AS n FROM group_message_archive WHERE chat_id=?").bind(String(chatId)).first();
       const canExport=isSuperuser(q.from.id);
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📦 <b>آرشیو پیام‌های گروه</b>\\n\\nپیام‌های ذخیره‌شده: <b>"+faNumber(total?.n)+"</b>\\nآرشیو از زمان فعال‌بودن ذخیره‌سازی جمع‌آوری می‌شود.\\n"+(canExport?"می‌توانی خروجی HTML را به پیوی خودت دریافت کنی.":"خروجی گرفتن از آرشیو فقط برای Sudo فعال است."),parse_mode:"HTML",reply_markup:{inline_keyboard:[...(canExport?[[{text:"📥 دریافت فایل آرشیو",callback_data:"p:dump:export"}]]:[]),[{text:"⬅️ بازگشت",callback_data:"p:folder:tools"}]]}});
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📦 <b>آرشیو پیام‌های گروه</b>\n\nپیام‌های ذخیره‌شده: <b>"+faNumber(total?.n)+"</b>\nآرشیو از زمان فعال‌بودن ذخیره‌سازی جمع‌آوری می‌شود.\n"+(canExport?"می‌توانی خروجی HTML را به پیوی خودت دریافت کنی.":"خروجی گرفتن از آرشیو فقط برای Sudo فعال است."),parse_mode:"HTML",reply_markup:{inline_keyboard:[...(canExport?[[{text:"📥 دریافت فایل آرشیو",callback_data:"p:dump:export"}]]:[]),[{text:"⬅️ بازگشت",callback_data:"p:folder:tools"}]]}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="p:dump:export") {
       if(!isSuperuser(q.from.id)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط Sudo می‌تواند آرشیو بگیرد.",show_alert:true}); return true; }
