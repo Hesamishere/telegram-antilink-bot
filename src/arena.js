@@ -82,7 +82,9 @@ async function notifyArenaWinner(env,row,apiOrigin) {
   if(!claim.meta||claim.meta.changes!==1)return;
   try {
     const message="🏆 <b>برنده Arena!</b>\n\n🎉 <b>"+esc(row.winner_name)+"</b> برنده این دور شد!\n\n🏟️ پخش زنده بازی به پایان رسید.";
-    await tg(env,"sendMessage",{chat_id:row.chat_id,text:message,parse_mode:"HTML"});
+    const sent=await tg(env,"sendMessage",{chat_id:row.chat_id,text:message,parse_mode:"HTML"});
+    try { await tg(env,"pinChatMessage",{chat_id:row.chat_id,message_id:sent.message_id,disable_notification:true}); }
+    catch(pinError) { console.log("pin arena winner failed",pinError?.message||String(pinError)); }
     await env.DB.prepare("UPDATE arena_sessions SET winner_notified=1 WHERE id=?").bind(row.id).run();
   } catch(error) {
     await env.DB.prepare("UPDATE arena_sessions SET winner_notified=0 WHERE id=? AND winner_notified=-1").bind(row.id).run();
