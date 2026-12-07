@@ -976,6 +976,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
   const q=update.callback_query;
   if (!q?.data) return false;
   const data=q.data;
+  if(data.startsWith("p:") && q.message?.chat?.type && ["group","supergroup"].includes(q.message.chat.type) && !(await isAdmin(env,q.message.chat.id,q.from.id))) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط ادمین‌های گروه می‌توانند پنل را تغییر دهند.",show_alert:true}); return true; }
   if(data.startsWith("ev:")) return handleEventCallback(env,q);
   if(data.startsWith("dice:")) return handleDiceCallback(env,q);
   if(data.startsWith("sumdice:")) return handleSumDiceCallback(env,q);
@@ -1414,6 +1415,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       if(target==="p:locks"){await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🔐 <b>تنظیم قفل انواع پیام</b>\nروی هر مورد بزن تا مجوز ارسال تغییر کند.",parse_mode:"HTML",reply_markup:locksKeyboard(cfg)});}
       else if(target==="ar:list"){const rows=await env.DB.prepare("SELECT id,trigger_word,response_type,enabled FROM auto_responses WHERE chat_id=? ORDER BY id DESC LIMIT 20").bind(String(chatId)).all();const keyboard=[];for(const row of rows.results||[])keyboard.push([{text:(Number(row.enabled)?"🟢 ":"⚪ ")+String(row.trigger_word).slice(0,24)+" · "+row.response_type,callback_data:"ar:toggle:"+row.id},{text:"🗑",callback_data:"ar:delete:"+row.id}]);keyboard.push([{text:"➕ افزودن پاسخ",callback_data:"ar:add"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:"+section}]);await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"💬 <b>پاسخ خودکار</b>\n\nبرای فعال/غیرفعال‌کردن روی ردیف بزن؛ برای حذف از 🗑 استفاده کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});}
       else if(target==="p:gamesinfo"){await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🎮 <b>مرکز بازی‌های گروه</b>\n\nهر بازی را انتخاب کن تا ربات همان‌جا ساخت و شروعش را انجام دهد:",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"🎡 ساخت گردونه Spin",callback_data:"p:game:spin"}],[{text:"⚔️ ساخت Arena",callback_data:"p:game:arena"}],[{text:"🧩 شروع مسابقه کوییز",callback_data:"p:game:quiz"}],[{text:"🔤 شروع حدس کلمه",callback_data:"p:game:word"}],[{text:"🎲 تاس سریع",callback_data:"p:game:dice"}],[{text:"⏳ ساخت بازی سکوت",callback_data:"p:game:timer"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:games"}]]}});}
+      else if(["p:join:home","p:stats","p:reports","p:loginfo"].includes(target)) { q.data=target; return await handleFeatureCallback(env,{callback_query:q},webhookUrl); }
       else {const messages={group_stats:"آمار گروه از بخش /stats نیز در دسترس است.",dump:"برای دریافت آرشیو پیام‌ها از دستور /dump استفاده کن؛ دسترسی این ابزار محدود به Sudo است.",size:"برای مشاهده مشخصات مدیا، روی پیام موردنظر ریپلای و /size را اجرا کن.",schedule:"برای زمان‌بندی پیام از /schedule استفاده کن.",rules:"تنظیم قوانین با /setrules و نمایش آن با /rules انجام می‌شود.",channel:"اتصال کانال با /setchannel انجام می‌شود.",audit_channel:"کانال گزارش با /setlog تنظیم می‌شود.",warn_policy:"سیاست اخطار از /warnsettings قابل تنظیم است.",vip_manager:"مدیریت اعضای ویژه با /vip و /unvip انجام می‌شود.",moderation_history:"فهرست سکوت، محدودیت و بن از بخش مدیریت گروه قابل مشاهده است."};await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:messages[tool]||"این بخش هنوز به پنل عملیاتی متصل نشده است.",show_alert:true});return true;}
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     }
@@ -1875,7 +1877,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
   const cfg = await config(env, chatId);
   let cleanArgs = cmd.args || "";
   // Keep @channel usernames intact for /setchannel; they are command arguments, not user targets.
-  if (cmd.name !== "setchannel") {
+  if (cmd.name !== "setchannel" && cmd.name !== "setjoin") {
     const mentionEntity = (msg.entities || []).find(e => e.type === "mention" || e.type === "text_mention");
     if (mentionEntity) {
       const mentionedText = msg.text.slice(mentionEntity.offset, mentionEntity.offset + mentionEntity.length);
