@@ -3190,8 +3190,10 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   catch (e) { console.log("remember user error", e?.message || String(e)); }
   try { await recordGroupMessage(env,msg); } catch(e) { console.log("stats record error",e?.message||String(e)); }
   if(msg.from && !msg.from.is_bot && commandOf(msg.text||"")?.name!=="settimer") {
-    try { await env.DB.prepare("UPDATE quiet_timer_games SET last_user_id=?,last_user_name=?,last_username=?,last_message_at=? WHERE chat_id=? AND status='active'").bind(String(msg.from.id),[msg.from.first_name,msg.from.last_name].filter(Boolean).join(" ")||"کاربر",msg.from.username||null,Math.floor(Date.now()/1000),String(msg.chat.id)).run(); }
-    catch(e) { console.log("quiet timer activity update error",e?.message||String(e)); }
+    try {
+      const activityAt=Math.floor(Date.now()/1000);
+      await env.DB.prepare("UPDATE quiet_timer_games SET last_user_id=?,last_user_name=?,last_username=?,last_message_at=? WHERE chat_id=? AND status='active' AND (last_message_at IS NULL OR last_message_at+duration_seconds>?)").bind(String(msg.from.id),[msg.from.first_name,msg.from.last_name].filter(Boolean).join(" ")||"کاربر",msg.from.username||null,activityAt,String(msg.chat.id),activityAt).run();
+    } catch(e) { console.log("quiet timer activity update error",e?.message||String(e)); }
   }
   // Accept a question count only as a reply to this bot's pending quiz prompt.
   if(msg.from && !msg.from.is_bot && msg.reply_to_message?.from?.is_bot && msg.text?.trim()) {
