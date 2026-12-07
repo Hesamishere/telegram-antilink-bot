@@ -1493,7 +1493,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
         } else if(step==="wins") {
           const selected=parts[4]||"all";
           if(!["all","777","lemon","grape","bar"].includes(selected)) {
-            await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"نوع ست معتبر نیست.",show_alert:true}); return true;
+            await send(env,chatId,"نوع ست معتبر نیست؛ دوباره از پنل اسلات را باز کن."); return true;
           }
           await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🎰 <b>تنظیم مسابقه اسلات</b>\\n\\nنوع ست: <b>"+({all:"هر ست کامل","777":"777",lemon:"🍋 لیمو",grape:"🍇 انگور",bar:"BAR"}[selected])+"</b>\\n<b>مرحله ۲ از ۲</b> — تعداد برنده‌ها را به‌صورت پیام بفرست:",parse_mode:"HTML",reply_markup:{inline_keyboard:[
             [{text:"⬅️ تغییر نوع ست",callback_data:"p:game:casino:type"}]
@@ -3868,7 +3868,10 @@ async function processUpdate(env,ctx,update,webhookUrl) {
          const normalized=raw.replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d));
          const winners=Number(normalized);
          if(!["all","777","lemon","grape","bar"].includes(target)) return send(env,msg.chat.id,"نوع ست نامعتبر است؛ دوباره از پنل اسلات را باز کن.");
-         if(!/^\\d+$/.test(normalized)||!Number.isSafeInteger(winners)||winners<1) return send(env,msg.chat.id,"❌ تعداد برنده‌ها باید یک عدد صحیح بزرگ‌تر از صفر باشد. دوباره در پاسخ به پیام پنل عدد را بفرست.",{reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
+         if(!/^\\d+$/.test(normalized)||!Number.isSafeInteger(winners)||winners<1) {
+           await env.DB.prepare("INSERT OR REPLACE INTO panel_input_pending(chat_id,user_id,action,prompt_message_id,created_at) VALUES(?,?,?,?,?)").bind(String(msg.chat.id),String(msg.from.id),panelPending.action,String(msg.reply_to_message.message_id),Math.floor(Date.now()/1000)).run();
+           return send(env,msg.chat.id,"❌ تعداد برنده‌ها باید یک عدد صحیح بزرگ‌تر از صفر باشد. دوباره در پاسخ به پیام پنل عدد را بفرست.",{reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
+         }
          try {
            await handleSlotUpdate(env,{chat:msg.chat,from:msg.from,date:Math.floor(Date.now()/1000),message_id:msg.message_id,text:"/casino "+target+" "+winners});
            return true;
