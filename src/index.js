@@ -1352,7 +1352,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"مدیریت دامنه‌ها با /allowdomain example.com و /removedomain example.com انجام می‌شود. /domains فهرست را نشان می‌دهد.",show_alert:true}); return true;
     } else if(data==="p:spam") {
       const windowSeconds=Number(cfg.antispam_window_seconds)||8,maxMessages=Number(cfg.antispam_max_messages)||5;
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📨 <b>تنظیمات ضداسپم</b>\\n\\nوضعیت: <b>"+(cfg.antispam===true?"🟢 فعال":"⚪ خاموش")+"</b>\\nآستانه فعلی: <b>"+maxMessages+" پیام در "+windowSeconds+" ثانیه</b>\\nپیام تکراری پشت‌سرهم نیز شناسایی می‌شود.\\n\\nالگوی موردنظر را انتخاب کن:",parse_mode:"HTML",reply_markup:{inline_keyboard:[
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📨 <b>تنظیمات ضداسپم</b>\n\nوضعیت: <b>"+(cfg.antispam===true?"🟢 فعال":"⚪ خاموش")+"</b>\nآستانه فعلی: <b>"+maxMessages+" پیام در "+windowSeconds+" ثانیه</b>\nپیام تکراری پشت‌سرهم نیز شناسایی می‌شود.\n\nالگوی موردنظر را انتخاب کن:",parse_mode:"HTML",reply_markup:{inline_keyboard:[
         [{text:"🟢 متعادل · ۵ پیام / ۸ ثانیه",callback_data:"p:spamset:5:8"}],
         [{text:"🟠 حساس · ۴ پیام / ۸ ثانیه",callback_data:"p:spamset:4:8"}],
         [{text:"🔵 ملایم · ۷ پیام / ۱۲ ثانیه",callback_data:"p:spamset:7:12"}],
@@ -1363,7 +1363,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       const values=data.split(":").slice(2).map(Number);
       if(values.length!==2||![4,5,7].includes(values[0])||![8,12].includes(values[1])) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"تنظیم نامعتبر است.",show_alert:true}); return true; }
       cfg.antispam_max_messages=values[0]; cfg.antispam_window_seconds=values[1]; await saveConfig(env,chatId,cfg);
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"✅ <b>تنظیم ضداسپم ذخیره شد</b>\\n\\nآستانه: <b>"+values[0]+" پیام در "+values[1]+" ثانیه</b>\\nپیام‌های تکراری متوالی هم شناسایی می‌شوند.",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"⬅️ بازگشت به ضداسپم",callback_data:"p:spam"}],[{text:"⬅️ بازگشت به امنیت",callback_data:"p:folder:security"}]]}});
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"✅ <b>تنظیم ضداسپم ذخیره شد</b>\n\nآستانه: <b>"+values[0]+" پیام در "+values[1]+" ثانیه</b>\nپیام‌های تکراری متوالی هم شناسایی می‌شوند.",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"⬅️ بازگشت به ضداسپم",callback_data:"p:spam"}],[{text:"⬅️ بازگشت به امنیت",callback_data:"p:folder:security"}]]}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"تنظیمات ذخیره شد."}); return true;
     } else if(data==="p:nsfw") {
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🧠 <b>بررسی هوشمند مدیا</b>\n\nحساسیت فعلی: <b>"+([25,50,75,100].includes(Number(cfg.nsfw_sensitivity))?Number(cfg.nsfw_sensitivity):50)+"٪</b>\nحساسیت بالاتر یعنی موارد بیشتری برای بررسی انتخاب می‌شوند.",parse_mode:"HTML",reply_markup:nsfwSettingsKeyboard(cfg)});
