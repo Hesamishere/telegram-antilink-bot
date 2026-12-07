@@ -185,8 +185,14 @@ export async function handleDiceMessage(env, msg) {
     const details = history.map(item => "دور " + fa(item.round) + ": " + fa(item.value) + " · " + (item.vote === "even" ? "زوج" : "فرد") + " · " + (item.won ? "برد" : "باخت")).join("\n");
     const text = ["🏁 <b>بازی تاس به پایان رسید</b>", "", mention(game.target_id, game.target_name), resultLine, "", "📊 برد: <b>" + fa(wins) + "</b> · باخت: <b>" + fa(losses) + "</b>", summary, "", "<b>جزئیات دورها:</b>", details].join("\n");
     await tg(env, "editMessageText", { chat_id: game.chat_id, message_id: Number(game.message_id), text, parse_mode: "HTML", reply_markup: { inline_keyboard: [] } });
+    try { await tg(env, "pinChatMessage", { chat_id: game.chat_id, message_id: Number(game.message_id), disable_notification: true }); }
+    catch (error) { console.log("pin dice final result failed", error?.message || String(error)); }
     if (game.channel_id) {
-      try { await tg(env, "sendMessage", { chat_id: game.channel_id, text, parse_mode: "HTML" }); }
+      try {
+        const published = await tg(env, "sendMessage", { chat_id: game.channel_id, text, parse_mode: "HTML" });
+        try { await tg(env, "pinChatMessage", { chat_id: game.channel_id, message_id: published.message_id, disable_notification: true }); }
+        catch (error) { console.log("pin dice channel result failed", error?.message || String(error)); }
+      }
       catch (error) { console.log("dice channel result publish error", error?.message || String(error)); }
     }
   } else {
