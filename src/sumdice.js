@@ -51,8 +51,12 @@ export async function handleSumDiceMessage(env,msg){
  const winner=hs>ts?"🏆 برنده: "+mention(g.host_id,g.host_name):ts>hs?"🏆 برنده: "+mention(g.target_id,g.target_name):"🤝 نتیجه: مساوی";
  const result=["🏁 <b>بازی مجموع تاس تمام شد</b>","","👤 "+mention(g.host_id,g.host_name)+": <b>"+hv.map(fa).join(" + ")+" = "+fa(hs)+"</b>","👤 "+mention(g.target_id,g.target_name)+": <b>"+tv.map(fa).join(" + ")+" = "+fa(ts)+"</b>","",winner].join("\n");
  await env.DB.prepare("UPDATE sum_dice_games SET status='done' WHERE id=? AND status='active'").bind(g.id).run();
- await tg(env,"sendMessage",{chat_id:msg.chat.id,text:result,parse_mode:"HTML"});
- if(g.channel_id)try{await tg(env,"sendMessage",{chat_id:g.channel_id,text:result,parse_mode:"HTML"});}catch(e){console.log("sum dice publish error",e?.message||String(e));}
+ const finalMessage=await tg(env,"sendMessage",{chat_id:msg.chat.id,text:result,parse_mode:"HTML"});
+ try{await tg(env,"pinChatMessage",{chat_id:msg.chat.id,message_id:finalMessage.message_id,disable_notification:true});}catch(e){console.log("pin sum dice result failed",e?.message||String(e));}
+ if(g.channel_id)try{
+   const published=await tg(env,"sendMessage",{chat_id:g.channel_id,text:result,parse_mode:"HTML"});
+   try{await tg(env,"pinChatMessage",{chat_id:g.channel_id,message_id:published.message_id,disable_notification:true});}catch(e){console.log("pin sum dice channel result failed",e?.message||String(e));}
+ }catch(e){console.log("sum dice publish error",e?.message||String(e));}
  return true;
 }
 
