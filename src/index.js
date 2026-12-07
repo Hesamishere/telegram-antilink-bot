@@ -205,26 +205,50 @@ const MARKET_ALIASES = [
 ];
 function commandOf(text = "") {
   const raw = String(text).trim().replaceAll("ي", "ی").replaceAll("ك", "ک");
+  const prefixed = /^[/.]/u.test(raw);
   const setTimer = raw.match(/^(?:[/.])?set\s+timer(?:@\w+)?(?:\s+([\s\S]*))?$/iu);
-  if (setTimer) return { name: "settimer", args: (setTimer[1] || "").trim(), token: "set timer" };
+  if (setTimer) {
+    const args = (setTimer[1] || "").trim();
+    if (args && !prefixed) return null;
+    return { name: "settimer", args, token: "set timer" };
+  }
   const cancelGame = raw.match(/^(?:[/.])?لغو[ _]+بازی(?:@\w+)?$/iu);
   if (cancelGame) return { name: "cancelgame", args: "", token: "لغو_بازی" };
   const sumDice = raw.match(/^(?:[/.])?مجموع[ _]+تاس(?:@\w+)?(?:\s+([\s\S]*))?$/iu);
-  if (sumDice) return { name: "sumdice", args: (sumDice[1] || "").trim(), token: "مجموع_تاس" };
+  if (sumDice) {
+    const args = (sumDice[1] || "").trim();
+    if (args && !prefixed) return null;
+    return { name: "sumdice", args, token: "مجموع_تاس" };
+  }
   const compactMissed = raw.match(/^\/nsfw(missedsexual|misseddrugs)(?:@\w+)?$/iu);
   if (compactMissed) return { name: "nsfw", args: compactMissed[1].toLowerCase()==="missedsexual" ? "missed sexual" : "missed drugs", token: "nsfw" };
   const market = MARKET_ALIASES.find(item => item.re.test(raw));
   if (market) return { name: "market", args: market.currency };
-  const m = raw.match(/^(?:[/.])?([\p{L}a-z0-9_]+)(?:@\w+)?(?:\s+([\s\S]*))?$/iu);
+
+  const m = raw.match(/^(?:([/.])?)([\p{L}a-z0-9_]+)(?:@\w+)?(?:\s+([\s\S]*))?$/iu);
   if (!m) return null;
-  const token = m[1].toLowerCase();
+  const token = m[2].toLowerCase();
   const name = COMMAND_LOOKUP.get(token);
   if (!name) return null;
-  // Persian ban is a standalone reply command only; never treat a sentence beginning with "بن" as a ban.
-  if (name === "ban" && (m[2] || "").trim()) return null;
-  let args = (m[2] || "").trim();
-  args = args.replace(/^روشن\b/u, "on").replace(/^خاموش\b/u, "off");
-  return { name, args, token };
+  const args = (m[3] || "").trim();
+
+  // Commands that legitimately accept arguments. All other commands must be the entire message.
+  const argumentCommands = new Set([
+    "mute", "settimer", "tag", "setwelcome", "setchannel", "antilink", "antiswear",
+    "welcome", "dump", "groupinfo", "sumdice", "quiz", "word", "nsfw", "setlog",
+    "setwelcomephoto", "allowdomain", "removedomain", "setrules", "schedule",
+    "warnsettings", "spin", "dice", "arena", "price", "market"
+  ]);
+
+  // A command with arguments must use an explicit / or . prefix.
+  if (args && (!m[1] || !argumentCommands.has(name))) return null;
+
+  // Persian ban is a standalone reply command only.
+  if (name === "ban" && args) return null;
+
+  let normalizedArgs = args;
+  normalizedArgs = normalizedArgs.replace(/^روشن\b/u, "on").replace(/^خاموش\b/u, "off");
+  return { name, args: normalizedArgs, token };
 }
 function parseQuietDuration(input) {
   const raw=String(input||"").trim().toLowerCase().replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d)).replaceAll("ي","ی").replaceAll("ك","ک");
