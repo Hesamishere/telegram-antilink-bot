@@ -1076,7 +1076,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     await env.DB.prepare("UPDATE quiz_drafts SET total_questions=? WHERE id=?").bind(count,draftId).run();
     const keyboard=[]; for(let j=0;j<QUIZ_GENRES.length;j+=2) keyboard.push(QUIZ_GENRES.slice(j,j+2).map(g=>({text:g[2]+" "+g[1],callback_data:"qg:"+draftId+":"+g[0]})));
     keyboard.push([{text:"🎲 ترکیبی از همه ژانرها",callback_data:"qg:"+draftId+":mixed"}],[{text:"⬅️ تغییر تعداد سؤال",callback_data:"pqc:"+draftId+":back"}]);
-    await tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:"🧩 <b>ساخت مسابقه کوییز</b>\\n\\n<b>مرحله ۲ از ۲</b> — ژانر را انتخاب کن.\\n📚 تعداد سؤال‌ها: <b>"+count+"</b>\\n🎙 میزبان: "+mention(q.from),parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});
+    await tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:"🧩 <b>ساخت مسابقه کوییز</b>\n\n<b>مرحله ۲ از ۲</b> — ژانر را انتخاب کن.\n📚 تعداد سؤال‌ها: <b>"+count+"</b>\n🎙 میزبان: "+mention(q.from),parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});
     await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:count+" سؤال انتخاب شد."}); return true;
   }
   if(data.startsWith("qg:")) {
@@ -1439,7 +1439,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
         await pinGameStart(env,chatId,sent);
         if(sent?.message_id) await env.DB.prepare("UPDATE quiet_timer_games SET prompt_message_id=? WHERE chat_id=? AND created_at=? AND status='active'").bind(Number(sent.message_id),String(chatId),now).run();
       } else if(game==="sumdice") {
-        const prompt=await send(env,chatId,"🎯 <b>ساخت بازی مجموع تاس</b>\\n\\nدر پاسخ به این پیام، حریف را منشن کن و تعداد تاس را بنویس.\\nمثال: <code>@username 3</code>",{parse_mode:"HTML",reply_markup:{force_reply:true,selective:true,input_field_placeholder:"@username 3"}});
+        const prompt=await send(env,chatId,"🎯 <b>ساخت بازی مجموع تاس</b>\n\nدر پاسخ به این پیام، حریف را منشن کن و تعداد تاس را بنویس.\nمثال: <code>@username 3</code>",{parse_mode:"HTML",reply_markup:{force_reply:true,selective:true,input_field_placeholder:"@username 3"}});
         await env.DB.prepare("INSERT OR REPLACE INTO panel_input_pending(chat_id,user_id,action,prompt_message_id,created_at) VALUES(?,?,?,?,?)").bind(String(chatId),String(q.from.id),"sumdice_setup",String(prompt.message_id),Math.floor(Date.now()/1000)).run();
       } else if(game==="dice") {
         const roll=await tg(env,"sendDice",{chat_id:chatId,emoji:"🎲"});
