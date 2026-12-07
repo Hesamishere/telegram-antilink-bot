@@ -180,9 +180,11 @@ async function handleDice(env, msg) {
   const winners = await env.DB.prepare("SELECT user_id,user_name,COUNT(*) AS wins,MIN(place) AS first_place FROM slot_winner_entries WHERE game_id=? GROUP BY user_id,user_name ORDER BY first_place")
     .bind(game.id).all();
   const list = (winners.results || []).map((w, i) => `${MEDALS[i] || "🏅"} ${mentionById(w.user_id, w.user_name)} — ${faNum(w.wins)} برد`).join("\n");
-  await send(env, msg.chat.id,
+  const finalMessage = await send(env, msg.chat.id,
     `🏁🎊 <b>مسابقه به پایان رسید!</b> 🎊🏁\n\nظرفیت برنده‌ها تکمیل شد و این عزیزان، ستاره‌های امشب بودن:\n\n${list}\n\n👑 برگزارکننده: ${mentionById(game.creator_id, game.creator_name)}\n\n🥳 به همه‌ی برنده‌ها تبریک می‌گیم! ممنون از همه‌ی شرکت‌کننده‌ها 💛`
   );
+  try { await tg(env, "pinChatMessage", { chat_id: msg.chat.id, message_id: finalMessage.message_id, disable_notification: true }); }
+  catch (error) { console.log("pin slot final result failed", error?.message || String(error)); }
 }
 
 export async function handleSlotUpdate(env, msg, updateId) {
