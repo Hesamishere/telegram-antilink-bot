@@ -818,7 +818,9 @@ async function finishQuiz(env,session) {
   const lines=(rows.results||[]).map((u,i)=>(["🥇","🥈","🥉","🏅","🏅"][i])+" "+mention({id:u.user_id,first_name:u.first_name,username:u.username})+" — <b>"+u.correct_count+"</b> پاسخ درست");
   const board=lines.length?lines.join("\n"):"این دور کسی پاسخ درست ثبت نکرد.";
   const host=mention({id:session.host_id,first_name:session.host_name});
-  await send(env,session.chat_id,"🏁 <b>مسابقهٔ کوییز به پایان رسید!</b>\n\n🏆 <b>نفرات برتر:</b>\n"+board+"\n\n🎉 به همهٔ شرکت‌کننده‌های برتر تبریک می‌گیم!\n\n🎙 میزبان مسابقه: "+host,{parse_mode:"HTML"});
+  const finalMessage=await send(env,session.chat_id,"🏁 <b>مسابقهٔ کوییز به پایان رسید!</b>\n\n🏆 <b>نفرات برتر:</b>\n"+board+"\n\n🎉 به همهٔ شرکت‌کننده‌های برتر تبریک می‌گیم!\n\n🎙 میزبان مسابقه: "+host,{parse_mode:"HTML"});
+  try { await tg(env,"pinChatMessage",{chat_id:session.chat_id,message_id:finalMessage.message_id,disable_notification:true}); }
+  catch(error) { console.log("pin quiz final result failed",error?.message||String(error)); }
 }
 
 async function startQuizFromDraft(env,chatId,draft,genre) {
@@ -1249,7 +1251,9 @@ async function runScheduled(env) {
       const cfg=await config(env,game.chat_id); cfg.locks=locked; cfg.timer_game_locked=true; await saveConfig(env,game.chat_id,cfg);
       const winner="<a href=\"tg://openmessage?user_id="+escapeHtml(game.last_user_id)+"\">"+escapeHtml(game.last_user_name||"کاربر")+"</a>";
       const creator="<a href=\"tg://openmessage?user_id="+escapeHtml(game.creator_id)+"\">"+escapeHtml(game.creator_name||"سازنده بازی")+"</a>";
-      await send(env,game.chat_id,"🏆 <b>بازی سکوت به پایان رسید!</b>\n\nبرنده: "+winner+"\nسازنده بازی: "+creator+"\n\nگروه به‌صورت خودکار قفل شد. برای بازکردن گروه از دستور /unlock استفاده کنید.",{parse_mode:"HTML"});
+      const finalMessage=await send(env,game.chat_id,"🏆 <b>بازی سکوت به پایان رسید!</b>\n\nبرنده: "+winner+"\nسازنده بازی: "+creator+"\n\nگروه به‌صورت خودکار قفل شد. برای بازکردن گروه از دستور /unlock استفاده کنید.",{parse_mode:"HTML"});
+      try { await tg(env,"pinChatMessage",{chat_id:game.chat_id,message_id:finalMessage.message_id,disable_notification:true}); }
+      catch(error) { console.log("pin quiet timer result failed",error?.message||String(error)); }
       await audit(env,game.chat_id,"بازی سکوت تمام شد؛ برنده "+game.last_user_id+" و گروه قفل شد.");
     } catch(e) {
       await env.DB.prepare("UPDATE quiet_timer_games SET status='active',finished_at=NULL WHERE chat_id=? AND status='finished'").bind(String(game.chat_id)).run();
