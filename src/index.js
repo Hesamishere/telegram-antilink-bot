@@ -844,6 +844,31 @@ async function buildGroupStatsText(env,chatId,period="day") {
   });
   return "📊 <b>آمار و فعالیت گروه</b>\n🗓 بازه: <b>"+labels[period]+"</b>\n💬 مجموع پیام‌ها: <b>"+faNumber(totals?.messages)+"</b>\n👥 اعضای فعال: <b>"+faNumber(totals?.users)+"</b>\n\n🏆 <b>فعال‌ترین اعضا</b>\n"+(lines.length?lines.join("\n"):"هنوز آماری برای این بازه ثبت نشده است.")+(period==="day"?"\n\n<i>زمان محاسبه: تهران</i>":"");
 }
+async function setRequiredJoinChannel(env,chatId,input) {
+  const arg=String(input||"").trim();
+  if(arg.toLowerCase()==="off"||arg==="خاموش") {
+    const cfg=await config(env,chatId); delete cfg.required_channel; delete cfg.required_channel_link; delete cfg.required_channel_username; delete cfg.required_channel_title;
+    await saveConfig(env,chatId,cfg); return "عضویت اجباری برای این گروه خاموش شد.";
+  }
+  let channelRef=arg;
+  if(arg.startsWith("https://t.me/")||arg.startsWith("http://t.me/")) channelRef="@"+arg.slice(arg.indexOf("t.me/")+5).split(/[/?#]/)[0];
+  const publicName=channelRef.startsWith("@")&&channelRef.slice(1).length>=5&&/^[A-Za-z0-9_]+$/.test(channelRef.slice(1));
+  const privateId=channelRef.startsWith("-100")&&Number.isFinite(Number(channelRef));
+  if(!publicName&&!privateId) return "روش معتبر: <code>@ChannelUsername</code> یا شناسه عددی کانال. ربات باید در کانال ادمین باشد.";
+  try {
+    const channel=await tg(env,"getChat",{chat_id:channelRef});
+    if(channel.type!=="channel") return "این مقصد یک کانال تلگرامی نیست.";
+    const me=await tg(env,"getMe",{}),member=await tg(env,"getChatMember",{chat_id:channel.id,user_id:me.id});
+    if(member.status!=="administrator"&&member.status!=="creator") return "⛔ ربات باید در کانال عضویت اجباری ادمین باشد.";
+    let link=channel.username?"https://t.me/"+channel.username:null;
+    if(!link&&member.can_invite_users!==false) { try { link=(await tg(env,"createChatInviteLink",{chat_id:channel.id})).invite_link; } catch {} }
+    const cfg=await config(env,chatId);
+    cfg.required_channel=String(channel.id); cfg.required_channel_username=channel.username?"@"+channel.username:null;
+    cfg.required_channel_title=channel.title||channel.username||"کانال عضویت"; cfg.required_channel_link=link;
+    await saveConfig(env,chatId,cfg);
+    return "✅ عضویت اجباری ذخیره شد.\\nکانال: <b>"+escapeHtml(cfg.required_channel_title)+"</b>\\nدسترسی ادمین ربات تأیید شد.";
+  } catch(e) { return "❌ کانال بررسی نشد: "+escapeHtml(e?.message||"خطای تلگرام"); }
+}
 async function showStats(env,chatId,reply) {
   return reply(await buildGroupStatsText(env,chatId,"day"),{parse_mode:"HTML",reply_markup:statsKeyboard("day")});
 }
@@ -1304,13 +1329,24 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"✅ <b>سیاست اخطار ذخیره شد</b>\n\nاز اخطار "+ma+": سکوت "+mm+" دقیقه\nاز اخطار "+la+": سکوت "+lm+" دقیقه و پاک‌شدن شمارنده.",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"⬅️ بازگشت به مدیریت اعضا",callback_data:"p:folder:members"}]]}});
       return true;
     } else if(data==="p:join:home") {
-      const active=!!cfg.required_channel, title=cfg.required_channel_title||cfg.required_channel_username||"کانال تنظیم نشده";
-      const body="📢 <b>عضویت اجباری</b>\\n\\nوضعیت: <b>"+(active?"🟢 فعال":"⚪ غیرفعال")+"</b>\\nکانال: <b>"+escapeHtml(title)+"</b>\\n\\nاین تنظیم فقط برای عضویت اجباری است و از کانال متصل برای بازی‌ها و انتشار پست جدا نگه داشته می‌شود.";
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:body,parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"➕ تنظیم یا تغییر کانال",callback_data:"p:join:set"}],...(active?[[{text:"🔴 خاموش‌کردن عضویت اجباری",callback_data:"p:join:off"}]]:[]),[{text:"⬅️ بازگشت",callback_data:"p:folder:join"}]]}});
+      const active=!!cfg.required_channel, title=cfg.required_channel_title||cfg.required_channel_username||"کانال ثبت نشده";
+      const body="📢 <b>عضویت اجباری</b>\\n\\nوضعیت: <b>"+(active?"🟢 فعال":"⚪ غیرفعال")+"</b>\\nکانال: <b>"+escapeHtml(title)+"</b>\\nلینک عضویت: "+(cfg.required_channel_link?escapeHtml(cfg.required_channel_link):"ثبت نشده")+"\\n\\n<blockquote>این بخش فقط برای محدودیت عضویت اعضای همین گروه است و از کانال انتشار پست جداست.</blockquote>";
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:body,parse_mode:"HTML",reply_markup:{inline_keyboard:[
+        [{text:"➕ تنظیم یا تغییر کانال",callback_data:"p:join:set"}],
+        ...(active?[[{text:"🧪 بررسی دسترسی کانال",callback_data:"p:join:check"}],[{text:"🔴 خاموش‌کردن عضویت اجباری",callback_data:"p:join:off"}]]:[]),
+        [{text:"⬅️ بازگشت",callback_data:"p:folder:join"}]
+      ]}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="p:join:set") {
-      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"راهنمای تنظیم کانال ارسال شد."});
-      await send(env,chatId,"📢 برای تنظیم کانال عضویت اجباری، این دستور را بفرست:\\n<code>/setjoin @ChannelUsername</code>\\n\\nربات باید در کانال ادمین باشد.",{parse_mode:"HTML"});
+      const prompt=await send(env,chatId,"📢 <b>تنظیم کانال عضویت اجباری</b>\\n\\nدر پاسخ به این پیام، آیدی عمومی یا شناسه عددی کانال را بفرست.\\nمثال: <code>@ChannelUsername</code>\\nربات باید در کانال ادمین باشد.",{parse_mode:"HTML",reply_markup:{force_reply:true,selective:true,input_field_placeholder:"@ChannelUsername"}});
+      await env.DB.prepare("INSERT OR REPLACE INTO panel_input_pending(chat_id,user_id,action,prompt_message_id,created_at) VALUES(?,?,?,?,?)").bind(String(chatId),String(q.from.id),"required_join",String(prompt.message_id),Math.floor(Date.now()/1000)).run();
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"به پیام راهنما پاسخ بده."}); return true;
+    } else if(data==="p:join:check") {
+      if(!cfg.required_channel) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"هنوز کانالی ثبت نشده است.",show_alert:true}); return true; }
+      try { const me=await tg(env,"getMe",{}),member=await tg(env,"getChatMember",{chat_id:cfg.required_channel,user_id:me.id});
+        const ok=member.status==="administrator"||member.status==="creator";
+        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:ok?"دسترسی ادمین ربات تأیید شد.":"ربات ادمین کانال نیست.",show_alert:true});
+      } catch(e) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"بررسی دسترسی ناموفق بود: "+String(e?.message||"خطای تلگرام").slice(0,120),show_alert:true}); }
       return true;
     } else if(data==="p:join:off") {
       delete cfg.required_channel; delete cfg.required_channel_link; delete cfg.required_channel_username; delete cfg.required_channel_title;
@@ -1437,9 +1473,62 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"حساسیت روی "+value+"٪ ذخیره شد."}); return true;
     } else if(data==="p:locks") {
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🔐 تنظیم قفل انواع پیام\nروی هر مورد بزن تا مجوز ارسال تغییر کند.",reply_markup:locksKeyboard(cfg)});
-    } else if(data==="p:stats") {
-      const totals=await env.DB.prepare("SELECT COALESCE(SUM(messages),0) AS messages,COUNT(*) AS users FROM group_stats WHERE chat_id=?").bind(String(chatId)).first();
-      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:(totals?.messages||0)+" پیام | "+(totals?.users||0)+" کاربر",show_alert:true}); return true;
+    } else if(data==="p:stats" || data.startsWith("p:stats:")) {
+      const period=data.split(":")[2]||"day";
+      if(!["day","week","month","all"].includes(period)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"بازه نامعتبر است.",show_alert:true}); return true; }
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:await buildGroupStatsText(env,chatId,period),parse_mode:"HTML",reply_markup:statsKeyboard(period)});
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
+    } else if(data==="p:reports") {
+      const time=cfg.daily_report_time||"23:00";
+      const text="🌙 <b>گزارش خودکار گروه</b>\\n\\nوضعیت: <b>"+(cfg.dailyreport===true?"🟢 فعال":"⚪ خاموش")+"</b>\\nساعت ارسال: <b>"+time+"</b> به وقت تهران\\n\\nگزارش شامل تعداد پیام‌ها، اعضای فعال و ۱۰ عضو برتر روز است.";
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text,parse_mode:"HTML",reply_markup:{inline_keyboard:[
+        [{text:cfg.dailyreport===true?"🔴 خاموش‌کردن گزارش":"🟢 روشن‌کردن گزارش",callback_data:"p:report:toggle"}],
+        [{text:"۲۱:۰۰",callback_data:"p:report:time:21:00"},{text:"۲۲:۰۰",callback_data:"p:report:time:22:00"}],
+        [{text:"۲۳:۰۰",callback_data:"p:report:time:23:00"},{text:"۰۰:۰۰",callback_data:"p:report:time:00:00"}],
+        [{text:"۰۱:۰۰",callback_data:"p:report:time:01:00"},{text:"ارسال آزمایشی",callback_data:"p:report:test"}],
+        [{text:"⬅️ بازگشت",callback_data:"p:folder:reports"}]
+      ]}});
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
+    } else if(data==="p:report:toggle") {
+      cfg.dailyreport=cfg.dailyreport!==true; if(!cfg.daily_report_time) cfg.daily_report_time="23:00"; await saveConfig(env,chatId,cfg);
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:cfg.dailyreport?"گزارش خودکار فعال شد.":"گزارش خودکار خاموش شد."});
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🌙 <b>گزارش خودکار گروه</b>\\n\\nوضعیت: <b>"+(cfg.dailyreport?"🟢 فعال":"⚪ خاموش")+"</b>\\nساعت ارسال: <b>"+cfg.daily_report_time+"</b> به وقت تهران",parse_mode:"HTML",reply_markup:{inline_keyboard:[
+        [{text:cfg.dailyreport?"🔴 خاموش‌کردن گزارش":"🟢 روشن‌کردن گزارش",callback_data:"p:report:toggle"}],
+        [{text:"۲۱:۰۰",callback_data:"p:report:time:21:00"},{text:"۲۲:۰۰",callback_data:"p:report:time:22:00"}],
+        [{text:"۲۳:۰۰",callback_data:"p:report:time:23:00"},{text:"۰۰:۰۰",callback_data:"p:report:time:00:00"}],
+        [{text:"۰۱:۰۰",callback_data:"p:report:time:01:00"},{text:"ارسال آزمایشی",callback_data:"p:report:test"}],
+        [{text:"⬅️ بازگشت",callback_data:"p:folder:reports"}]
+      ]}}); return true;
+    } else if(data.startsWith("p:report:time:")) {
+      const time=data.slice("p:report:time:".length);
+      if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"ساعت نامعتبر است.",show_alert:true}); return true; }
+      cfg.daily_report_time=time; await saveConfig(env,chatId,cfg);
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"ساعت گزارش روی "+time+" ذخیره شد."});
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🌙 <b>گزارش خودکار گروه</b>\\n\\nوضعیت: <b>"+(cfg.dailyreport===true?"🟢 فعال":"⚪ خاموش")+"</b>\\nساعت ارسال: <b>"+time+"</b> به وقت تهران",parse_mode:"HTML",reply_markup:{inline_keyboard:[
+        [{text:cfg.dailyreport?"🔴 خاموش‌کردن گزارش":"🟢 روشن‌کردن گزارش",callback_data:"p:report:toggle"}],
+        [{text:"۲۱:۰۰",callback_data:"p:report:time:21:00"},{text:"۲۲:۰۰",callback_data:"p:report:time:22:00"}],
+        [{text:"۲۳:۰۰",callback_data:"p:report:time:23:00"},{text:"۰۰:۰۰",callback_data:"p:report:time:00:00"}],
+        [{text:"۰۱:۰۰",callback_data:"p:report:time:01:00"},{text:"ارسال آزمایشی",callback_data:"p:report:test"}],
+        [{text:"⬅️ بازگشت",callback_data:"p:folder:reports"}]
+      ]}}); return true;
+    } else if(data==="p:report:test") {
+      await send(env,chatId,"🌙 <b>گزارش آزمایشی</b>\\n\\n"+await buildGroupStatsText(env,chatId,"day"),{parse_mode:"HTML"});
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"گزارش آزمایشی ارسال شد."}); return true;
+    } else if(data==="p:loginfo") {
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🧾 <b>کانال گزارش مدیریتی</b>\\n\\nوضعیت: <b>"+(cfg.audit_channel?"🟢 متصل":"⚪ متصل نیست")+"</b>\\nمقصد: <b>"+escapeHtml(cfg.audit_channel||"ثبت نشده")+"</b>",parse_mode:"HTML",reply_markup:{inline_keyboard:[
+        [{text:"➕ تنظیم کانال گزارش",callback_data:"p:log:set"}],
+        ...(cfg.audit_channel?[[{text:"🔴 قطع اتصال",callback_data:"p:log:off"}]]:[]),
+        [{text:"⬅️ بازگشت",callback_data:"p:folder:reports"}]
+      ]}});
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
+    } else if(data==="p:log:set") {
+      const prompt=await send(env,chatId,"🧾 <b>تنظیم کانال گزارش مدیریتی</b>\\n\\nدر پاسخ به این پیام، آیدی کانال را بفرست؛ ربات باید در آن ادمین باشد.\\nمثال: <code>@ChannelUsername</code>",{parse_mode:"HTML",reply_markup:{force_reply:true,selective:true,input_field_placeholder:"@ChannelUsername"}});
+      await env.DB.prepare("INSERT OR REPLACE INTO panel_input_pending(chat_id,user_id,action,prompt_message_id,created_at) VALUES(?,?,?,?,?)").bind(String(chatId),String(q.from.id),"audit_channel",String(prompt.message_id),Math.floor(Date.now()/1000)).run();
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"به پیام راهنما پاسخ بده."}); return true;
+    } else if(data==="p:log:off") {
+      cfg.audit_channel=null; await saveConfig(env,chatId,cfg);
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"کانال گزارش قطع شد."});
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🧾 <b>کانال گزارش مدیریتی</b>\\n\\nوضعیت: <b>⚪ متصل نیست</b>",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"➕ تنظیم کانال گزارش",callback_data:"p:log:set"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:reports"}]]}}); return true;
     } else if(data.startsWith("p:")) {
       const key=data.slice(2), allowed=["antilink","antiswear","antispam","welcome","captcha","antiraid","antiforward","antiphishing","antibot","autodelete","dailyreport"];
       if(!allowed.includes(key)) return true;
@@ -1962,28 +2051,8 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       return reply( "پیام خوش‌آمد ذخیره شد.");
     }
     case "setjoin": {
-      const arg=(cleanArgs||"").trim();
-      if(arg.toLowerCase()==="off"||arg==="خاموش") {
-        delete cfg.required_channel; delete cfg.required_channel_link; delete cfg.required_channel_username; delete cfg.required_channel_title;
-        await saveConfig(env,chatId,cfg); return reply("عضویت اجباری برای این گروه خاموش شد.");
-      }
-      let channelRef=arg;
-      if(arg.startsWith("https://t.me/")||arg.startsWith("http://t.me/")) channelRef="@"+arg.slice(arg.indexOf("t.me/")+5).split(/[/?#]/)[0];
-      const publicName=channelRef.startsWith("@")&&channelRef.slice(1).length>=5&&/^[A-Za-z0-9_]+$/.test(channelRef.slice(1));
-      const privateId=channelRef.startsWith("-100")&&Number.isFinite(Number(channelRef));
-      if(!publicName&&!privateId) return reply("روش استفاده:\\n/setjoin @ChannelUsername\\nبرای خاموش کردن: /setjoin off\\nربات باید در کانال ادمین باشد.");
-      try {
-        const channel=await tg(env,"getChat",{chat_id:channelRef});
-        if(channel.type!=="channel") return reply("این مقصد یک کانال تلگرامی نیست.");
-        const me=await tg(env,"getMe",{}),botMember=await tg(env,"getChatMember",{chat_id:channel.id,user_id:me.id});
-        if(botMember.status!=="administrator"&&botMember.status!=="creator") return reply("ربات باید در کانال عضویت اجباری ادمین باشد.");
-        let link=channel.username?"https://t.me/"+channel.username:null;
-        if(!link&&botMember.can_invite_users!==false) { try { link=(await tg(env,"createChatInviteLink",{chat_id:channel.id})).invite_link; } catch {} }
-        cfg.required_channel=String(channel.id); cfg.required_channel_username=channel.username?"@"+channel.username:null;
-        cfg.required_channel_title=channel.title||channel.username||"کانال عضویت"; cfg.required_channel_link=link;
-        await saveConfig(env,chatId,cfg);
-        return reply("✅ عضویت اجباری ذخیره شد.\\nکانال: <b>"+escapeHtml(cfg.required_channel_title)+"</b>\\nاین تنظیم از کانال متصل بازی‌ها و انتشار پست جداست.",{parse_mode:"HTML"});
-      } catch(e) { return reply("❌ کانال بررسی نشد. مطمئن شو ربات ادمین کانال است و لینک یا شناسه درست است.\\n"+escapeHtml(e?.message||"خطای تلگرام")); }
+      const result=await setRequiredJoinChannel(env,chatId,cleanArgs||"");
+      return reply(result,{parse_mode:"HTML"});
     }
     case "setchannel": {
       const arg = (cleanArgs || "").trim();
@@ -3538,6 +3607,27 @@ async function processUpdate(env,ctx,update,webhookUrl) {
       const activityAt=Math.floor(Date.now()/1000);
       await env.DB.prepare("UPDATE quiet_timer_games SET last_user_id=?,last_user_name=?,last_username=?,last_message_at=? WHERE chat_id=? AND status='active' AND (last_message_at IS NULL OR last_message_at+duration_seconds>?)").bind(String(msg.from.id),[msg.from.first_name,msg.from.last_name].filter(Boolean).join(" ")||"کاربر",msg.from.username||null,activityAt,String(msg.chat.id),activityAt).run();
     } catch(e) { console.log("quiet timer activity update error",e?.message||String(e)); }
+  }
+  if(msg.from && !msg.from.is_bot && msg.reply_to_message?.from?.is_bot && msg.text?.trim()) {
+    const panelPending=await env.DB.prepare("SELECT action,prompt_message_id FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).first();
+    if(panelPending && String(panelPending.prompt_message_id)===String(msg.reply_to_message.message_id)) {
+      if(!(await isAdmin(env,msg.chat.id,msg.from.id))) { await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run(); return send(env,msg.chat.id,"⛔ فقط ادمین گروه می‌تواند این تنظیم را تغییر دهد."); }
+      await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
+      const raw=msg.text.trim();
+      if(panelPending.action==="required_join") {
+        const result=await setRequiredJoinChannel(env,msg.chat.id,raw);
+        return send(env,msg.chat.id,result,{parse_mode:"HTML",reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
+      }
+      if(panelPending.action==="audit_channel") {
+        if(!(raw.startsWith("@")||/^-?\d+$/.test(raw))) return send(env,msg.chat.id,"آیدی کانال معتبر نیست. دوباره از پنل اقدام کن.");
+        try {
+          const channel=await tg(env,"getChat",{chat_id:raw}),me=await tg(env,"getMe",{}),member=await tg(env,"getChatMember",{chat_id:channel.id,user_id:me.id});
+          if(channel.type!=="channel"||(member.status!=="administrator"&&member.status!=="creator")) return send(env,msg.chat.id,"ربات باید در کانال گزارش ادمین باشد.");
+          const cfg=await config(env,msg.chat.id); cfg.audit_channel=String(channel.id); await saveConfig(env,msg.chat.id,cfg);
+          return send(env,msg.chat.id,"✅ کانال گزارش مدیریتی ثبت شد: <b>"+escapeHtml(channel.title||channel.username||String(channel.id))+"</b>",{parse_mode:"HTML"});
+        } catch(e) { return send(env,msg.chat.id,"❌ کانال بررسی نشد: "+escapeHtml(e?.message||"خطای تلگرام")); }
+      }
+    }
   }
   // Accept a question count only as a reply to this bot's pending quiz prompt.
   if(msg.from && !msg.from.is_bot && msg.reply_to_message?.from?.is_bot && msg.text?.trim()) {
