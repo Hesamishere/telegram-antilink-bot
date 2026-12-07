@@ -763,7 +763,7 @@ function panelFeatureText(cfg,key) {
   const title=Object.values(PANEL_CATEGORIES).flatMap(c=>c.items).find(x=>x[1]===key)?.[0]||key;
   const action=cfg["punish_"+key]||"warn";
   const actionLabel=PANEL_ACTIONS.find(x=>x[0]===action)?.[1]||"⚠️ ثبت اخطار";
-  return "⚙️ <b>تنظیمات "+title+"</b>\n\nوضعیت: <b>"+(panelFeatureEnabled(cfg,key)?"🟢 فعال":"⚪ خاموش")+"</b>\nواکنش به تخلف: <b>"+actionLabel+"</b>\n\n"+(PANEL_FEATURES[key]||"تنظیمات اختصاصی این بخش از همین پنل مدیریت می‌شود.")+"\n\nتنظیمات هر گروه مستقل ذخیره می‌شود.";
+  return "⚙️ <b>تنظیمات "+title+"</b>\n\nوضعیت: <b>"+(panelFeatureEnabled(cfg,key)?"🟢 فعال":"⚪ خاموش")+"</b>\nواکنش به تخلف: <b>"+actionLabel+"</b>\n\n"+(PANEL_FEATURES[key]||"تنظیمات اختصاصی این بخش از همین پنل مدیریت می‌شود.")+"\n\nمدل جریمه انتخابی ذخیره می‌شود؛ اتصال اجرای خودکار همه مدل‌های جریمه به موتور تشخیص تخلف، مرحله تکمیلی جداگانه است.\nتنظیمات هر گروه مستقل ذخیره می‌شود.";
 }
 function panelPunishmentKeyboard(key,cfg) {
   const current=cfg["punish_"+key]||"warn";
@@ -2063,7 +2063,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
     }
 
     case "panel":
-      return reply("⚙️ پنل مدیریت گروه\nیکی از پوشه‌ها را انتخاب کن.",{reply_markup:panelKeyboard(cfg)});
+      return reply("🛠 <b>مرکز مدیریت گروه</b>\n\nتمام تنظیمات، قوانین و ابزارهای گروه را از دسته‌بندی‌های زیر مدیریت کن.",{parse_mode:"HTML",reply_markup:panelKeyboard(cfg)});
     case "stats":
       return showStats(env,chatId,reply);
     case "locks":
