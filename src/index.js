@@ -7,7 +7,22 @@ import { startSumDiceGame, startSumDiceChannelGame, handleSumDiceMessage, handle
 // Arena and Spin creation commands are restricted to group admins.
 const API = (token, method) => `https://api.telegram.org/bot${token}/${method}`;
 
+function panelTileMarkup(markup) {
+  if (!markup?.inline_keyboard?.length) return markup;
+  const rows=markup.inline_keyboard;
+  const buttons=rows.flat();
+  const panelPrefixes=["p:","nsfw:","media:","l:","ar:"];
+  const panelButtons=buttons.filter(button=>typeof button?.callback_data==="string"&&panelPrefixes.some(prefix=>button.callback_data.startsWith(prefix)));
+  if (!panelButtons.length || panelButtons.length!==buttons.length) return markup;
+  const tiled=[];
+  for(let i=0;i<buttons.length;i+=2) tiled.push(buttons.slice(i,i+2));
+  return {...markup,inline_keyboard:tiled};
+}
+
 async function tg(env, method, payload = {}) {
+  if (payload.reply_markup?.inline_keyboard) {
+    payload={...payload,reply_markup:panelTileMarkup(payload.reply_markup)};
+  }
   const res = await fetch(API(env.BOT_TOKEN, method), {
     method: "POST",
     headers: { "content-type": "application/json" },
