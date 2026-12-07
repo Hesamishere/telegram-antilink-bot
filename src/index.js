@@ -693,24 +693,83 @@ async function mediaSizeReport(env,chatId,replyMsg,commandMessageId=null) {
   return send(env,chatId,lines.join("\n"),{parse_mode:"HTML",reply_parameters:{message_id:commandMessageId||replyMsg.message_id,allow_sending_without_reply:true}});
 }
 
-function panelKeyboard(cfg, section=null) {
-  const state=(key,fallback=false)=>(cfg[key]===undefined?fallback:!!cfg[key])?"فعال":"خاموش";
-  const folders={
-    security:{title:"🛡️ محافظت و امنیت",items:[["🔗 لینک","antilink"],["🚫 فحش","antiswear"],["📨 اسپم","antispam"],["🎣 فیشینگ","antiphishing"],["🤖 ربات","antibot"],["👥 ضدریل","antiraid"]]},
-    messages:{title:"⚙️ مدیریت پیام‌ها",items:[["↪️ فوروارد","antiforward"],["🧹 حذف خودکار","autodelete"],["👋 خوش‌آمد","welcome"],["🔐 کپچا","captcha"]]},
-    tools:{title:"📊 گزارش و ابزارها",items:[["📅 گزارش روزانه","dailyreport"],["🧠 بررسی هوشمند مدیا","nsfw_review"]]}
-  };
-  if(!section || !folders[section]) return {inline_keyboard:[
-    [{text:"📁 محافظت و امنیت",callback_data:"p:folder:security"}],
-    [{text:"📁 مدیریت پیام‌ها",callback_data:"p:folder:messages"}],
-    [{text:"📁 گزارش و ابزارها",callback_data:"p:folder:tools"}],
+const PANEL_CATEGORIES = {
+  security:{title:"🛡️ محافظت و امنیت",description:"قوانین تشخیص تخلف و واکنش خودکار",items:[["🔗 ضدلینک","antilink"],["🤬 ضد فحش","antiswear"],["📨 ضداسپم","antispam"],["🎣 ضد فیشینگ","antiphishing"],["🤖 ضدربات","antibot"],["👥 ضدریل","antiraid"],["↪️ ضد فوروارد","antiforward"]]},
+  messages:{title:"💬 مدیریت پیام‌ها",description:"کنترل محتوا و رفتار پیام‌ها",items:[["🧹 حذف خودکار","autodelete"],["👋 خوش‌آمدگویی","welcome"],["🔐 قفل کپچا","captcha"]]},
+  members:{title:"👤 مدیریت اعضا",description:"ابزارهای رسیدگی به کاربران و سوابق",items:[["⚖️ سیستم اخطار","warn_policy"],["⭐ اعضای ویژه","vip_manager"],["📋 سوابق مجازات","moderation_history"]]},
+  join:{title:"🚪 ورود و عضویت",description:"مدیریت ورود اعضای جدید و قوانین گروه",items:[["🔐 کپچا","captcha"],["👋 خوش‌آمد","welcome"],["👥 ضدریل","antiraid"],["📢 عضویت اجباری","required_join"]]},
+  smart:{title:"🧠 بررسی هوشمند مدیا",description:"بررسی مدیا و تنظیم نحوه برخورد",items:[["🧠 بررسی عکس و مدیا","nsfw_review"]]},
+  reports:{title:"📊 گزارش و آمار",description:"گزارش عملکرد، رویدادها و فعالیت گروه",items:[["📅 گزارش روزانه","dailyreport"],["📈 آمار گروه","group_stats"],["🧾 کانال گزارش","audit_channel"]]},
+  games:{title:"🎮 بازی‌ها و سرگرمی",description:"مدیریت بازی‌ها و مسابقات گروه",items:[["🎡 گردونه Spin","game_spin"],["⚔️ Arena","game_arena"],["🧩 مسابقه کوییز","game_quiz"],["🔤 حدس کلمه","game_word"],["🎲 تاس و مجموع تاس","game_dice"],["⏳ بازی سکوت","game_timer"],["🎰 اسلات","game_slot"]]},
+  tools:{title:"🧰 ابزارهای مدیریتی",description:"قفل‌ها، آرشیو و ابزارهای گروه",items:[["🔒 قفل انواع پیام","locks"],["💬 پاسخ خودکار","auto_responses"],["📦 آرشیو پیام‌ها","dump"],["📏 اطلاعات مدیا","size"],["🗓️ زمان‌بندی پیام","schedule"],["📜 قوانین گروه","rules"],["📣 کانال متصل","channel"]]}
+};
+const PANEL_FEATURES = {
+  antilink:"پیام‌های دارای لینک را طبق دامنه‌های مجاز شناسایی و حذف می‌کند.",
+  antiswear:"کلمات و عبارت‌های نامناسب را شناسایی می‌کند.",
+  antispam:"ارسال پشت‌سرهم و پیام‌های تکراری را بررسی می‌کند.",
+  antiphishing:"لینک‌های مشکوک و الگوهای فیشینگ را بررسی می‌کند.",
+  antibot:"ورود ربات‌ها را مدیریت می‌کند.",
+  antiraid:"افزایش ناگهانی ورود اعضا را شناسایی می‌کند.",
+  antiforward:"پیام‌های فورواردشده را کنترل می‌کند.",
+  autodelete:"پیام‌های مشمول قانون را پس از زمان تعیین‌شده حذف می‌کند.",
+  welcome:"برای اعضای تازه‌وارد پیام خوش‌آمد ارسال می‌کند.",
+  captcha:"از عضو تازه‌وارد می‌خواهد پیش از ارسال پیام، تأیید ساده را انجام دهد.",
+  dailyreport:"گزارش روزانه فعالیت گروه را ارسال می‌کند.",
+  nsfw_review:"مدیای ورودی را با حساسیت انتخاب‌شده بررسی و در صورت نیاز گزارش می‌کند."
+};
+const PANEL_ACTIONS = [
+  ["delete","🗑 فقط حذف پیام"],["warn","⚠️ ثبت اخطار"],["mute_10m","🔇 سکوت ۱۰ دقیقه"],["mute_1h","🔇 سکوت ۱ ساعت"],["mute_24h","🔇 سکوت ۲۴ ساعت"],["restrict_media","🚫 محدودیت ارسال مدیا"],["ban_1d","⛔ بن ۲۴ ساعت"],["ban_forever","⛔ بن دائمی"]
+];
+function panelFeatureEnabled(cfg,key) {
+  if(key==="nsfw_review") return cfg.nsfw_review===true;
+  return cfg[key]===true;
+}
+function panelKeyboard(cfg, section=null, feature=null) {
+  if(feature && PANEL_FEATURES[feature]) {
+    const action=cfg["punish_"+feature]||"warn";
+    const actionLabel=PANEL_ACTIONS.find(x=>x[0]===action)?.[1]||"⚠️ ثبت اخطار";
+    return {inline_keyboard:[
+      [{text:(panelFeatureEnabled(cfg,feature)?"🟢 فعال":"⚪ خاموش")+" · تغییر وضعیت",callback_data:"p:toggle:"+feature}],
+      [{text:"⚖️ جریمه فعلی: "+actionLabel,callback_data:"p:punish:"+feature}],
+      ...(feature==="antilink"?[[{text:"🌐 مدیریت دامنه‌های مجاز",callback_data:"p:domains"}]]:[]),
+      ...(feature==="nsfw_review"?[[{text:"🎚 تنظیم حساسیت و مدیا",callback_data:"p:nsfw"}]]:[]),
+      ...(feature==="antispam"?[[{text:"⏱ تنظیم شدت ضداسپم",callback_data:"p:spam"}]]:[]),
+      [{text:"ℹ️ توضیحات قابلیت",callback_data:"p:about:"+feature}],
+      [{text:"⬅️ بازگشت به دسته",callback_data:"p:folder:"+section}]
+    ]};
+  }
+  if(section && PANEL_CATEGORIES[section]) {
+    const cat=PANEL_CATEGORIES[section], rows=[];
+    for(let i=0;i<cat.items.length;i+=2) {
+      rows.push(cat.items.slice(i,i+2).map(([label,key])=>{
+        if(PANEL_FEATURES[key]) return {text:(panelFeatureEnabled(cfg,key)?"🟢 ":"⚪ ")+label,callback_data:"p:feature:"+key+":"+section};
+        return {text:label,callback_data:"p:tool:"+key+":"+section};
+      }));
+    }
+    rows.push([{text:"⬅️ بازگشت به داشبورد",callback_data:"p:home"}]);
+    rows.push([{text:"✖️ بستن پنل",callback_data:"p:close"}]);
+    return {inline_keyboard:rows};
+  }
+  const rows=[
+    [{text:"🛡️ محافظت و امنیت",callback_data:"p:folder:security"},{text:"💬 مدیریت پیام‌ها",callback_data:"p:folder:messages"}],
+    [{text:"👤 مدیریت اعضا",callback_data:"p:folder:members"},{text:"🚪 ورود و عضویت",callback_data:"p:folder:join"}],
+    [{text:"🧠 بررسی هوشمند مدیا",callback_data:"p:folder:smart"},{text:"📊 گزارش و آمار",callback_data:"p:folder:reports"}],
+    [{text:"🎮 بازی‌ها",callback_data:"p:folder:games"},{text:"🧰 ابزارهای مدیریتی",callback_data:"p:folder:tools"}],
     [{text:"✖️ بستن پنل",callback_data:"p:close"}]
-  ]};
-  const folder=folders[section], rows=[[{text:"📂 "+folder.title,callback_data:"p:noop"}]];
-  for(let i=0;i<folder.items.length;i+=2) rows.push(folder.items.slice(i,i+2).map(([label,key])=>({text:label+": "+state(key),callback_data:"p:item:"+key+":"+section})));
-  if(section==="tools") rows.push([{text:"🔒 قفل محتوا",callback_data:"p:locks"},{text:"📈 آمار گروه",callback_data:"p:stats"}]);
-  if(section==="messages") rows.push([{text:"💬 پاسخ خودکار",callback_data:"ar:list"}]);
-  rows.push([{text:"⬅️ بازگشت به پوشه‌ها",callback_data:"p:home"}],[{text:"✖️ بستن پنل",callback_data:"p:close"}]);
+  ];
+  return {inline_keyboard:rows};
+}
+function panelFeatureText(cfg,key) {
+  const title=Object.values(PANEL_CATEGORIES).flatMap(c=>c.items).find(x=>x[1]===key)?.[0]||key;
+  const action=cfg["punish_"+key]||"warn";
+  const actionLabel=PANEL_ACTIONS.find(x=>x[0]===action)?.[1]||"⚠️ ثبت اخطار";
+  return "⚙️ <b>تنظیمات "+title+"</b>\n\nوضعیت: <b>"+(panelFeatureEnabled(cfg,key)?"🟢 فعال":"⚪ خاموش")+"</b>\nواکنش به تخلف: <b>"+actionLabel+"</b>\n\n"+(PANEL_FEATURES[key]||"تنظیمات اختصاصی این بخش از همین پنل مدیریت می‌شود.")+"\n\nتنظیمات هر گروه مستقل ذخیره می‌شود.";
+}
+function panelPunishmentKeyboard(key,cfg) {
+  const current=cfg["punish_"+key]||"warn";
+  const rows=[];
+  for(let i=0;i<PANEL_ACTIONS.length;i+=2) rows.push(PANEL_ACTIONS.slice(i,i+2).map(([value,label])=>({text:(current===value?"✅ ":"")+label,callback_data:"p:punishset:"+key+":"+value})));
+  rows.push([{text:"⬅️ بازگشت به تنظیمات قابلیت",callback_data:"p:feature:"+key+":"+((["antilink","antiswear","antispam","antiphishing","antibot","antiraid","antiforward"].includes(key))?"security":(["autodelete","welcome","captcha"].includes(key)?"messages":"smart"))}]);
   return {inline_keyboard:rows};
 }
 function nsfwSettingsKeyboard(cfg) {
@@ -1114,6 +1173,53 @@ async function handleFeatureCallback(env,update,webhookUrl) {
         return true;
       }
       return true;
+    }
+    if(data==="p:home") {
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🛠 <b>مرکز مدیریت گروه</b>\\n\\nتمام تنظیمات، قوانین و ابزارهای گروه را از دسته‌بندی‌های زیر مدیریت کن.",parse_mode:"HTML",reply_markup:panelKeyboard(cfg)});
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
+    } else if(data.startsWith("p:folder:")) {
+      const section=data.slice(9);
+      if(!PANEL_CATEGORIES[section]) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"دسته‌بندی نامعتبر است.",show_alert:true}); return true; }
+      const cat=PANEL_CATEGORIES[section];
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:cat.title+"\\n\\n"+cat.description+"\\n\\nبرای مشاهده جزئیات و تنظیمات، قابلیت موردنظر را انتخاب کن.",parse_mode:"HTML",reply_markup:panelKeyboard(cfg,section)});
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
+    } else if(data.startsWith("p:feature:")) {
+      const parts=data.split(":"),key=parts[2],section=parts[3];
+      if(!PANEL_FEATURES[key]) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"قابلیت نامعتبر است.",show_alert:true}); return true; }
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:panelFeatureText(cfg,key),parse_mode:"HTML",reply_markup:panelKeyboard(cfg,section,key)});
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
+    } else if(data.startsWith("p:toggle:")) {
+      const key=data.slice(9);
+      if(!PANEL_FEATURES[key]) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"قابلیت نامعتبر است.",show_alert:true}); return true; }
+      cfg[key]=!panelFeatureEnabled(cfg,key);
+      await saveConfig(env,chatId,cfg);
+      const section=(["antilink","antiswear","antispam","antiphishing","antibot","antiraid","antiforward"].includes(key))?"security":(["autodelete","welcome","captcha"].includes(key)?"messages":"smart");
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:panelFeatureText(cfg,key),parse_mode:"HTML",reply_markup:panelKeyboard(cfg,section,key)});
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:cfg[key]?"قابلیت فعال شد.":"قابلیت خاموش شد."});
+      await audit(env,chatId,"وضعیت "+key+" از پنل به "+(cfg[key]?"فعال":"خاموش")+" تغییر کرد."); return true;
+    } else if(data.startsWith("p:punish:")) {
+      const key=data.slice(9);
+      if(!PANEL_FEATURES[key]) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"قابلیت نامعتبر است.",show_alert:true}); return true; }
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"⚖️ <b>انتخاب واکنش به تخلف</b>\\n\\nقابلیت: "+escapeHtml(key)+"\\n\\nمدل برخورد موردنظر را انتخاب کن:",parse_mode:"HTML",reply_markup:panelPunishmentKeyboard(key,cfg)});
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
+    } else if(data.startsWith("p:punishset:")) {
+      const parts=data.split(":"),key=parts[2],action=parts[3];
+      if(!PANEL_FEATURES[key]||!PANEL_ACTIONS.some(x=>x[0]===action)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"انتخاب نامعتبر است.",show_alert:true}); return true; }
+      cfg["punish_"+key]=action; await saveConfig(env,chatId,cfg);
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"⚖️ <b>واکنش ذخیره شد</b>\\n\\n"+panelFeatureText(cfg,key),parse_mode:"HTML",reply_markup:panelKeyboard(cfg,(["antilink","antiswear","antispam","antiphishing","antibot","antiraid","antiforward"].includes(key))?"security":(["autodelete","welcome","captcha"].includes(key)?"messages":"smart"),key)});
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"مدل جریمه ذخیره شد."});
+      await audit(env,chatId,"مدل جریمه "+key+" روی "+action+" تنظیم شد."); return true;
+    } else if(data.startsWith("p:about:")) {
+      const key=data.slice(8);
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:PANEL_FEATURES[key]||"توضیحات در دسترس نیست.",show_alert:true}); return true;
+    } else if(data.startsWith("p:tool:")) {
+      const parts=data.split(":"),tool=parts[2],section=parts[3];
+      const routes={locks:"p:locks",auto_responses:"ar:list",group_stats:"p:stats",nsfw_review:"p:feature:nsfw_review:smart",dump:"p:dumpinfo",size:"p:sizeinfo",schedule:"p:scheduleinfo",rules:"p:rulesinfo",channel:"p:channelinfo",audit_channel:"p:loginfo",warn_policy:"p:warnpolicy",vip_manager:"p:vipinfo",moderation_history:"p:historyinfo"};
+      const target=routes[tool];
+      if(target==="p:locks"){await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🔐 <b>تنظیم قفل انواع پیام</b>\\nروی هر مورد بزن تا مجوز ارسال تغییر کند.",parse_mode:"HTML",reply_markup:locksKeyboard(cfg)});}
+      else if(target==="ar:list"){const rows=await env.DB.prepare("SELECT id,trigger_word,response_type,enabled FROM auto_responses WHERE chat_id=? ORDER BY id DESC LIMIT 20").bind(String(chatId)).all();const keyboard=[];for(const row of rows.results||[])keyboard.push([{text:(Number(row.enabled)?"🟢 ":"⚪ ")+String(row.trigger_word).slice(0,24)+" · "+row.response_type,callback_data:"ar:toggle:"+row.id},{text:"🗑",callback_data:"ar:delete:"+row.id}]);keyboard.push([{text:"➕ افزودن پاسخ",callback_data:"ar:add"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:"+section}]);await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"💬 <b>پاسخ خودکار</b>\\n\\nبرای فعال/غیرفعال‌کردن روی ردیف بزن؛ برای حذف از 🗑 استفاده کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});}
+      else {const messages={group_stats:"آمار گروه از بخش /stats نیز در دسترس است.",dump:"برای دریافت آرشیو پیام‌ها از دستور /dump استفاده کن؛ دسترسی این ابزار محدود به Sudo است.",size:"برای مشاهده مشخصات مدیا، روی پیام موردنظر ریپلای و /size را اجرا کن.",schedule:"برای زمان‌بندی پیام از /schedule استفاده کن.",rules:"تنظیم قوانین با /setrules و نمایش آن با /rules انجام می‌شود.",channel:"اتصال کانال با /setchannel انجام می‌شود.",audit_channel:"کانال گزارش با /setlog تنظیم می‌شود.",warn_policy:"سیاست اخطار از /warnsettings قابل تنظیم است.",vip_manager:"مدیریت اعضای ویژه با /vip و /unvip انجام می‌شود.",moderation_history:"فهرست سکوت، محدودیت و بن از بخش مدیریت گروه قابل مشاهده است."};await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:messages[tool]||"این بخش هنوز به پنل عملیاتی متصل نشده است.",show_alert:true});return true;}
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     }
     if(data==="p:close") {
       await tg(env,"deleteMessage",{chat_id:chatId,message_id:q.message.message_id});
