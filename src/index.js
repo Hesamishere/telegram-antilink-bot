@@ -294,6 +294,7 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE INDEX IF NOT EXISTS referral_events_referrer ON referral_events(referrer_id,joined_at)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS auto_delete_messages (chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,delete_at INTEGER NOT NULL,PRIMARY KEY(chat_id,message_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS group_daily_stats (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,day TEXT NOT NULL,messages INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(chat_id,user_id,day))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS group_users (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,username TEXT,first_name TEXT,last_name TEXT,updated_at TEXT DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(chat_id,user_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS panel_input_pending (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,action TEXT NOT NULL,prompt_message_id TEXT NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(chat_id,user_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS active_word_games (chat_id TEXT PRIMARY KEY,word TEXT NOT NULL,created_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS quiet_timer_games (chat_id TEXT PRIMARY KEY,duration_seconds INTEGER NOT NULL,creator_id TEXT NOT NULL,creator_name TEXT NOT NULL,last_user_id TEXT,last_user_name TEXT,last_username TEXT,last_message_at INTEGER,status TEXT NOT NULL DEFAULT 'active',created_at INTEGER NOT NULL,finished_at INTEGER,prompt_message_id INTEGER)"),
@@ -2401,9 +2402,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       return sent;
     }
     case "leaderboard": {
-      const top=await env.DB.prepare("SELECT user_id,messages FROM group_stats WHERE chat_id=? ORDER BY messages DESC LIMIT 10").bind(String(chatId)).all();
-      const lines=(top.results||[]).map((r,i)=>(i+1)+". <a href=\"tg://openmessage?user_id="+r.user_id+"\">"+r.user_id+"</a> — "+r.messages+" پیام");
-      return reply("🏆 <b>اعضای فعال گروه</b>\n"+(lines.join("\n")||"هنوز آماری ثبت نشده است."),{parse_mode:"HTML"});
+      return reply(await buildGroupStatsText(env,chatId,"all"),{parse_mode:"HTML",reply_markup:statsKeyboard("all")});
     }
 
     case "panel":
