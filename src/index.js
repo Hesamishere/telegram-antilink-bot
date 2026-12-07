@@ -747,8 +747,8 @@ function panelKeyboard(cfg, section=null, feature=null) {
     if(section==="games") return {inline_keyboard:[
       [{text:"🎡 Spin",callback_data:"p:game:spin"},{text:"⚔️ Arena",callback_data:"p:game:arena"}],
       [{text:"🧩 کوییز",callback_data:"p:game:quiz"},{text:"🔤 حدس کلمه",callback_data:"p:game:word"}],
-      [{text:"🎲 تاس سریع",callback_data:"p:game:dice"},{text:"🎯 مجموع تاس",callback_data:"p:game:sumdice"}],
-      [{text:"⚖️ تاس زوج و فرد",callback_data:"p:game:oddeven"},{text:"⏳ بازی سکوت",callback_data:"p:game:timer"}],
+      [{text:"🎯 مجموع تاس",callback_data:"p:game:sumdice"},{text:"⚖️ تاس زوج و فرد",callback_data:"p:game:oddeven"}],
+      [{text:"⏳ بازی سکوت",callback_data:"p:game:timer"}],
       [{text:"⬅️ بازگشت به داشبورد",callback_data:"p:home"}],
       [{text:"✖️ بستن پنل",callback_data:"p:close"}]
     ]};
@@ -1007,6 +1007,24 @@ async function startQuizFromDraft(env,chatId,draft,genre) {
   }
 }
 
+async function handleOddEvenDiceMessage(env,msg) {
+  if(msg?.dice?.emoji!=="🎲" || !msg.from || msg.from.is_bot || !msg.reply_to_message?.message_id) return false;
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS odd_even_votes (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,prompt_message_id INTEGER NOT NULL,choice TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'waiting',created_at INTEGER NOT NULL,PRIMARY KEY(chat_id,user_id))").run();
+  const game=await env.DB.prepare("SELECT choice FROM odd_even_votes WHERE chat_id=? AND user_id=? AND prompt_message_id=? AND status='waiting' LIMIT 1")
+    .bind(String(msg.chat.id),String(msg.from.id),Number(msg.reply_to_message.message_id)).first();
+  if(!game) return false;
+  const claimed=await env.DB.prepare("UPDATE odd_even_votes SET status='done' WHERE chat_id=? AND user_id=? AND prompt_message_id=? AND status='waiting'")
+    .bind(String(msg.chat.id),String(msg.from.id),Number(msg.reply_to_message.message_id)).run();
+  if(Number(claimed.meta?.changes||0)!==1) return true;
+  const value=Number(msg.dice.value||0);
+  const actual=value%2===0?"even":"odd";
+  const won=actual===game.choice;
+  await send(env,msg.chat.id,
+    "🎲 نتیجه تاس "+mention(msg.from)+"\nعدد: <b>"+value+"</b> · "+(actual==="even"?"زوج":"فرد")+"\nانتخاب تو: <b>"+(game.choice==="even"?"زوج":"فرد")+"</b>\n"+(won?"🏆 آفرین! انتخابت درست بود.":"این بار حدست درست نبود."),
+    {parse_mode:"HTML",reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
+  return true;
+}
+
 async function handleFeatureCallback(env,update,webhookUrl) {
   const q=update.callback_query;
   if (!q?.data) return false;
@@ -1014,17 +1032,21 @@ async function handleFeatureCallback(env,update,webhookUrl) {
   if(data.startsWith("p:") && q.message?.chat?.type && ["group","supergroup"].includes(q.message.chat.type) && !(await isAdmin(env,q.message.chat.id,q.from.id))) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط ادمین‌های گروه می‌توانند پنل را تغییر دهند.",show_alert:true}); return true; }
   if(data.startsWith("oe:")) {
     const choice=data.slice(3);
-    if(!["even","odd"].includes(choice) || !q.message?.chat?.id) {
+    if(!["even","odd"].includes(choice) || !q.message?.chat?.id || !q.from?.id) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"انتخاب نامعتبر است.",show_alert:true}); return true;
     }
-    await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"تاس در حال چرخش است..."});
+    const chatId=String(q.message.chat.id), userId=String(q.from.id);
     try {
-      const result=await tg(env,"sendDice",{chat_id:q.message.chat.id,emoji:"🎲"});
-      const value=Number(result?.dice?.value);
-      const actual=value%2===0?"even":"odd";
-      await send(env,q.message.chat.id,"🎲 نتیجه: <b>"+value+"</b> ("+(actual==="even"?"زوج":"فرد")+")\n"+(actual===choice?"🏆 انتخابت درست بود!":"این بار انتخابت درست نبود."),{parse_mode:"HTML",reply_parameters:{message_id:result.message_id,allow_sending_without_reply:true}});
+      await env.DB.prepare("CREATE TABLE IF NOT EXISTS odd_even_votes (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,prompt_message_id INTEGER NOT NULL,choice TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'waiting',created_at INTEGER NOT NULL,PRIMARY KEY(chat_id,user_id))").run();
+      const prompt=await send(env,chatId,
+        "⚖️ <b>رأی تو ثبت شد: "+(choice==="even"?"زوج":"فرد")+"</b>\n\nحالا خودت از منوی پیوست تلگرام 🎲 تاس را انتخاب کن و تاس را در پاسخ مستقیم به همین پیام بفرست.",
+        {parse_mode:"HTML",reply_parameters:{message_id:q.message.message_id,allow_sending_without_reply:true}});
+      await env.DB.prepare("INSERT INTO odd_even_votes(chat_id,user_id,prompt_message_id,choice,status,created_at) VALUES(?,?,?,?, 'waiting', ?) ON CONFLICT(chat_id,user_id) DO UPDATE SET prompt_message_id=excluded.prompt_message_id,choice=excluded.choice,status='waiting',created_at=excluded.created_at")
+        .bind(chatId,userId,Number(prompt.message_id),choice,Math.floor(Date.now()/1000)).run();
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"رأی ثبت شد؛ حالا خودت تاس بنداز."});
     } catch(error) {
-      await send(env,q.message.chat.id,"❌ اجرای تاس ناموفق بود: "+escapeHtml(error?.message||"خطای تلگرام"));
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"ثبت رأی ناموفق بود.",show_alert:true});
+      console.log("odd-even vote error",error?.message||String(error));
     }
     return true;
   }
@@ -1480,18 +1502,15 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       } else if(game==="sumdice") {
         const prompt=await send(env,chatId,"🎯 <b>ساخت بازی مجموع تاس</b>\n\nدر پاسخ به این پیام، حریف را منشن کن و تعداد تاس را بنویس.\nمثال: <code>@username 3</code>",{parse_mode:"HTML",reply_markup:{force_reply:true,selective:true,input_field_placeholder:"@username 3"}});
         await env.DB.prepare("INSERT OR REPLACE INTO panel_input_pending(chat_id,user_id,action,prompt_message_id,created_at) VALUES(?,?,?,?,?)").bind(String(chatId),String(q.from.id),"sumdice_setup",String(prompt.message_id),Math.floor(Date.now()/1000)).run();
-      } else if(game==="dice") {
-        const roll=await tg(env,"sendDice",{chat_id:chatId,emoji:"🎲"});
-        await send(env,chatId,"🎲 نتیجه تاس: "+String(roll?.dice?.value??"نامشخص"));
       } else if(game==="oddeven") {
-        await send(env,chatId,"⚖️ <b>بازی تاس زوج و فرد</b>\n\nحدس بزن نتیجه تاس زوج می‌شود یا فرد:",{parse_mode:"HTML",reply_markup:{inline_keyboard:[
+        await send(env,chatId,"⚖️ <b>بازی تاس زوج و فرد</b>\n\nاول انتخاب کن که فکر می‌کنی تاس زوج می‌شود یا فرد؛ بعد خودت تاس تلگرام را در پاسخ به پیام راهنما بفرست:",{parse_mode:"HTML",reply_markup:{inline_keyboard:[
           [{text:"🟦 زوج",callback_data:"oe:even"},{text:"🟥 فرد",callback_data:"oe:odd"}]
         ]}});
       }
       return true;
     } else if(data.startsWith("p:tool:")) {
       const parts=data.split(":"),tool=parts[2],section=parts[3];
-      const routes={locks:"p:locks",auto_responses:"ar:list",group_stats:"p:stats",dailyreport:"p:reports",nsfw_review:"p:feature:nsfw_review:smart",dump:"p:dumpinfo",size:"p:sizeinfo",schedule:"p:scheduleinfo",rules:"p:rulesinfo",channel:"p:channelinfo",audit_channel:"p:loginfo",warn_policy:"p:warnpolicy",vip_manager:"p:vipinfo",moderation_history:"p:historyinfo",required_join:"p:join:home",game_spin:"p:game:spin",game_arena:"p:game:arena",game_quiz:"p:game:quiz",game_word:"p:game:word",game_dice:"p:game:dice",game_timer:"p:game:timer"};
+      const routes={locks:"p:locks",auto_responses:"ar:list",group_stats:"p:stats",dailyreport:"p:reports",nsfw_review:"p:feature:nsfw_review:smart",dump:"p:dumpinfo",size:"p:sizeinfo",schedule:"p:scheduleinfo",rules:"p:rulesinfo",channel:"p:channelinfo",audit_channel:"p:loginfo",warn_policy:"p:warnpolicy",vip_manager:"p:vipinfo",moderation_history:"p:historyinfo",required_join:"p:join:home",game_spin:"p:game:spin",game_arena:"p:game:arena",game_quiz:"p:game:quiz",game_word:"p:game:word",game_oddeven:"p:game:oddeven",game_timer:"p:game:timer"};
       const target=routes[tool];
       if(target==="p:locks"){await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🔐 <b>تنظیم قفل انواع پیام</b>\nروی هر مورد بزن تا مجوز ارسال تغییر کند.",parse_mode:"HTML",reply_markup:locksKeyboard(cfg)});}
       else if(target==="ar:list"){const rows=await env.DB.prepare("SELECT id,trigger_word,response_type,enabled FROM auto_responses WHERE chat_id=? ORDER BY id DESC LIMIT 20").bind(String(chatId)).all();const keyboard=[];for(const row of rows.results||[])keyboard.push([{text:(Number(row.enabled)?"🟢 ":"⚪ ")+String(row.trigger_word).slice(0,24)+" · "+row.response_type,callback_data:"ar:toggle:"+row.id},{text:"🗑",callback_data:"ar:delete:"+row.id}]);keyboard.push([{text:"➕ افزودن پاسخ",callback_data:"ar:add"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:"+section}]);await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"💬 <b>پاسخ خودکار</b>\n\nبرای فعال/غیرفعال‌کردن روی ردیف بزن؛ برای حذف از 🗑 استفاده کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});}
@@ -3683,6 +3702,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if(update.callback_query&&await handleFeatureCallback(env,update,webhookUrl)) return;
   const msg = update.message;
   if (!msg) return;
+  if (msg.dice?.emoji === "🎲" && await handleOddEvenDiceMessage(env, msg)) return;
   if (msg.dice?.emoji === "🎲" && await handleSumDiceMessage(env, msg)) return;
   if (msg.dice?.emoji === "🎲" && await handleDiceMessage(env, msg)) return;
   // Slot updates are idempotent by Telegram update_id.
