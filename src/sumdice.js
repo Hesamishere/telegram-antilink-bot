@@ -17,6 +17,7 @@ async function create(env,chatId,channelId,host,target,count){
  const hostName=nameOf(host),targetName=nameOf(target);
  const text=["🎲 <b>چالش مجموع تاس</b>","","👤 میزبان: "+mention(host.id,hostName),"⚔️ حریف: "+mention(target.id,targetName),"🎯 تعداد تاس برای هر نفر: <b>"+fa(count)+"</b>","","هر دو بازیکن باید دقیقاً "+fa(count)+" تاس بیندازند.","🎲 هر بار تاس را در ریپلای مستقیم به همین پیام ارسال کنید.","⏳ ابتدا هر دو نفر تاس‌های خود را کامل کنند؛ سپس نتیجه خودکار اعلام می‌شود."].join("\n");
  const sent=await tg(env,"sendMessage",{chat_id:chatId,text,parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"✖️ لغو بازی",callback_data:"sumdice:"+id+":cancel"}]]}});
+ try{await tg(env,"pinChatMessage",{chat_id:chatId,message_id:sent.message_id,disable_notification:true});}catch(e){console.log("pin sum dice game failed",e?.message||String(e));}
  await env.DB.prepare("INSERT INTO sum_dice_games(id,chat_id,channel_id,host_id,host_name,target_id,target_name,dice_count,prompt_id,status,host_values,target_values,created_at) VALUES(?,?,?,?,?,?,?,?,?,'active','[]','[]',?)")
  .bind(id,String(chatId),channelId?String(channelId):null,String(host.id),hostName,String(target.id),targetName,count,Number(sent.message_id),now()).run();
 }
