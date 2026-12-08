@@ -584,11 +584,11 @@ async function sudoGroupsText(env) {
     env.DB.prepare("INSERT OR IGNORE INTO known_groups(chat_id,title,username,type,bot_status,updated_at) SELECT DISTINCT chat_id,'',NULL,'supergroup',NULL,? FROM group_users").bind(now),
     env.DB.prepare("INSERT OR IGNORE INTO known_groups(chat_id,title,username,type,bot_status,updated_at) SELECT chat_id,'',NULL,'supergroup',NULL,? FROM group_settings").bind(now)
   ]);
-  const rows = await env.DB.prepare("SELECT chat_id,title,username,type,bot_status FROM known_groups ORDER BY updated_at DESC LIMIT 50").all();
+  const rows = await env.DB.prepare("SELECT chat_id,title,username,type,bot_status FROM known_groups ORDER BY updated_at DESC LIMIT 20").all();
   if (!rows.results?.length) return "هنوز گروه یا کانالی در فهرست ثبت نشده. با دریافت پیام یا رویداد از هر گپ، آن گپ به فهرست اضافه می‌شود.";
 
   const me = await tg(env,"getMe",{});
-  const lines = ["📚 <b>گپ‌ها و کانال‌های شناخته‌شده</b>","🔗 برای بازکردن هر مقصد، روی نام آن بزن.",""];
+  const lines = ["📚 <b>گپ‌ها و کانال‌های شناخته‌شده</b>","🔗 برای بازکردن هر مقصد، روی نام آن بزن.","🕘 ۲۰ مورد اخیر",""];
   for (const row of rows.results) {
     let title = row.title || (row.type === "channel" ? "کانال بدون عنوان" : "گروه بدون عنوان");
     let type = row.type === "channel" ? "📢 کانال" : "👥 گروه";
