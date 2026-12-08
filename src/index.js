@@ -585,25 +585,43 @@ async function sudoGroupsText(env) {
     env.DB.prepare("INSERT OR IGNORE INTO known_groups(chat_id,title,username,type,bot_status,updated_at) SELECT chat_id,'',NULL,'supergroup',NULL,? FROM group_settings").bind(now)
   ]);
   const rows = await env.DB.prepare("SELECT chat_id,title,username,type,bot_status FROM known_groups ORDER BY updated_at DESC LIMIT 50").all();
-  if (!rows.results?.length) return "هنوز گروهی در فهرست ثبت نشده. وقتی ربات در گروه پیام یا رویداد عضویت دریافت کند، آن گروه ثبت می‌شود.";
+  if (!rows.results?.length) return "هنوز گروه یا کانالی در فهرست ثبت نشده. با دریافت پیام یا رویداد از هر گپ، آن گپ به فهرست اضافه می‌شود.";
+
   const me = await tg(env,"getMe",{});
-  const lines = ["📚 <b>گروه‌های ربات</b>",""];
+  const lines = ["📚 <b>گپ‌ها و کانال‌های شناخته‌شده</b>","🔗 برای بازکردن هر مقصد، روی نام آن بزن.",""];
   for (const row of rows.results) {
-    let title = row.title || "گروه بدون عنوان";
+    let title = row.title || (row.type === "channel" ? "کانال بدون عنوان" : "گروه بدون عنوان");
+    let type = row.type === "channel" ? "📢 کانال" : "👥 گروه";
     let status = row.bot_status || "نامشخص";
     let count = "";
+    let link = row.username ? "https://t.me/" + row.username : "";
     try {
       const chat = await tg(env,"getChat",{chat_id:row.chat_id});
       title = chat.title || title;
+      type = chat.type === "channel" ? "📢 کانال" : "👥 گروه";
+      if (chat.username) link = "https://t.me/" + chat.username;
+      else if (chat.invite_link) link = chat.invite_link;
       const member = await tg(env,"getChatMember",{chat_id:row.chat_id,user_id:me.id});
       status = member.status;
-      if (["left","kicked"].includes(status)) status = status==="kicked" ? "بن‌شده" : "خارج‌شده";
-      try { count = " · اعضا: "+await tg(env,"getChatMemberCount",{chat_id:row.chat_id}); } catch {}
+      if (["left","kicked"].includes(status)) status = status === "kicked" ? "بن‌شده" : "خارج‌شده";
+      try { count = " · اعضا: " + await tg(env,"getChatMemberCount",{chat_id:row.chat_id}); } catch {}
+      if (!link && ["administrator","creator"].includes(member.status)) {
+        try { link = (await tg(env,"exportChatInviteLink",{chat_id:row.chat_id})).invite_link || ""; } catch {}
+      }
       await rememberKnownGroup(env,chat,status);
-    } catch { status = "عدم دسترسی / احتمالاً خارج‌شده"; }
-    lines.push("• <b>"+escapeHtml(title)+"</b>\n  وضعیت ربات: "+escapeHtml(status)+count);
+    } catch {
+      status = "عدم دسترسی / احتمالاً خارج‌شده";
+    }
+    const safeTitle = escapeHtml(title);
+    const linkedTitle = link ? '<a href="' + escapeHtml(link) + '">' + safeTitle + '</a>' : safeTitle;
+    lines.push(type + " · <b>" + linkedTitle + "</b>\nوضعیت ربات: " + escapeHtml(status) + count);
   }
-  return lines.join("\n");
+  let output = lines.join("\n\n");
+  if (output.length > 3900) {
+    output = output.slice(0, output.lastIndexOf("\n\n", 3900));
+    output += "\n\n… برای جلوگیری از خطای محدودیت تلگرام، ادامه فهرست در پیام بعدی نمایش داده می‌شود.";
+  }
+  return output;
 }
 async function sudoGroupInfo(env, chatId) {
   if (!/^-?\d+$/.test(String(chatId||""))) return "شناسه گروه نامعتبر است. نمونه: /groupinfo -1001234567890";
