@@ -846,7 +846,7 @@ function isAllowedCustomVisionPrompt(value) {
 }
 function isSensitiveAppearanceRule(value) {
   const text=String(value||"").normalize("NFKC").toLowerCase();
-  return /(?:race|racial|ethnic|ethnicity|nationality|religion|religious|skin\s*tone|skin\s*color|complexion|اقوام|قومیت|نژاد|رنگ\s*پوست|سیاه\s*پوست|سفید\s*پوست|مذهب|دین|ملیت|جنسیت|گرایش\s*جنسی)/iu.test(text);
+  return /(?:race|racial|ethnic|ethnicity|nationality|religion|religious|skin\\s*tone|skin\\s*color|complexion|black\\s*(?:person|people|man|woman)|white\\s*(?:person|people|man|woman)|اقوام|قومیت|نژاد|رنگ\\s*پوست|سیاه\\s*پوست|سفید\\s*پوست|آدم\\s*سیاه|فرد\\s*سیاه|مذهب|دین|ملیت|جنسیت|گرایش\\s*جنسی)/iu.test(text);
 }
 async function customVisionRulesText(env,chatId) {
   const rows=await env.DB.prepare("SELECT id,prompt,enabled FROM vision_custom_prompts WHERE chat_id=? ORDER BY id DESC LIMIT 12").bind(String(chatId)).all();
