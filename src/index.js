@@ -705,7 +705,7 @@ async function sendHtmlDocument(env,chatId,html,fileName,caption) {
 
 function messageTextAsHtml(message) {
   const text=String(message?.text??message?.caption??"");
-  const entities=message?.text!==undefined?(message.entities||[]):(message?.caption_entities||[]);
+  const entities=message?.text!==undefined?(message.entities||[]):(message.caption_entities||[]);
   const valid=(entities||[]).filter(e=>Number.isInteger(e.offset)&&Number.isInteger(e.length)&&e.length>0&&e.offset>=0&&e.offset<text.length);
   const custom=valid.filter(e=>e.type==="custom_emoji"&&e.custom_emoji_id);
   const boundaries=new Set([0,text.length]);
@@ -718,10 +718,11 @@ function messageTextAsHtml(message) {
       case "italic": return {open:"<i>",close:"</i>"};
       case "underline": return {open:"<u>",close:"</u>"};
       case "strikethrough": return {open:"<s>",close:"</s>"};
-      case "spoiler": return {open:'<span class="spoiler">',close:"</span>"};
+      case "spoiler": return {open:"<tg-spoiler>",close:"</tg-spoiler>"};
       case "code": return {open:"<code>",close:"</code>"};
       case "pre": return {open:"<pre>",close:"</pre>"};
-      case "blockquote": case "expandable_blockquote": return {open:"<blockquote>",close:"</blockquote>"};
+      case "blockquote": return {open:"<blockquote>",close:"</blockquote>"};
+      case "expandable_blockquote": return {open:"<blockquote expandable>",close:"</blockquote>"};
       case "text_link": return e.url?{open:'<a href="'+escapeHtml(String(e.url))+'">',close:"</a>"}:null;
       case "url": return {open:'<a href="'+escapeHtml(text.slice(e.offset,e.offset+e.length))+'">',close:"</a>"};
       case "text_mention": return e.user?.id?{open:'<a href="tg://user?id='+escapeHtml(String(e.user.id))+'">',close:"</a>"}:null;
@@ -735,20 +736,20 @@ function messageTextAsHtml(message) {
     const active=valid.filter(e=>e.offset<=start&&e.offset+e.length>=end)
       .sort((x,y)=>x.offset-y.offset||(y.length-x.length));
     const tags=active.map(tagFor).filter(Boolean);
-    let part=escapeHtml(text.slice(start,end)).replace(/\r?\n/g,"<br>");
+    let part=escapeHtml(text.slice(start,end)).replace(/\\r?\\n/g,"<br>");
     for(let j=tags.length-1;j>=0;j--) part=tags[j].open+part+tags[j].close;
     body+=part;
   }
-  if(!text&&message?.photo) body+="<p>[Photo message]</p>";
-  else if(!text&&message?.sticker) body+="<p>[Sticker message]</p>";
-  else if(!text&&message?.animation) body+="<p>[Animation message]</p>";
-  else if(!text&&message?.video) body+="<p>[Video message]</p>";
-  else if(!text&&message?.document) body+="<p>[Document message]</p>";
-  else if(!text&&message?.audio) body+="<p>[Audio message]</p>";
-  else if(!text&&message?.voice) body+="<p>[Voice message]</p>";
   const ids=custom.map(e=>String(e.custom_emoji_id));
+  const jsText="const messageText = "+JSON.stringify(text)+";\\n\\n"+
+    "await fetch('https://api.telegram.org/bot' + BOT_TOKEN + '/sendMessage', {\\n"+
+    "  method: 'POST',\\n  headers: { 'Content-Type': 'application/json' },\\n"+
+    "  body: JSON.stringify({\\n    chat_id: CHAT_ID,\\n"+
+    "    text: "+JSON.stringify(body)+",\\n    parse_mode: 'HTML'\\n  })\\n});";
+  const payload=JSON.stringify({chat_id:"CHAT_ID",text:body,parse_mode:"HTML"},null,2);
+  const section=(title,code)=>'<section><h2>'+title+'</h2><pre><code>'+escapeHtml(code)+'</code></pre></section>';
   const idList=ids.length?'<section><h2>Custom Emoji IDs</h2><ul>'+ids.map(id=>'<li><code>'+escapeHtml(id)+'</code></li>').join("")+'</ul></section>':"";
-  return '<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Telegram message export</title><style>body{font:16px/2 system-ui,Tahoma,sans-serif;background:#10141d;color:#edf2f7;padding:24px;max-width:900px;margin:auto}main{background:#1b2230;border:1px solid #303b50;border-radius:16px;padding:24px;overflow-wrap:anywhere}code{font-family:monospace;color:#9bd5ff}section{margin-top:24px;padding-top:12px;border-top:1px solid #39465d}tg-emoji{display:inline-block}blockquote{border-right:3px solid #7186a8;padding-right:12px}.spoiler{background:#687386;color:transparent}</style></head><body><main><h1>Telegram message</h1><article>'+body+'</article>'+idList+'</main></body></html>';
+  return '<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Telegram HTML message code</title><style>body{font:15px/1.9 system-ui,Tahoma,sans-serif;background:#10141d;color:#edf2f7;padding:24px;max-width:1000px;margin:auto}main{background:#1b2230;border:1px solid #303b50;border-radius:16px;padding:24px;overflow-wrap:anywhere}pre{direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;background:#0d1119;padding:16px;border-radius:10px;color:#cde5ff}code{font-family:ui-monospace,monospace}section{margin-top:24px;padding-top:12px;border-top:1px solid #39465d}.preview{background:#0d1119;padding:16px;border-radius:10px;direction:rtl}</style></head><body><main><h1>Telegram HTML Message Generator</h1><p>کد آماده پیام برای Telegram Bot API</p><section><h2>پیش‌نمایش HTML تلگرام</h2><div class="preview">'+body+'</div></section>'+section("Telegram HTML",body)+section("JavaScript · Telegram Bot API",jsText)+section("JSON Payload",payload)+idList+'</main></body></html>';
 }
 async function exportGroupDump(env,chatId) {
   const group=await env.DB.prepare("SELECT title FROM known_groups WHERE chat_id=?").bind(String(chatId)).first();
