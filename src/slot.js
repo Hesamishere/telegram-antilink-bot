@@ -2,7 +2,7 @@ import { applyCustomEmojiPayload } from "./emoji.js";
 const BOT_API = (token, method) => `https://api.telegram.org/bot${token}/${method}`;
 
 const JACKPOTS = { bar: 1, grape: 22, lemon: 43, "777": 64 };
-const NAMES = { bar: "🅱️🅰️🩸", grape: "🍇🍇🍇", lemon: "🍋🍋🍋", "777": "7️⃣7️⃣7️⃣" };
+const NAMES = { bar: "🩸🅰️🅱️", grape: "🍇🍇🍇", lemon: "🍋🍋🍋", "777": "7️⃣7️⃣7️⃣" };
 const MEDALS = ["🥇", "🥈", "🥉"];
 
 const ADMIN_ONLY = true;
