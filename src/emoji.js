@@ -1,40 +1,159 @@
 // Central registry for Telegram Premium custom emoji.
-// Add new entries as: "fallback emoji": "Telegram custom_emoji_id".
-const CUSTOM_EMOJI = Object.freeze({
+//
+// Two sources are merged:
+//   1. BUILTIN_EMOJI  - hard-coded entries ("fallback emoji": "custom_emoji_id").
+//   2. premium_emojis - D1 table filled from the sudo panel ("💎 افزودن ایموجی پرمیوم").
+// Entries from the panel override built-in ones. entry.js refreshes the D1 copy
+// (cached for CACHE_MS) before every webhook update, so every module's tg()
+// helper picks the new emoji up automatically through applyCustomEmojiPayload().
+const BUILTIN_EMOJI = Object.freeze({
   "♟": "5435966190436503384",
 });
+
+const VS16 = "\uFE0F";
+const CACHE_MS = 30000;
+export const EMOJI_PANEL_CALLBACK = "sudo:emoji";
+const EMOJI_PANEL_BUTTON = "💎 افزودن ایموجی پرمیوم";
+
+let dynamicEmoji = {};
+let loadedAt = 0;
+let tableReady = false;
+let patternCache = { key: "", pattern: null };
 
 function escapeHtml(value) {
   return String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 }
 
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+// Emoji may arrive with or without the variation selector; store them without it.
+export function normalizeEmoji(value) {
+  return String(value ?? "").replaceAll(VS16, "").trim();
+}
+
+function registry() {
+  return { ...BUILTIN_EMOJI, ...dynamicEmoji };
+}
+
+function registryPattern(map) {
+  const keys = Object.keys(map).sort((a, b) => b.length - a.length);
+  if (!keys.length) return null;
+  const key = keys.join("\u0000");
+  if (patternCache.key !== key) {
+    patternCache = {
+      key,
+      pattern: new RegExp("(" + keys.map(escapeRegExp).join("|") + ")" + VS16 + "?", "gu"),
+    };
+  }
+  return patternCache.pattern;
+}
+
+export async function ensureEmojiTable(env) {
+  if (tableReady) return;
+  await env.DB.prepare(
+    "CREATE TABLE IF NOT EXISTS premium_emojis (" +
+    "id INTEGER PRIMARY KEY AUTOINCREMENT, fallback TEXT NOT NULL UNIQUE, " +
+    "emoji_id TEXT NOT NULL, created_by TEXT, created_at INTEGER NOT NULL)"
+  ).run();
+  tableReady = true;
+}
+
+// Refresh the in-memory copy of the panel-registered emoji from D1.
+export async function loadCustomEmoji(env, { force = false } = {}) {
+  if (!env?.DB) return;
+  if (!force && Date.now() - loadedAt < CACHE_MS) return;
+  try {
+    await ensureEmojiTable(env);
+    const rows = await env.DB.prepare("SELECT fallback, emoji_id FROM premium_emojis").all();
+    const next = {};
+    for (const row of rows.results || []) next[row.fallback] = row.emoji_id;
+    dynamicEmoji = next;
+    loadedAt = Date.now();
+  } catch (error) {
+    console.log("custom emoji load error", error?.message || String(error));
+    loadedAt = Date.now() - CACHE_MS + 5000; // retry in ~5s
+  }
+}
+
+export async function listCustomEmoji(env, limit = 30) {
+  await ensureEmojiTable(env);
+  const rows = await env.DB.prepare(
+    "SELECT id, fallback, emoji_id FROM premium_emojis ORDER BY id DESC LIMIT ?"
+  ).bind(limit).all();
+  return rows.results || [];
+}
+
+export async function saveCustomEmoji(env, fallback, emojiId, userId) {
+  await ensureEmojiTable(env);
+  await env.DB.prepare(
+    "INSERT INTO premium_emojis(fallback, emoji_id, created_by, created_at) VALUES(?,?,?,?) " +
+    "ON CONFLICT(fallback) DO UPDATE SET emoji_id=excluded.emoji_id, created_by=excluded.created_by, created_at=excluded.created_at"
+  ).bind(normalizeEmoji(fallback), String(emojiId), String(userId ?? ""), Math.floor(Date.now() / 1000)).run();
+  await loadCustomEmoji(env, { force: true });
+}
+
+export async function deleteCustomEmoji(env, id) {
+  await ensureEmojiTable(env);
+  await env.DB.prepare("DELETE FROM premium_emojis WHERE id=?").bind(Number(id)).run();
+  await loadCustomEmoji(env, { force: true });
+}
+
 export function customEmoji(fallback) {
   const value = String(fallback ?? "");
-  const id = CUSTOM_EMOJI[value];
+  const id = registry()[normalizeEmoji(value)];
   return id ? '<tg-emoji emoji-id="' + id + '">' + escapeHtml(value) + "</tg-emoji>" : escapeHtml(value);
+}
+
+// Replace registered glyphs with <tg-emoji> tags, leaving existing <tg-emoji> tags alone.
+function replaceOutsideTags(html, pattern, map) {
+  return html
+    .split(/(<tg-emoji\b[^>]*>[\s\S]*?<\/tg-emoji>)/g)
+    .map((part, index) => index % 2 ? part : part.replace(pattern, (match, glyph) =>
+      '<tg-emoji emoji-id="' + map[glyph] + '">' + escapeHtml(glyph) + "</tg-emoji>"))
+    .join("");
+}
+
+// Adds the "premium emoji" entry to the sudo main panel without touching index.js.
+function injectSudoPanelButton(payload) {
+  const rows = payload?.reply_markup?.inline_keyboard;
+  if (!Array.isArray(rows)) return payload;
+  const flat = rows.flat();
+  if (!flat.some((button) => button?.callback_data === "sudo:stats")) return payload;
+  if (flat.some((button) => button?.callback_data === EMOJI_PANEL_CALLBACK)) return payload;
+  const next = [];
+  for (const row of rows) {
+    next.push(row);
+    if (Array.isArray(row) && row.some((button) => button?.callback_data === "sudo:stats")) {
+      next.push([{ text: EMOJI_PANEL_BUTTON, callback_data: EMOJI_PANEL_CALLBACK }]);
+    }
+  }
+  return { ...payload, reply_markup: { ...payload.reply_markup, inline_keyboard: next } };
 }
 
 // Convert registered fallback glyphs in message text/captions to Telegram HTML.
 // Inline-keyboard labels and sendDice emoji parameters are intentionally untouched.
 export function applyCustomEmojiPayload(method, payload = {}) {
   if (!payload || typeof payload !== "object") return payload;
+  payload = injectSudoPanelButton(payload);
   if (payload.entities || payload.caption_entities) return payload;
-  const next = { ...payload };
+  if (payload.parse_mode && payload.parse_mode !== "HTML") return payload;
+  const map = registry();
+  const pattern = registryPattern(map);
+  if (!pattern) return payload;
+
+  const fields = ["text", "caption"].filter((field) => typeof payload[field] === "string");
+  const replaced = {};
   let changed = false;
-  for (const field of ["text", "caption"]) {
-    if (typeof next[field] !== "string") continue;
-    let value = next[field];
-    for (const [fallback, id] of Object.entries(CUSTOM_EMOJI)) {
-      if (!value.includes(fallback)) continue;
-      if (!next.parse_mode) value = escapeHtml(value);
-      value = value.split(fallback).join('<tg-emoji emoji-id="' + id + '">' + escapeHtml(fallback) + "</tg-emoji>");
-      changed = true;
-    }
-    next[field] = value;
+  for (const field of fields) {
+    const base = payload.parse_mode ? payload[field] : escapeHtml(payload[field]);
+    const out = replaceOutsideTags(base, pattern, map);
+    replaced[field] = out;
+    if (out !== base) changed = true;
   }
   if (!changed) return payload;
-  if (next.parse_mode && next.parse_mode !== "HTML") return payload;
-  next.parse_mode = "HTML";
+  const next = { ...payload, ...replaced, parse_mode: "HTML" };
   return next;
 }
