@@ -1450,7 +1450,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       }
       if(action==="cancel") {
         await env.DB.prepare("DELETE FROM auto_response_pending WHERE chat_id=? AND user_id=?").bind(String(chatId),String(q.from.id)).run();
-        await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"ثبت پاسخ خودکار لغو شد."});
+        await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"ثبت پاسخ خودکار لغو شد.",reply_markup:{inline_keyboard:[]}});
         await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
         return true;
       }
@@ -4176,11 +4176,11 @@ async function processUpdate(env,ctx,update,webhookUrl) {
       const editPanel=(text,extra={})=>tg(env,"editMessageText",{chat_id:msg.chat.id,message_id:panelMessageId,text,parse_mode:"HTML",...extra});
       if(!(await isAdmin(env,msg.chat.id,msg.from.id))) {
         await env.DB.prepare("DELETE FROM auto_response_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
-        await editPanel("فقط ادمین گروه می‌تواند پاسخ خودکار را تنظیم کند."); return;
+        await editPanel("فقط ادمین گروه می‌تواند پاسخ خودکار را تنظیم کند.",{reply_markup:{inline_keyboard:[]}}); return;
       }
       if(/^\/cancel(?:@\w+)?$/i.test(String(msg.text||"").trim())) {
         await env.DB.prepare("DELETE FROM auto_response_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
-        await editPanel("ثبت پاسخ خودکار لغو شد."); return;
+        await editPanel("ثبت پاسخ خودکار لغو شد.",{reply_markup:{inline_keyboard:[]}}); return;
       }
       if(pending.stage==="keyword") {
         const keyword=String(msg.text||"").trim();
@@ -4197,7 +4197,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
       await env.DB.prepare("INSERT INTO auto_responses(chat_id,trigger_word,response_type,response_text,response_file_id,response_caption,enabled,created_by,created_at) VALUES(?,?,?,?,?,?,1,?,?)").bind(String(msg.chat.id),pending.trigger_word,media?.type||"text",responseText||null,media?.file||null,String(msg.caption||"").slice(0,1024)||null,String(msg.from.id),Math.floor(Date.now()/1000)).run();
       invalidateAutoResponses(msg.chat.id);
       await env.DB.prepare("DELETE FROM auto_response_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
-      await editPanel("پاسخ خودکار برای کلمهٔ «"+escapeHtml(pending.trigger_word)+"» ثبت شد.");
+      await editPanel("پاسخ خودکار برای کلمهٔ «"+escapeHtml(pending.trigger_word)+"» ثبت شد.",{reply_markup:{inline_keyboard:[]}});
       return;
     }
   }
