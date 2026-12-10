@@ -1,4 +1,5 @@
-import { applyCustomEmojiPayload } from "./emoji.js";
+import { applyCustomEmojiPayload, loadCustomEmoji } from "./emoji.js";
+import { handleEmojiPanelCallback, handleEmojiPanelMessage } from "./emojipanel.js";
 import { handleWheelApi, handleWheelCallback, createWheelPicker, createWheelChannelPicker, createWheelSession, createChannelWheelSession } from "./wheel.js";
 import { handleSlotUpdate } from "./slot.js";
 import { handleEventCommand, handleEventMessage, handleEventCallback, runEventCountdown } from "./events.js";
@@ -1420,6 +1421,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
       return true;
     }
+    if (data.startsWith("sudo:emoji")) { await handleEmojiPanelCallback(env, q, isSuperuser(q.from.id)); return true; }
     if(data.startsWith("sudo:")) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"دسترسی فقط برای Sudo است.",show_alert:true});
       return true;
@@ -3939,6 +3941,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   }
   if (msg.chat?.type === "private") {
     if (!msg.from || msg.from.is_bot) return;
+    if (isSuperuser(msg.from.id) && await handleEmojiPanelMessage(env, msg, true)) return;
     if(await handleEventMessage(env,msg)) return;
     const privateCommand=commandOf(msg.text||"");
     if(privateCommand && await handleEventCommand(env,msg,privateCommand)) return;
@@ -4195,8 +4198,9 @@ async function processUpdate(env,ctx,update,webhookUrl) {
 }
 
 export default {
-  async scheduled(event,env,ctx) { ctx.waitUntil(runScheduled(env).catch(e=>console.log("scheduled task error",e?.message||String(e)))); },
+  async scheduled(event,env,ctx) { try { await loadCustomEmoji(env); } catch (e) { console.log("custom emoji refresh error",e?.message||String(e)); } ctx.waitUntil(runScheduled(env).catch(e=>console.log("scheduled task error",e?.message||String(e)))); },
   async fetch(request, env, ctx) {
+    try { await loadCustomEmoji(env); } catch (e) { console.log("custom emoji refresh error",e?.message||String(e)); }
     const url = new URL(request.url);
     if (url.pathname.startsWith("/api/arena")) {
       return handleArenaApi(request, env);
