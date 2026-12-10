@@ -3878,6 +3878,11 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   }
   if(update.callback_query?.message?.chat?.type==="private") {
     const q=update.callback_query;
+    if(String(q.data||"").startsWith("sudo:emoji")) {
+      try { await handleEmojiPanelCallback(env,q,isSuperuser(q.from?.id)); }
+      catch(error) { console.log("emoji panel callback error",error?.stack||error?.message||String(error)); }
+      return;
+    }
     if(q.data==="required_join_check") {
       if(await isRequiredChannelMember(env,q.from.id)) {
         await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"عضویت تأیید شد."});
