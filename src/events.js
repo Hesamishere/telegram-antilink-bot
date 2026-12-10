@@ -41,17 +41,19 @@ async function showPanel(env,chatId,messageId=null) {
   if(messageId) return tg(env,"editMessageText",{...payload,message_id:messageId});
   return tg(env,"sendMessage",payload);
 }
-async function askReply(env,q,action,text) {
-  const chatId=q.message.chat.id,userId=String(q.from.id);
-  const prompt=await tg(env,"sendMessage",{chat_id:chatId,text,reply_markup:{force_reply:true,selective:true,input_field_placeholder:"پاسخ را در Reply همین پیام بفرست"}});
+async function savePromptState(env,chatId,userId,messageId,action) {
   await env.DB.prepare("INSERT INTO countdown_prompts(user_id,chat_id,prompt_message_id,action,created_at) VALUES(?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET chat_id=excluded.chat_id,prompt_message_id=excluded.prompt_message_id,action=excluded.action,created_at=excluded.created_at")
-    .bind(userId,String(chatId),String(prompt.message_id),action,Math.floor(Date.now()/1000)).run();
-  await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"پیام راهنما ارسال شد؛ پاسخ را حتماً در Reply آن بفرست."});
+    .bind(String(userId),String(chatId),String(messageId),action,Math.floor(Date.now()/1000)).run();
 }
-async function createUserPrompt(env,chatId,userId,action,text) {
-  const prompt=await tg(env,"sendMessage",{chat_id:chatId,text,reply_markup:{force_reply:true,selective:true,input_field_placeholder:"پاسخ را در Reply همین پیام بفرست"}});
-  await env.DB.prepare("INSERT INTO countdown_prompts(user_id,chat_id,prompt_message_id,action,created_at) VALUES(?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET chat_id=excluded.chat_id,prompt_message_id=excluded.prompt_message_id,action=excluded.action,created_at=excluded.created_at")
-    .bind(String(userId),String(chatId),String(prompt.message_id),action,Math.floor(Date.now()/1000)).run();
+async function askReply(env,q,action,text) {
+  const chatId=q.message.chat.id,userId=String(q.from.id),messageId=q.message.message_id;
+  await tg(env,"editMessageText",{chat_id:chatId,message_id:messageId,text,reply_markup:{inline_keyboard:[]}});
+  await savePromptState(env,chatId,userId,messageId,action);
+  await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
+}
+async function createUserPrompt(env,chatId,userId,messageId,action,text) {
+  await tg(env,"editMessageText",{chat_id:chatId,message_id:messageId,text,reply_markup:{inline_keyboard:[]}});
+  await savePromptState(env,chatId,userId,messageId,action);
 }
 async function deleteList(env,q) {
   const events=await getEvents(env);
@@ -71,8 +73,9 @@ export async function handleEventMessage(env,msg) {
   const prompt=await env.DB.prepare("SELECT * FROM countdown_prompts WHERE user_id=? AND chat_id=? AND prompt_message_id=?").bind(userId,chatId,String(msg.reply_to_message.message_id)).first();
   if(!prompt || userId!==SUDO_ID) return false;
   const input=normalizeDigits(msg.text.trim());
-  const reply=async text=>tg(env,"sendMessage",{chat_id:msg.chat.id,text,reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
-  const askNext=async(action,text)=>createUserPrompt(env,msg.chat.id,msg.from.id,action,text);
+  const panelMessageId=Number(prompt.prompt_message_id);
+  const reply=text=>tg(env,"editMessageText",{chat_id:msg.chat.id,message_id:panelMessageId,text,reply_markup:{inline_keyboard:[]}});
+  const askNext=async(action,text)=>createUserPrompt(env,msg.chat.id,msg.from.id,panelMessageId,action,text);
   try {
     if(prompt.action==="channel") {
       if(!/^(@[A-Za-z0-9_]{5,}|-100\d+)$/.test(input)) { await reply("❌ آیدی کانال معتبر نیست. نمونه: @my_channel یا -1001234567890"); return true; }
@@ -81,7 +84,7 @@ export async function handleEventMessage(env,msg) {
       if(!input || input.length>100) { await reply("❌ عنوان نباید خالی یا بیشتر از ۱۰۰ نویسه باشد."); return true; }
       await env.DB.prepare("INSERT INTO countdown_drafts(user_id,chat_id,title,event_date) VALUES(?,?,?,NULL) ON CONFLICT(user_id) DO UPDATE SET chat_id=excluded.chat_id,title=excluded.title,event_date=NULL").bind(userId,chatId,input).run();
       await askNext("add_date","📅 مرحله ۲ از ۳ — تاریخ ایونت\n\nتاریخ را به شکل YYYY-MM-DD بفرست.\nمثال: 2026-12-31\n\nپاسخ را در Reply همین پیام بفرست.");
-      await reply("✅ عنوان دریافت شد. حالا تاریخ را در Reply پیام جدید ربات بفرست."); return true;
+      return true;
     } else if(prompt.action==="add_date") {
       const dateMatch=input.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
       if(!dateMatch) { await reply("❌ تاریخ معتبر نیست. نمونه: 2027-6-22 یا 2027-06-22"); return true; }
@@ -93,7 +96,7 @@ export async function handleEventMessage(env,msg) {
       if(dayNumber(normalizedDate)<=dayNumber(today)) { await reply("❌ تاریخ باید در آینده باشد."); return true; }
       await env.DB.prepare("UPDATE countdown_drafts SET event_date=? WHERE user_id=? AND chat_id=?").bind(normalizedDate,userId,chatId).run();
       await askNext("add_time","⏰ مرحله ۳ از ۳ — ساعت ایونت\n\nساعت را به شکل HH:mm و قالب ۲۴ ساعته بفرست.\nمثال: 18:30\n\nپاسخ را در Reply همین پیام بفرست.");
-      await reply("✅ تاریخ دریافت شد. حالا ساعت را در Reply پیام جدید ربات بفرست."); return true;
+      return true;
     } else if(prompt.action==="add_time") {
       if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(input)) { await reply("❌ ساعت معتبر نیست. نمونه درست: 18:30"); return true; }
       const draft=await env.DB.prepare("SELECT title,event_date FROM countdown_drafts WHERE user_id=? AND chat_id=?").bind(userId,chatId).first();
@@ -104,8 +107,11 @@ export async function handleEventMessage(env,msg) {
       await reply("✅ ایونت با موفقیت ثبت شد.\n📌 "+draft.title+"\n📅 "+draft.event_date+"\n⏰ "+input);
     } else return false;
     await env.DB.prepare("DELETE FROM countdown_prompts WHERE user_id=?").bind(userId).run();
+    if(prompt.action==="channel" || prompt.action==="add_time") {
+      await showPanel(env,msg.chat.id,panelMessageId);
+    }
     return true;
-  } catch(err) { await reply("❌ عملیات انجام نشد: "+String(err.message||err).slice(0,200)); return true; }
+  } catch(err) { await reply("عملیات انجام نشد: "+String(err.message||err).slice(0,200)); return true; }
 }
 export async function handleEventCallback(env,q) {
   if(!String(q?.data||"").startsWith("ev:")) return false;
