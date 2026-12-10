@@ -48,7 +48,7 @@ function registryPattern(map) {
   if (patternCache.key !== key) {
     patternCache = {
       key,
-      pattern: new RegExp("(" + keys.map(escapeRegExp).join("|") + ")" + VS16 + "?", "gu"),
+      pattern: new RegExp("(" + keys.map((glyph) => [...glyph].map((char) => escapeRegExp(char) + VS16 + "?").join("")).join("|") + ")", "gu"),
     };
   }
   return patternCache.pattern;
@@ -115,7 +115,7 @@ function replaceOutsideTags(html, pattern, map) {
   return html
     .split(/(<tg-emoji\b[^>]*>[\s\S]*?<\/tg-emoji>)/g)
     .map((part, index) => index % 2 ? part : part.replace(pattern, (match, glyph) =>
-      '<tg-emoji emoji-id="' + map[glyph] + '">' + escapeHtml(glyph) + "</tg-emoji>"))
+      '<tg-emoji emoji-id="' + map[normalizeEmoji(glyph)] + '">' + escapeHtml(glyph) + "</tg-emoji>"))
     .join("");
 }
 
