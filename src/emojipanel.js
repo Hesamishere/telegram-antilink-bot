@@ -70,7 +70,7 @@ function customEmojiEntity(msg) {
 }
 
 const BACK_ROW = [{ text: "⬅️ بازگشت به پنل", callback_data: "menu:admin" }];
-const BOT_EMOJI_CANDIDATES = ["✅","❌","➕","🗑️","⚙️","📋","📊","📢","👤","👥","🔗","🔒","⭐","🎲","🎰","⚠️"];
+const BOT_EMOJI_CANDIDATES = ["✅","❌","➕","🗑️","⚙️","📋","📊","📢","🔗","⭐","🎲","🎰"];
 const MISSING_PAGE_SIZE = 20;
 async function ensurePickTable(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS emoji_panel_pick_state (user_id TEXT PRIMARY KEY, chat_id TEXT NOT NULL, message_id INTEGER NOT NULL, page INTEGER NOT NULL DEFAULT 0)").run();
