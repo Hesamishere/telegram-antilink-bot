@@ -8,6 +8,7 @@
 // helper picks the new emoji up automatically through applyCustomEmojiPayload().
 const BUILTIN_EMOJI = Object.freeze({
   "♟": "5435966190436503384",
+  "🎰": "5235989279024373566",
 });
 
 const VS16 = "\uFE0F";
