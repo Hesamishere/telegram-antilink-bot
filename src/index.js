@@ -332,13 +332,14 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE INDEX IF NOT EXISTS group_message_archive_date ON group_message_archive(chat_id,message_date)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS auto_responses (id INTEGER PRIMARY KEY AUTOINCREMENT,chat_id TEXT NOT NULL,trigger_word TEXT NOT NULL,response_type TEXT NOT NULL,response_text TEXT,response_file_id TEXT,response_caption TEXT,enabled INTEGER NOT NULL DEFAULT 1,created_by TEXT NOT NULL,created_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS auto_responses_chat ON auto_responses(chat_id,enabled)") ,
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS auto_response_pending (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,stage TEXT NOT NULL,trigger_word TEXT,created_at INTEGER NOT NULL,PRIMARY KEY(chat_id,user_id))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS auto_response_pending (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,stage TEXT NOT NULL,trigger_word TEXT,prompt_message_id TEXT,created_at INTEGER NOT NULL,PRIMARY KEY(chat_id,user_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS worker_usage_daily (day TEXT PRIMARY KEY,webhook_updates INTEGER NOT NULL DEFAULT 0,messages INTEGER NOT NULL DEFAULT 0,callbacks INTEGER NOT NULL DEFAULT 0,channel_posts INTEGER NOT NULL DEFAULT 0,membership_updates INTEGER NOT NULL DEFAULT 0,other_updates INTEGER NOT NULL DEFAULT 0)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS ai_usage_daily (day TEXT NOT NULL,model TEXT NOT NULL,calls INTEGER NOT NULL DEFAULT 0,retries INTEGER NOT NULL DEFAULT 0,frames INTEGER NOT NULL DEFAULT 0,input_tokens_est INTEGER NOT NULL DEFAULT 0,output_tokens_est INTEGER NOT NULL DEFAULT 0,input_tokens_reported INTEGER NOT NULL DEFAULT 0,output_tokens_reported INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(day,model))")
   ]);
   for (const column of ["joined_first_name TEXT","joined_last_name TEXT","joined_username TEXT","status TEXT NOT NULL DEFAULT 'approved'"]) { try { await env.DB.prepare("ALTER TABLE referral_events ADD COLUMN "+column).run(); } catch {} }
   try { await env.DB.prepare("ALTER TABLE nsfw_feedback_stats ADD COLUMN missed_count INTEGER NOT NULL DEFAULT 0").run(); } catch {}
   try { await env.DB.prepare("ALTER TABLE quiet_timer_games ADD COLUMN prompt_message_id INTEGER").run(); } catch {}
+  try { await env.DB.prepare("ALTER TABLE auto_response_pending ADD COLUMN prompt_message_id TEXT").run(); } catch {}
   featureTablesReady = true;
 }
 
@@ -1449,13 +1450,15 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       }
       if(action==="cancel") {
         await env.DB.prepare("DELETE FROM auto_response_pending WHERE chat_id=? AND user_id=?").bind(String(chatId),String(q.from.id)).run();
-        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فرایند ثبت لغو شد."});
+        await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"ثبت پاسخ خودکار لغو شد."});
+        await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
         return true;
       }
       if(action==="add") {
-        await env.DB.prepare("INSERT INTO auto_response_pending(chat_id,user_id,stage,created_at) VALUES(?,?,?,?) ON CONFLICT(chat_id,user_id) DO UPDATE SET stage=excluded.stage,trigger_word=NULL,created_at=excluded.created_at").bind(String(chatId),String(q.from.id),"keyword",Math.floor(Date.now()/1000)).run();
-        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"مراحل ثبت شروع شد."});
-        await send(env,chatId,"➕ <b>ثبت پاسخ خودکار</b>\n\nدر پیام بعدی فقط کلمهٔ محرک را بفرست. سپس پیام یا مدیای پاسخ را ارسال کن.",{parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"✖️ لغو ثبت",callback_data:"ar:cancel"}]]}});
+        await env.DB.prepare("INSERT INTO auto_response_pending(chat_id,user_id,stage,trigger_word,prompt_message_id,created_at) VALUES(?,?,?,NULL,?,?) ON CONFLICT(chat_id,user_id) DO UPDATE SET stage=excluded.stage,trigger_word=NULL,prompt_message_id=excluded.prompt_message_id,created_at=excluded.created_at")
+          .bind(String(chatId),String(q.from.id),"keyword",String(q.message.message_id),Math.floor(Date.now()/1000)).run();
+        await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"ثبت پاسخ خودکار\\n\\nکلمهٔ محرک را در Reply همین پیام بفرست. بعد از آن، متن یا مدیای پاسخ را هم در Reply همین پیام ارسال کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"لغو ثبت",callback_data:"ar:cancel"}]]}});
+        await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
         return true;
       }
       if(action==="toggle"||action==="delete") {
@@ -4166,22 +4169,36 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   }
   // Admin-only two-step wizard: keyword first, then any Telegram text/media message as the response.
   if(msg.from && !msg.from.is_bot) {
-    const pending=await env.DB.prepare("SELECT stage,trigger_word FROM auto_response_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).first();
+    const pending=await env.DB.prepare("SELECT stage,trigger_word,prompt_message_id FROM auto_response_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).first();
     if(pending) {
-      if(!(await isAdmin(env,msg.chat.id,msg.from.id))) { await env.DB.prepare("DELETE FROM auto_response_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run(); return; }
+      if(String(msg.reply_to_message?.message_id||"")!==String(pending.prompt_message_id||"")) return;
+      const panelMessageId=Number(pending.prompt_message_id);
+      const editPanel=(text,extra={})=>tg(env,"editMessageText",{chat_id:msg.chat.id,message_id:panelMessageId,text,parse_mode:"HTML",...extra});
+      if(!(await isAdmin(env,msg.chat.id,msg.from.id))) {
+        await env.DB.prepare("DELETE FROM auto_response_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
+        await editPanel("فقط ادمین گروه می‌تواند پاسخ خودکار را تنظیم کند."); return;
+      }
+      if(/^\/cancel(?:@\w+)?$/i.test(String(msg.text||"").trim())) {
+        await env.DB.prepare("DELETE FROM auto_response_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
+        await editPanel("ثبت پاسخ خودکار لغو شد."); return;
+      }
       if(pending.stage==="keyword") {
         const keyword=String(msg.text||"").trim();
-        if(!keyword || keyword.length>64 || /\s/u.test(keyword) || commandOf(keyword)) return send(env,msg.chat.id,"کلمهٔ محرک باید یک کلمهٔ ساده و بدون فاصله باشد. دوباره بفرست.",{reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
+        if(!keyword || keyword.length>64 || /\s/u.test(keyword) || commandOf(keyword)) {
+          await editPanel("کلمهٔ محرک باید یک کلمهٔ ساده و بدون فاصله باشد. دوباره در Reply همین پیام بفرست."); return;
+        }
         await env.DB.prepare("UPDATE auto_response_pending SET stage='response',trigger_word=? WHERE chat_id=? AND user_id=?").bind(keyword,String(msg.chat.id),String(msg.from.id)).run();
-        return send(env,msg.chat.id,"حالا متن، عکس، GIF، ویدئو، فایل، صوت، استیکر یا هر مدیای پاسخ را در پیام بعدی بفرست.",{reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
+        await editPanel("کلمهٔ محرک ثبت شد: <b>"+escapeHtml(keyword)+"</b>\n\nحالا متن، عکس، GIF، ویدئو، فایل، صوت یا استیکر پاسخ را در Reply همین پیام بفرست.");
+        return;
       }
       const media=msg.photo?.length?{type:"photo",file:msg.photo[msg.photo.length-1].file_id}:msg.animation?{type:"animation",file:msg.animation.file_id}:msg.video?{type:"video",file:msg.video.file_id}:msg.video_note?{type:"video_note",file:msg.video_note.file_id}:msg.document?{type:"document",file:msg.document.file_id}:msg.audio?{type:"audio",file:msg.audio.file_id}:msg.voice?{type:"voice",file:msg.voice.file_id}:msg.sticker?{type:"sticker",file:msg.sticker.file_id}:null;
       const responseText=String(msg.text||"").trim();
-      if(!media&&!responseText) return send(env,msg.chat.id,"این نوع پیام برای پاسخ خودکار پشتیبانی نمی‌شود. متن یا مدیا بفرست.",{reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
+      if(!media&&!responseText) { await editPanel("این نوع پیام پشتیبانی نمی‌شود. متن یا مدیای پاسخ را در Reply همین پیام بفرست."); return; }
       await env.DB.prepare("INSERT INTO auto_responses(chat_id,trigger_word,response_type,response_text,response_file_id,response_caption,enabled,created_by,created_at) VALUES(?,?,?,?,?,?,1,?,?)").bind(String(msg.chat.id),pending.trigger_word,media?.type||"text",responseText||null,media?.file||null,String(msg.caption||"").slice(0,1024)||null,String(msg.from.id),Math.floor(Date.now()/1000)).run();
       invalidateAutoResponses(msg.chat.id);
       await env.DB.prepare("DELETE FROM auto_response_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
-      return send(env,msg.chat.id,"✅ پاسخ خودکار برای کلمهٔ «"+escapeHtml(pending.trigger_word)+"» ثبت شد.",{reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
+      await editPanel("پاسخ خودکار برای کلمهٔ «"+escapeHtml(pending.trigger_word)+"» ثبت شد.");
+      return;
     }
   }
   const cmd = commandOf(msg.text || "");
