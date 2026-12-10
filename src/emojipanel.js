@@ -70,12 +70,7 @@ function customEmojiEntity(msg) {
 }
 
 const BACK_ROW = [{ text: "⬅️ بازگشت به پنل", callback_data: "menu:admin" }];
-const BOT_EMOJI_CANDIDATES = [
-  "⬅️","❌","✅","➕","➖","🗑️","⚙️","📋","📊","📢","📣","👤","👥","💬","🔗",
-  "🔒","🔓","🔔","🔕","⭐","🏆","🎯","🎲","🎰","🎮","🎉","⏰","📅","📝","📌",
-  "🔎","🔍","🛠️","🧹","🚫","⚠️","ℹ️","💎","💰","🪙","❤️","👍","👎","🌐",
-  "📨","📥","📤","🔄","🔁","🔴","🟢","🟡","⚪","⚫","🏠","🛡️","👑","🎨"
-]
+const BOT_EMOJI_CANDIDATES = ["✅","❌","➕","🗑️","⚙️","📋","📊","📢","👤","👥","🔗","🔒","⭐","🎲","🎰","⚠️"];
 const MISSING_PAGE_SIZE = 20;
 async function ensurePickTable(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS emoji_panel_pick_state (user_id TEXT PRIMARY KEY, chat_id TEXT NOT NULL, message_id INTEGER NOT NULL, page INTEGER NOT NULL DEFAULT 0)").run();
@@ -107,8 +102,7 @@ async function showMissing(env,chatId,messageId,page=0) {
   if(nav.length) keyboard.push(nav);
   keyboard.push([{text:"➕ افزودن دستی ایموجی",callback_data:"sudo:emoji"}],BACK_ROW);
   const payload={chat_id:chatId,message_id:messageId,text:"🧩 <b>ایموجی‌های کاستوم‌نشده در ربات</b>\n\nیکی از ایموجی‌ها رو انتخاب کن؛ بعد فقط نسخهٔ کاستوم همون ایموجی رو بفرست.\nصفحه "+(current+1)+" از "+pages+" · "+missing.length+" ایموجی باقی‌مانده",parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}};
-  try { return await tg(env,"editMessageText",payload); }
-  catch { return tg(env,"sendMessage",{chat_id:chatId,text:payload.text,parse_mode:"HTML",reply_markup:payload.reply_markup}); }
+  return tg(env,"editMessageText",payload);
 }
 
 const CANCEL_KEYBOARD = { inline_keyboard: [[{ text: "🧩 ایموجی‌های کاستوم‌نشده در ربات", callback_data: "sudo:emoji:missing:0" }], [{ text: "❌ لغو", callback_data: "sudo:emoji:cancel" }]] };
@@ -121,10 +115,8 @@ function startText() {
 
 async function showStart(env, chatId, messageId) {
   const payload = { chat_id: chatId, text: startText(), parse_mode: "HTML", reply_markup: CANCEL_KEYBOARD };
-  if (messageId) {
-    try { return await tg(env, "editMessageText", { ...payload, message_id: messageId }); } catch { /* fall back to a new message */ }
-  }
-  return tg(env, "sendMessage", payload);
+  if (!messageId) throw new Error("Emoji panel message id is required for in-place editing.");
+  return tg(env, "editMessageText", { ...payload, message_id: messageId });
 }
 
 async function listText(env) {
@@ -142,8 +134,7 @@ async function showList(env, chatId, messageId) {
   ]);
   keyboard.push([{ text: "➕ ثبت ایموجی جدید", callback_data: "sudo:emoji" }], BACK_ROW);
   const payload = { chat_id: chatId, text, parse_mode: "HTML", reply_markup: { inline_keyboard: keyboard } };
-  try { return await tg(env, "editMessageText", { ...payload, message_id: messageId }); }
-  catch { return tg(env, "sendMessage", payload); }
+  return tg(env, "editMessageText", { ...payload, message_id: messageId });
 }
 
 // Handles callback_data starting with "sudo:emoji". Returns true when handled.
@@ -218,22 +209,13 @@ export async function handleEmojiPanelMessage(env, msg, isSudo) {
   if (!state) return false;
   const chatId = msg.chat.id;
   const text = String(msg.text || "").trim();
-  const reply = async (body, extra = {}) => {
-    const panel = await getPickPanel(env, msg.from.id);
-    if (panel?.chat_id && panel?.message_id) {
-      try {
-        return await tg(env, "editMessageText", {
-          chat_id: panel.chat_id, message_id: panel.message_id, text: body, parse_mode: "HTML", ...extra,
-        });
-      } catch (error) {
-        console.log("emoji panel edit fallback", error?.message || String(error));
-      }
-    }
-    return tg(env, "sendMessage", {
-      chat_id: chatId, text: body, parse_mode: "HTML",
-      reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true }, ...extra,
-    });
-  };
+  const panel = await getPickPanel(env, msg.from.id);
+  // Only a reply to the original panel message is accepted; never create a second prompt.
+  if (!panel?.message_id || String(msg.reply_to_message?.message_id || "") !== String(panel.message_id) ||
+      String(panel.chat_id) !== String(chatId)) return false;
+  const reply = (body, extra = {}) => tg(env, "editMessageText", {
+    chat_id: panel.chat_id, message_id: panel.message_id, text: body, parse_mode: "HTML", ...extra,
+  });
 
   if (/^\/cancel(?:@\w+)?$/i.test(text) || text === "لغو") {
     await clearState(env, msg.from.id);
@@ -244,7 +226,7 @@ export async function handleEmojiPanelMessage(env, msg, isSudo) {
     return true;
   }
   // Any other command leaves the flow and is processed normally (e.g. /start).
-  if (text.startsWith("/")) { await clearState(env, msg.from.id); return false; }
+  if (text.startsWith("/")) { await clearState(env, msg.from.id); await clearPickPanel(env, msg.from.id); return false; }
 
   if (state.step === "await_fallback") {
     if (customEmojiEntity(msg)) {
@@ -315,5 +297,6 @@ export async function handleEmojiPanelMessage(env, msg, isSudo) {
   }
 
   await clearState(env, msg.from.id);
+  await clearPickPanel(env, msg.from.id);
   return false;
 }
