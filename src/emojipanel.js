@@ -100,7 +100,7 @@ async function showMissing(env,chatId,messageId,page=0) {
   if(current<pages-1) nav.push({text:"بعدی ➡️",callback_data:"sudo:emoji:missing:"+(current+1)});
   if(nav.length) keyboard.push(nav);
   keyboard.push([{text:"➕ افزودن دستی ایموجی",callback_data:"sudo:emoji"}],BACK_ROW);
-  const payload={chat_id:chatId,message_id:messageId,text:"🧩 <b>ایموجی‌های کاستوم‌نشده در ربات</b>\\n\\nیکی از ایموجی‌ها رو انتخاب کن؛ بعد فقط نسخهٔ کاستوم همون ایموجی رو بفرست.\\nصفحه "+(current+1)+" از "+pages+" · "+missing.length+" ایموجی باقی‌مانده",parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}};
+  const payload={chat_id:chatId,message_id:messageId,text:"🧩 <b>ایموجی‌های کاستوم‌نشده در ربات</b>\n\nیکی از ایموجی‌ها رو انتخاب کن؛ بعد فقط نسخهٔ کاستوم همون ایموجی رو بفرست.\nصفحه "+(current+1)+" از "+pages+" · "+missing.length+" ایموجی باقی‌مانده",parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}};
   try { return await tg(env,"editMessageText",payload); }
   catch { return tg(env,"sendMessage",{chat_id:chatId,text:payload.text,parse_mode:"HTML",reply_markup:payload.reply_markup}); }
 }
@@ -165,7 +165,7 @@ export async function handleEmojiPanelCallback(env, q, isSudo) {
     await setState(env,q.from.id,"await_custom",fallback);
     await setPickPanel(env,q.from.id,chatId,messageId,prior?.page||0);
     await tg(env,"editMessageText",{chat_id:chatId,message_id:messageId,parse_mode:"HTML",
-      text:"🧩 ایموجی انتخاب‌شده: "+esc(fallback)+"\\n\\nحالا فقط نسخهٔ <b>کاستوم / پرمیوم</b> همین ایموجی رو بفرست. بعد از ثبت، همین پنل به‌روزرسانی می‌شه.",
+      text:"🧩 ایموجی انتخاب‌شده: "+esc(fallback)+"\n\nحالا فقط نسخهٔ <b>کاستوم / پرمیوم</b> همین ایموجی رو بفرست. بعد از ثبت، همین پنل به‌روزرسانی می‌شه.",
       reply_markup:{inline_keyboard:[[{text:"❌ لغو",callback_data:"sudo:emoji:cancel"}],BACK_ROW]}});
   } else if (data === "sudo:emoji") {
     await setState(env, q.from.id, "await_fallback");
