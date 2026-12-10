@@ -153,7 +153,7 @@ function cleanInlineKeyboardLabels(payload) {
   return { ...payload, reply_markup: { ...payload.reply_markup,
     inline_keyboard: rows.map(row => row.map(button =>
       button && typeof button.text === "string" && !String(button.callback_data || "").startsWith("sudo:emoji:pick:")
-        ? { ...button, text: clean(button.text) || "—" } : button
+        ? { ...button, text: clean(button.text) || "انتخاب" } : button
     ))
   }};
 }
