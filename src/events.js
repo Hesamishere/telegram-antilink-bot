@@ -47,7 +47,7 @@ async function savePromptState(env,chatId,userId,messageId,action) {
 }
 async function askReply(env,q,action,text) {
   const chatId=q.message.chat.id,userId=String(q.from.id),messageId=q.message.message_id;
-  await tg(env,"editMessageText",{chat_id:chatId,message_id:messageId,text,reply_markup:{inline_keyboard:[]}});
+  await tg(env,"editMessageText",{chat_id:chatId,message_id:messageId,text,parse_mode:"HTML",reply_markup:{inline_keyboard:[]}});
   await savePromptState(env,chatId,userId,messageId,action);
   await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
 }
