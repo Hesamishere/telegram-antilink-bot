@@ -137,9 +137,10 @@ function injectSudoPanelButton(payload) {
 }
 
 const COMMON_EMOJI = new Set(["✅","❌","⚠️","⭐","🎲","🎰","🏆","🔗","📋","📊","➕","🗑️"]);
+const COMMON_EMOJI = new Set(["✅","❌","⚠️","⭐","🎲","🎰","🏆","🔗","📋","📊","➕","🗑️"]);
 function cleanEmojiText(value, map = {}) {
   return String(value ?? "").replace(
-    /(?:\\p{Extended_Pictographic}(?:\\uFE0F|\\uFE0E)?(?:\\u200D\\p{Extended_Pictographic}(?:\\uFE0F|\\uFE0E)?)*)|(?:\\p{Regional_Indicator}{2})|(?:[0-9#*]\\uFE0F?\\u20E3)/gu,
+    /(?:\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?)*)|(?:\p{Regional_Indicator}{2})|(?:[0-9#*]\uFE0F?\u20E3)/gu,
     glyph => COMMON_EMOJI.has(glyph) || map[normalizeEmoji(glyph)] ? glyph : ""
   );
 }
@@ -147,8 +148,8 @@ function cleanInlineKeyboardLabels(payload) {
   const rows = payload?.reply_markup?.inline_keyboard;
   if (!Array.isArray(rows)) return payload;
   const clean = value => String(value ?? "")
-    .replace(/[\\u{1F000}-\\u{1FAFF}\\u{2600}-\\u{27BF}\\u{2B00}-\\u{2BFF}\\u{FE0F}\\u{200D}\\u{20E3}]/gu, "")
-    .replace(/\\s{2,}/g, " ").trim();
+    .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}\u{20E3}]/gu, "")
+    .replace(/\s{2,}/g, " ").trim();
   return { ...payload, reply_markup: { ...payload.reply_markup,
     inline_keyboard: rows.map(row => row.map(button =>
       button && typeof button.text === "string" && !String(button.callback_data || "").startsWith("sudo:emoji:pick:")
@@ -156,7 +157,6 @@ function cleanInlineKeyboardLabels(payload) {
     ))
   }};
 }
-
 // Convert registered fallback glyphs in message text/captions to Telegram HTML.
 // Inline-keyboard labels and sendDice emoji parameters are intentionally untouched.
 export function applyCustomEmojiPayload(method, payload = {}) {
