@@ -136,11 +136,18 @@ function injectSudoPanelButton(payload) {
   return { ...payload, reply_markup: { ...payload.reply_markup, inline_keyboard: next } };
 }
 
+const COMMON_EMOJI = new Set(["✅","❌","⚠️","⭐","🎲","🎰","🏆","🔗","📋","📊","➕","🗑️"]);
+function cleanEmojiText(value, map = {}) {
+  return String(value ?? "").replace(
+    /(?:\\p{Extended_Pictographic}(?:\\uFE0F|\\uFE0E)?(?:\\u200D\\p{Extended_Pictographic}(?:\\uFE0F|\\uFE0E)?)*)|(?:\\p{Regional_Indicator}{2})|(?:[0-9#*]\\uFE0F?\\u20E3)/gu,
+    glyph => COMMON_EMOJI.has(glyph) || map[normalizeEmoji(glyph)] ? glyph : ""
+  );
+}
 function cleanInlineKeyboardLabels(payload) {
   const rows = payload?.reply_markup?.inline_keyboard;
   if (!Array.isArray(rows)) return payload;
   const clean = value => String(value ?? "")
-    .replace(/[\\u{1F000}-\\u{1FAFF}\\u{2600}-\\u{27BF}\\u{FE0F}\\u{200D}\\u{20E3}]/gu, "")
+    .replace(/[\\u{1F000}-\\u{1FAFF}\\u{2600}-\\u{27BF}\\u{2B00}-\\u{2BFF}\\u{FE0F}\\u{200D}\\u{20E3}]/gu, "")
     .replace(/\\s{2,}/g, " ").trim();
   return { ...payload, reply_markup: { ...payload.reply_markup,
     inline_keyboard: rows.map(row => row.map(button =>
@@ -165,10 +172,11 @@ export function applyCustomEmojiPayload(method, payload = {}) {
   const replaced = {};
   let changed = false;
   for (const field of fields) {
-    const base = payload.parse_mode ? payload[field] : escapeHtml(payload[field]);
+    const cleaned = cleanEmojiText(payload[field], map);
+    const base = payload.parse_mode ? cleaned : escapeHtml(cleaned);
     const out = replaceOutsideTags(base, pattern, map);
     replaced[field] = out;
-    if (out !== base) changed = true;
+    if (out !== payload[field]) changed = true;
   }
   if (!changed) return payload;
   const next = { ...payload, ...replaced, parse_mode: "HTML" };
