@@ -117,6 +117,12 @@ async function recordWebhookUsage(env, update) {
 async function send(env, chatId, text, extra = {}) {
   return tg(env, "sendMessage", { chat_id: chatId, text, ...extra });
 }
+async function promptInPanel(env, q, action, text) {
+  const chatId=q.message.chat.id, userId=String(q.from.id), messageId=q.message.message_id;
+  await tg(env,"editMessageText",{chat_id:chatId,message_id:messageId,text,parse_mode:"HTML",reply_markup:{inline_keyboard:[]}});
+  await env.DB.prepare("INSERT OR REPLACE INTO panel_input_pending(chat_id,user_id,action,prompt_message_id,created_at) VALUES(?,?,?,?,?)")
+    .bind(String(chatId),userId,action,String(messageId),Math.floor(Date.now()/1000)).run();
+}
 async function pinGameStart(env, chatId, message) {
   if (!message?.message_id) return;
   try { await tg(env, "pinChatMessage", { chat_id: chatId, message_id: message.message_id, disable_notification: true }); }
@@ -1557,9 +1563,8 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       ]}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="p:join:set") {
-      const prompt=await send(env,chatId,"📢 <b>تنظیم کانال عضویت اجباری</b>\n\nدر پاسخ به این پیام، آیدی عمومی یا شناسه عددی کانال را بفرست.\nمثال: <code>@ChannelUsername</code>\nربات باید در کانال ادمین باشد.",{parse_mode:"HTML",reply_markup:{force_reply:true,selective:true,input_field_placeholder:"@ChannelUsername"}});
-      await env.DB.prepare("INSERT OR REPLACE INTO panel_input_pending(chat_id,user_id,action,prompt_message_id,created_at) VALUES(?,?,?,?,?)").bind(String(chatId),String(q.from.id),"required_join",String(prompt.message_id),Math.floor(Date.now()/1000)).run();
-      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"به پیام راهنما پاسخ بده."}); return true;
+      await promptInPanel(env,q,"required_join","تنظیم کانال عضویت اجباری\n\nآیدی عمومی یا شناسه عددی کانال را در Reply همین پیام بفرست.\nمثال: <code>@ChannelUsername</code>\nربات باید در کانال ادمین باشد.");
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="p:join:check") {
       if(!cfg.required_channel) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"هنوز کانالی ثبت نشده است.",show_alert:true}); return true; }
       try { const me=await tg(env,"getMe",{}),member=await tg(env,"getChatMember",{chat_id:cfg.required_channel,user_id:me.id});
@@ -1605,11 +1610,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
           if(!["all","777","lemon","grape","bar"].includes(selected)) {
             await send(env,chatId,"نوع ست معتبر نیست؛ دوباره از پنل اسلات را باز کن."); return true;
           }
-          await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🎰 <b>تنظیم مسابقه اسلات</b>\n\nنوع ست: <b>"+({all:"هر ست کامل","777":"777",lemon:"🍋 لیمو",grape:"🍇 انگور",bar:"BAR"}[selected])+"</b>\n<b>مرحله ۲ از ۲</b> — تعداد برنده‌ها را به‌صورت پیام بفرست:",parse_mode:"HTML",reply_markup:{inline_keyboard:[
-            [{text:"⬅️ تغییر نوع ست",callback_data:"p:game:casino:type"}]
-          ]}});
-          const prompt=await send(env,chatId,"🏆 <b>تعداد برنده‌ها را مشخص کن</b>\n\nعدد دلخواهت را در پاسخ به همین پیام بفرست. محدودیت ۵۰ نفر وجود ندارد.",{parse_mode:"HTML",reply_markup:{force_reply:true,selective:true,input_field_placeholder:"مثلاً 75"}});
-          await env.DB.prepare("INSERT OR REPLACE INTO panel_input_pending(chat_id,user_id,action,prompt_message_id,created_at) VALUES(?,?,?,?,?)").bind(String(chatId),String(q.from.id),"casino_winners:"+selected,String(prompt.message_id),Math.floor(Date.now()/1000)).run();
+          await promptInPanel(env,q,"casino_winners:"+selected,"تنظیم مسابقه اسلات\n\nنوع ست: <b>"+({all:"هر ست کامل","777":"777",lemon:"لیمو",grape:"انگور",bar:"BAR"}[selected])+"</b>\n\nتعداد برنده‌ها را در Reply همین پیام بفرست. محدودیت ۵۰ نفر وجود ندارد.");
         }
       } else if(game==="word") {
         const words=["کهکشان","برنامه","تلگرام","کامپیوتر","آسمان","دریا"],word=words[randomIndex(words.length)],letters=[...word];
@@ -1630,8 +1631,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
         await pinGameStart(env,chatId,sent);
         if(sent?.message_id) await env.DB.prepare("UPDATE quiet_timer_games SET prompt_message_id=? WHERE chat_id=? AND created_at=? AND status='active'").bind(Number(sent.message_id),String(chatId),now).run();
       } else if(game==="sumdice") {
-        const prompt=await send(env,chatId,"🎯 <b>ساخت بازی مجموع تاس</b>\n\nدر پاسخ به این پیام، حریف را منشن کن و تعداد تاس را بنویس.\nمثال: <code>@username 3</code>",{parse_mode:"HTML",reply_markup:{force_reply:true,selective:true,input_field_placeholder:"@username 3"}});
-        await env.DB.prepare("INSERT OR REPLACE INTO panel_input_pending(chat_id,user_id,action,prompt_message_id,created_at) VALUES(?,?,?,?,?)").bind(String(chatId),String(q.from.id),"sumdice_setup",String(prompt.message_id),Math.floor(Date.now()/1000)).run();
+        await promptInPanel(env,q,"sumdice_setup","ساخت بازی مجموع تاس\n\nحریف را منشن کن و تعداد تاس را در Reply همین پیام بنویس.\nمثال: <code>@username 3</code>.");
       } else if(game==="oddeven") {
         await send(env,chatId,"⚖️ <b>بازی تاس زوج و فرد</b>\n\nاول انتخاب کن که فکر می‌کنی تاس زوج می‌شود یا فرد؛ بعد خودت تاس تلگرام را در پاسخ به پیام راهنما بفرست:",{parse_mode:"HTML",reply_markup:{inline_keyboard:[
           [{text:"🟦 زوج",callback_data:"oe:even"},{text:"🟥 فرد",callback_data:"oe:odd"}]
@@ -1709,9 +1709,8 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:body,parse_mode:"HTML",reply_markup:customVisionRulesKeyboard(rows)});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="nsfw:rule:add") {
-      const prompt=await send(env,chatId,"➕ <b>افزودن قانون اختصاصی</b>\n\nتوضیح بده مدل بینایی چه محتوای قابل مشاهده‌ای را در عکس یا فریم آغازین ویدئو پیدا کند.\nمثال: «وجود کد QR یا لینک تبلیغاتی در تصویر».\n\nحداکثر ۲۰۰۰ نویسه؛ برای لغو /cancel بفرست.",{parse_mode:"HTML"});
-      await env.DB.prepare("INSERT OR REPLACE INTO panel_input_pending(chat_id,user_id,action,prompt_message_id,created_at) VALUES(?,?,?,?,?)").bind(String(chatId),String(q.from.id),"vision_prompt_add",String(prompt.message_id),Math.floor(Date.now()/1000)).run();
-      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"پیام راهنما ارسال شد."}); return true;
+      await promptInPanel(env,q,"vision_prompt_add","افزودن قانون اختصاصی\n\nتوضیح بده مدل بینایی چه محتوای قابل مشاهده‌ای را در عکس یا فریم آغازین ویدئو پیدا کند.\nمثال: «وجود کد QR یا لینک تبلیغاتی در تصویر».\n\nحداکثر ۲۰۰۰ نویسه؛ برای لغو /cancel بفرست.");
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data.startsWith("nsfw:rule:")) {
       const parts=data.split(":"); const action=parts[2],id=Number(parts[3]);
       if(!Number.isSafeInteger(id)||id<1||!["toggle","delete"].includes(action)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"قانون نامعتبر است.",show_alert:true}); return true; }
@@ -1773,9 +1772,8 @@ async function handleFeatureCallback(env,update,webhookUrl) {
         [{text:"⬅️ بازگشت",callback_data:"p:folder:reports"}]
       ]}}); return true;
     } else if(data==="p:report:custom") {
-      const prompt=await send(env,chatId,"⌚ <b>ساعت گزارش خودکار</b>\n\nدر پاسخ به این پیام ساعت را به شکل <code>HH:MM</code> و به وقت تهران بفرست. مثال: <code>22:45</code>",{parse_mode:"HTML",reply_markup:{force_reply:true,selective:true,input_field_placeholder:"22:45"}});
-      await env.DB.prepare("INSERT OR REPLACE INTO panel_input_pending(chat_id,user_id,action,prompt_message_id,created_at) VALUES(?,?,?,?,?)").bind(String(chatId),String(q.from.id),"report_time",String(prompt.message_id),Math.floor(Date.now()/1000)).run();
-      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"به پیام راهنما پاسخ بده."}); return true;
+      await promptInPanel(env,q,"report_time","ساعت گزارش خودکار\n\nساعت را به شکل <code>HH:MM</code> و به وقت تهران در Reply همین پیام بفرست. مثال: <code>22:45</code>.");
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="p:report:test") {
       await send(env,chatId,"🌙 <b>گزارش آزمایشی</b>\n\n"+await buildGroupStatsText(env,chatId,"day"),{parse_mode:"HTML"});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"گزارش آزمایشی ارسال شد."}); return true;
@@ -1787,9 +1785,8 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       ]}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="p:channel:set") {
-      const prompt=await send(env,chatId,"📣 <b>اتصال کانال</b>\n\nدر پاسخ به این پیام آیدی کانال را بفرست؛ ربات باید ادمین و دارای مجوز انتشار باشد.\nمثال: <code>@ChannelUsername</code>",{parse_mode:"HTML",reply_markup:{force_reply:true,selective:true,input_field_placeholder:"@ChannelUsername"}});
-      await env.DB.prepare("INSERT OR REPLACE INTO panel_input_pending(chat_id,user_id,action,prompt_message_id,created_at) VALUES(?,?,?,?,?)").bind(String(chatId),String(q.from.id),"linked_channel",String(prompt.message_id),Math.floor(Date.now()/1000)).run();
-      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"به پیام راهنما پاسخ بده."}); return true;
+      await promptInPanel(env,q,"linked_channel","اتصال کانال\n\nآیدی کانال را در Reply همین پیام بفرست؛ ربات باید ادمین و دارای مجوز انتشار باشد.\nمثال: <code>@ChannelUsername</code>.");
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="p:channel:off") {
       const result=await setLinkedChannel(env,chatId,"off");
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:result});
@@ -1802,9 +1799,8 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       ]}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="p:rules:set") {
-      const prompt=await send(env,chatId,"📜 <b>لینک قوانین گروه</b>\n\nدر پاسخ به این پیام لینک کامل HTTPS را بفرست.",{parse_mode:"HTML",reply_markup:{force_reply:true,selective:true,input_field_placeholder:"https://example.com/rules"}});
-      await env.DB.prepare("INSERT OR REPLACE INTO panel_input_pending(chat_id,user_id,action,prompt_message_id,created_at) VALUES(?,?,?,?,?)").bind(String(chatId),String(q.from.id),"rules_url",String(prompt.message_id),Math.floor(Date.now()/1000)).run();
-      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"به پیام راهنما پاسخ بده."}); return true;
+      await promptInPanel(env,q,"rules_url","لینک قوانین گروه\n\nلینک کامل HTTPS را در Reply همین پیام بفرست.");
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="p:rules:off") {
       delete cfg.rules_url; await saveConfig(env,chatId,cfg);
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"لینک قوانین حذف شد."});
@@ -1817,9 +1813,8 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"⭐ <b>اعضای ویژه</b>\n\n"+(lines.join("\n")||"هنوز عضوی به فهرست ویژه اضافه نشده است."),parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="p:vip:add") {
-      const prompt=await send(env,chatId,"⭐ <b>افزودن عضو ویژه</b>\n\nدر پاسخ به این پیام عضو را منشن کن یا روی پیام او ریپلای کن.",{parse_mode:"HTML",reply_markup:{force_reply:true,selective:true,input_field_placeholder:"@username"}});
-      await env.DB.prepare("INSERT OR REPLACE INTO panel_input_pending(chat_id,user_id,action,prompt_message_id,created_at) VALUES(?,?,?,?,?)").bind(String(chatId),String(q.from.id),"vip_add",String(prompt.message_id),Math.floor(Date.now()/1000)).run();
-      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"به پیام راهنما پاسخ بده."}); return true;
+      await promptInPanel(env,q,"vip_add","افزودن عضو ویژه\n\nعضو را در Reply همین پیام منشن کن یا شناسه‌اش را بفرست.");
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data.startsWith("p:vip:remove:")) {
       const id=data.slice("p:vip:remove:".length); cfg.vips=(cfg.vips||[]).filter(x=>String(x)!==id); await saveConfig(env,chatId,cfg);
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"عضو از فهرست ویژه حذف شد."});
@@ -1866,9 +1861,8 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       ]}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="p:log:set") {
-      const prompt=await send(env,chatId,"🧾 <b>تنظیم کانال گزارش مدیریتی</b>\n\nدر پاسخ به این پیام، آیدی کانال را بفرست؛ ربات باید در آن ادمین باشد.\nمثال: <code>@ChannelUsername</code>",{parse_mode:"HTML",reply_markup:{force_reply:true,selective:true,input_field_placeholder:"@ChannelUsername"}});
-      await env.DB.prepare("INSERT OR REPLACE INTO panel_input_pending(chat_id,user_id,action,prompt_message_id,created_at) VALUES(?,?,?,?,?)").bind(String(chatId),String(q.from.id),"audit_channel",String(prompt.message_id),Math.floor(Date.now()/1000)).run();
-      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"به پیام راهنما پاسخ بده."}); return true;
+      await promptInPanel(env,q,"audit_channel","تنظیم کانال گزارش مدیریتی\n\nآیدی کانال را در Reply همین پیام بفرست؛ ربات باید در آن ادمین باشد.\nمثال: <code>@ChannelUsername</code>.");
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="p:log:off") {
       cfg.audit_channel=null; await saveConfig(env,chatId,cfg);
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"کانال گزارش قطع شد."});
@@ -4058,79 +4052,97 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if(msg.from && !msg.from.is_bot && msg.reply_to_message?.from?.is_bot && msg.text?.trim()) {
     const panelPending=await env.DB.prepare("SELECT action,prompt_message_id FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).first();
     if(panelPending && String(panelPending.prompt_message_id)===String(msg.reply_to_message.message_id)) {
-      if(!(await isAdmin(env,msg.chat.id,msg.from.id))) { await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run(); return send(env,msg.chat.id,"⛔ فقط ادمین گروه می‌تواند این تنظیم را تغییر دهد."); }
-      await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
+      const panelMessageId=Number(panelPending.prompt_message_id);
+      const editPanel=(text,extra={})=>tg(env,"editMessageText",{chat_id:msg.chat.id,message_id:panelMessageId,text,parse_mode:"HTML",...extra});
+      if(!(await isAdmin(env,msg.chat.id,msg.from.id))) { await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run(); await editPanel("فقط ادمین گروه می‌تواند این تنظیم را تغییر دهد."); return true; }
       const raw=msg.text.trim();
       if(panelPending.action==="vision_prompt_add") {
-        if(raw==="/cancel") return send(env,msg.chat.id,"ثبت قانون لغو شد.");
+        if(raw==="/cancel") {
+          await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
+          await editPanel("ثبت قانون لغو شد."); return true;
+        }
         if(!isAllowedCustomVisionPrompt(raw)) {
-          const prompt=await send(env,msg.chat.id,"⛔ این قانون قابل ثبت نیست. فقط معیارهای غیرحساس و قابل مشاهده مثل اشیا، نوشته‌ها، لوگو، QR یا تبلیغات را تعریف کن.");
-          await env.DB.prepare("INSERT OR REPLACE INTO panel_input_pending(chat_id,user_id,action,prompt_message_id,created_at) VALUES(?,?,?,?,?)").bind(String(msg.chat.id),String(msg.from.id),"vision_prompt_add",String(prompt.message_id),Math.floor(Date.now()/1000)).run();
-          return;
+          await editPanel("این قانون قابل ثبت نیست. فقط معیارهای غیرحساس و قابل مشاهده مثل اشیا، نوشته‌ها، لوگو، QR یا تبلیغات را تعریف کن. دوباره در Reply همین پیام بفرست.");
+          return true;
         }
         const count=await env.DB.prepare("SELECT COUNT(*) AS total FROM vision_custom_prompts WHERE chat_id=?").bind(String(msg.chat.id)).first();
-        if(Number(count?.total||0)>=12) return send(env,msg.chat.id,"حداکثر ۱۲ قانون برای هر گروه قابل ثبت است. ابتدا یکی را حذف کن.");
+        if(Number(count?.total||0)>=12) { await editPanel("حداکثر ۱۲ قانون برای هر گروه قابل ثبت است. ابتدا یکی را حذف کن."); return true; }
         await env.DB.prepare("INSERT INTO vision_custom_prompts(chat_id,prompt,enabled,created_by,created_at) VALUES(?,?,1,?,?)").bind(String(msg.chat.id),raw,String(msg.from.id),Math.floor(Date.now()/1000)).run();
-        return send(env,msg.chat.id,"✅ قانون اختصاصی برای همین گروه ثبت شد. از این پس همراه بررسی هوشمند مدیا ارزیابی می‌شود.");
+        await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
+        await editPanel("قانون اختصاصی برای همین گروه ثبت شد.");
+        return true;
       }
       if(panelPending.action==="required_join") {
         const result=await setRequiredJoinChannel(env,msg.chat.id,raw);
-        return send(env,msg.chat.id,result,{parse_mode:"HTML",reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
+        await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
+        await editPanel(result); return true;
       }
-       if(panelPending.action.startsWith("casino_winners:")) {
-         const target=panelPending.action.slice("casino_winners:".length);
-         const normalized=raw.replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d));
-         const winners=Number(normalized);
-         if(!["all","777","lemon","grape","bar"].includes(target)) return send(env,msg.chat.id,"نوع ست نامعتبر است؛ دوباره از پنل اسلات را باز کن.");
-         if(!/^\d+$/.test(normalized)||!Number.isSafeInteger(winners)||winners<1) {
-           await env.DB.prepare("INSERT OR REPLACE INTO panel_input_pending(chat_id,user_id,action,prompt_message_id,created_at) VALUES(?,?,?,?,?)").bind(String(msg.chat.id),String(msg.from.id),panelPending.action,String(msg.reply_to_message.message_id),Math.floor(Date.now()/1000)).run();
-           return send(env,msg.chat.id,"❌ تعداد برنده‌ها باید یک عدد صحیح بزرگ‌تر از صفر باشد. دوباره در پاسخ به پیام پنل عدد را بفرست.",{reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
-         }
-         try {
-           await handleSlotUpdate(env,{chat:msg.chat,from:msg.from,date:Math.floor(Date.now()/1000),message_id:msg.message_id,text:"/casino "+target+" "+winners});
-           return true;
-         } catch(error) {
-           return send(env,msg.chat.id,"❌ شروع مسابقه ناموفق بود: "+escapeHtml(error?.message||"خطای نامشخص"));
-         }
-       }
+      if(panelPending.action.startsWith("casino_winners:")) {
+        const target=panelPending.action.slice("casino_winners:".length);
+        const normalized=raw.replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d));
+        const winners=Number(normalized);
+        if(!["all","777","lemon","grape","bar"].includes(target)) { await editPanel("نوع ست نامعتبر است؛ دوباره از پنل اسلات اقدام کن."); return true; }
+        if(!/^\d+$/.test(normalized)||!Number.isSafeInteger(winners)||winners<1) {
+          await editPanel("تعداد برنده‌ها باید یک عدد صحیح بزرگ‌تر از صفر باشد. دوباره در Reply همین پیام بفرست.");
+          return true;
+        }
+        try {
+          await handleSlotUpdate(env,{chat:msg.chat,from:msg.from,date:Math.floor(Date.now()/1000),message_id:msg.message_id,text:"/casino "+target+" "+winners});
+          await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
+          await editPanel("مسابقه اسلات شروع شد.");
+          return true;
+        } catch(error) {
+          await editPanel("شروع مسابقه ناموفق بود: "+escapeHtml(error?.message||"خطای نامشخص"));
+          return true;
+        }
+      }
       if(panelPending.action==="report_time") {
-        const raw=msg.text.trim().replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d));
-        if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(raw)) return send(env,msg.chat.id,"ساعت معتبر نیست. از قالب HH:MM مثل 22:45 استفاده کن.");
-        const cfg=await config(env,msg.chat.id); cfg.daily_report_time=raw; await saveConfig(env,msg.chat.id,cfg);
-        return send(env,msg.chat.id,"✅ ساعت گزارش خودکار روی <b>"+raw+"</b> به وقت تهران ذخیره شد.",{parse_mode:"HTML"});
+        const normalized=raw.replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d));
+        if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(normalized)) { await editPanel("ساعت معتبر نیست. از قالب HH:MM مثل 22:45 استفاده کن و در Reply همین پیام بفرست."); return true; }
+        const cfg=await config(env,msg.chat.id); cfg.daily_report_time=normalized; await saveConfig(env,msg.chat.id,cfg);
+        await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
+        await editPanel("ساعت گزارش خودکار روی <b>"+normalized+"</b> به وقت تهران ذخیره شد."); return true;
       }
       if(panelPending.action==="sumdice_setup") {
         const target=await commandTarget(env,{...msg,reply_to_message:null});
         const rawCount=msg.text.trim().match(/(?:^|\s)(\d{1,2})\s*$/);
         const count=rawCount?Number(rawCount[1]):1;
-        if(!target?.id||target.is_bot||String(target.id)===String(msg.from.id)) return send(env,msg.chat.id,"حریف معتبر پیدا نشد. منشن یک عضو دیگر گروه کن؛ مثال: @username 3");
-        if(!Number.isInteger(count)||count<1||count>10) return send(env,msg.chat.id,"تعداد تاس باید بین ۱ تا ۱۰ باشد.");
-        try { await startSumDiceGame(env,{chat:msg.chat,from:msg.from},target,count); return send(env,msg.chat.id,"🎯 بازی مجموع تاس برای "+mention(target)+" ساخته شد.",{parse_mode:"HTML"}); }
-        catch(e) { return send(env,msg.chat.id,"❌ ساخت بازی ناموفق بود: "+escapeHtml(e?.message||"خطای نامشخص")); }
+        if(!target?.id||target.is_bot||String(target.id)===String(msg.from.id)) { await editPanel("حریف معتبر پیدا نشد. منشن یک عضو دیگر گروه کن؛ مثال: @username 3. دوباره در Reply همین پیام بفرست."); return true; }
+        if(!Number.isInteger(count)||count<1||count>10) { await editPanel("تعداد تاس باید بین ۱ تا ۱۰ باشد. دوباره در Reply همین پیام بفرست."); return true; }
+        try {
+          await startSumDiceGame(env,{chat:msg.chat,from:msg.from},target,count);
+          await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
+          await editPanel("بازی مجموع تاس ساخته شد.");
+          return true;
+        } catch(e) { await editPanel("ساخت بازی ناموفق بود: "+escapeHtml(e?.message||"خطای نامشخص")); return true; }
       }
       if(panelPending.action==="linked_channel") {
         const result=await setLinkedChannel(env,msg.chat.id,raw);
-        return send(env,msg.chat.id,result,{parse_mode:"HTML",reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
+        await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
+        await editPanel(result); return true;
       }
       if(panelPending.action==="rules_url") {
-        if(!/^https:\/\//i.test(raw)) return send(env,msg.chat.id,"لینک قوانین باید با https:// شروع شود.");
+        if(!/^https:\/\//i.test(raw)) { await editPanel("لینک قوانین باید با https:// شروع شود. دوباره در Reply همین پیام بفرست."); return true; }
         const cfg=await config(env,msg.chat.id); cfg.rules_url=raw; await saveConfig(env,msg.chat.id,cfg);
-        return send(env,msg.chat.id,"✅ لینک قوانین گروه ذخیره شد.",{parse_mode:"HTML"});
+        await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
+        await editPanel("لینک قوانین گروه ذخیره شد.",{reply_markup:{inline_keyboard:[[{text:"بازگشت",callback_data:"p:rulesinfo"}]]}}); return true;
       }
       if(panelPending.action==="vip_add") {
         const target=await commandTarget(env,{...msg,reply_to_message:null});
-        if(!target?.id||target.is_bot) return send(env,msg.chat.id,"عضو پیدا نشد. با منشن واقعی مثل @username پاسخ بده یا روی پیام عضو ریپلای کن.");
+        if(!target?.id||target.is_bot) { await editPanel("عضو پیدا نشد. با منشن واقعی مثل @username دوباره در Reply همین پیام اقدام کن."); return true; }
         const cfg=await config(env,msg.chat.id); cfg.vips=[...new Set([...(cfg.vips||[]).map(String),String(target.id)])]; await saveConfig(env,msg.chat.id,cfg);
-        return send(env,msg.chat.id,mention(target)+" به اعضای ویژه اضافه شد.",{parse_mode:"HTML"});
+        await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
+        await editPanel(mention(target)+" به اعضای ویژه اضافه شد.",{reply_markup:{inline_keyboard:[[{text:"بازگشت",callback_data:"p:vipinfo"}]]}}); return true;
       }
       if(panelPending.action==="audit_channel") {
-        if(!(raw.startsWith("@")||/^-?\d+$/.test(raw))) return send(env,msg.chat.id,"آیدی کانال معتبر نیست. دوباره از پنل اقدام کن.");
+        if(!(raw.startsWith("@")||/^-?\d+$/.test(raw))) { await editPanel("آیدی کانال معتبر نیست. دوباره در Reply همین پیام بفرست."); return true; }
         try {
           const channel=await tg(env,"getChat",{chat_id:raw}),me=await tg(env,"getMe",{}),member=await tg(env,"getChatMember",{chat_id:channel.id,user_id:me.id});
-          if(channel.type!=="channel"||(member.status!=="administrator"&&member.status!=="creator")) return send(env,msg.chat.id,"ربات باید در کانال گزارش ادمین باشد.");
+          if(channel.type!=="channel"||(member.status!=="administrator"&&member.status!=="creator")) { await editPanel("ربات باید در کانال گزارش ادمین باشد. آیدی درست را دوباره در Reply همین پیام بفرست."); return true; }
           const cfg=await config(env,msg.chat.id); cfg.audit_channel=String(channel.id); await saveConfig(env,msg.chat.id,cfg);
-          return send(env,msg.chat.id,"✅ کانال گزارش مدیریتی ثبت شد: <b>"+escapeHtml(channel.title||channel.username||String(channel.id))+"</b>",{parse_mode:"HTML"});
-        } catch(e) { return send(env,msg.chat.id,"❌ کانال بررسی نشد: "+escapeHtml(e?.message||"خطای تلگرام")); }
+          await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
+          await editPanel("کانال گزارش مدیریتی ثبت شد: <b>"+escapeHtml(channel.title||channel.username||String(channel.id))+"</b>",{reply_markup:{inline_keyboard:[[{text:"بازگشت",callback_data:"p:loginfo"}]]}}); return true;
+        } catch(e) { await editPanel("کانال بررسی نشد: "+escapeHtml(e?.message||"خطای تلگرام")); return true; }
       }
     }
   }
