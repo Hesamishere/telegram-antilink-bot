@@ -1,3 +1,4 @@
+import { applyCustomEmojiPayload } from "./emoji.js";
 import { handleWheelApi, handleWheelCallback, createWheelPicker, createWheelChannelPicker, createWheelSession, createChannelWheelSession } from "./wheel.js";
 import { handleSlotUpdate } from "./slot.js";
 import { handleEventCommand, handleEventMessage, handleEventCallback, runEventCountdown } from "./events.js";
@@ -23,6 +24,7 @@ async function tg(env, method, payload = {}) {
   if (payload.reply_markup?.inline_keyboard) {
     payload={...payload,reply_markup:panelTileMarkup(payload.reply_markup)};
   }
+  payload = applyCustomEmojiPayload(method, payload);
   const res = await fetch(API(env.BOT_TOKEN, method), {
     method: "POST",
     headers: { "content-type": "application/json" },
