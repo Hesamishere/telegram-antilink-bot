@@ -151,7 +151,8 @@ function cleanInlineKeyboardLabels(payload) {
     .replace(/\\s{2,}/g, " ").trim();
   return { ...payload, reply_markup: { ...payload.reply_markup,
     inline_keyboard: rows.map(row => row.map(button =>
-      button && typeof button.text === "string" ? { ...button, text: clean(button.text) || "—" } : button
+      button && typeof button.text === "string" && !String(button.callback_data || "").startsWith("sudo:emoji:pick:")
+        ? { ...button, text: clean(button.text) || "—" } : button
     ))
   }};
 }
