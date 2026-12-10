@@ -197,6 +197,7 @@ export async function handleEmojiPanelCallback(env, q, isSudo) {
     await showStart(env, chatId, messageId);
   } else if (data === "sudo:emoji:cancel") {
     await clearState(env, q.from.id);
+    await clearPickPanel(env, q.from.id);
     await tg(env, "editMessageText", {
       chat_id: chatId, message_id: messageId, text: "❌ ثبت ایموجی لغو شد.", parse_mode: "HTML",
       reply_markup: { inline_keyboard: [[{ text: "➕ ثبت ایموجی", callback_data: "sudo:emoji" }], BACK_ROW] },
@@ -239,6 +240,7 @@ export async function handleEmojiPanelMessage(env, msg, isSudo) {
     await reply("❌ ثبت ایموجی لغو شد.", {
       reply_markup: { inline_keyboard: [[{ text: "➕ ثبت ایموجی", callback_data: "sudo:emoji" }], BACK_ROW] },
     });
+    await clearPickPanel(env, msg.from.id);
     return true;
   }
   // Any other command leaves the flow and is processed normally (e.g. /start).
