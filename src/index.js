@@ -705,29 +705,50 @@ async function sendHtmlDocument(env,chatId,html,fileName,caption) {
 
 function messageTextAsHtml(message) {
   const text=String(message?.text??message?.caption??"");
-  const entities=message?.text!==undefined?(message.entities||[]):(message.caption_entities||[]);
-  const custom=(entities||[])
-    .filter(e=>e.type==="custom_emoji"&&Number.isInteger(e.offset)&&Number.isInteger(e.length)&&e.length>0&&e.custom_emoji_id)
-    .sort((a,b)=>a.offset-b.offset);
-  let cursor=0,body="";
-  for(const e of custom) {
-    const start=Math.max(cursor,e.offset),end=Math.min(text.length,e.offset+e.length);
-    if(start>=text.length||end<=start) continue;
-    body+=escapeHtml(text.slice(cursor,start)).replace(/\\r?\\n/g,"<br>");
-    const emojiText=escapeHtml(text.slice(start,end));
-    const id=escapeHtml(String(e.custom_emoji_id));
-    body+='<tg-emoji emoji-id="'+id+'">'+emojiText+'</tg-emoji>';
-    cursor=end;
+  const entities=message?.text!==undefined?(message.entities||[]):(message?.caption_entities||[]);
+  const valid=(entities||[]).filter(e=>Number.isInteger(e.offset)&&Number.isInteger(e.length)&&e.length>0&&e.offset>=0&&e.offset<text.length);
+  const custom=valid.filter(e=>e.type==="custom_emoji"&&e.custom_emoji_id);
+  const boundaries=new Set([0,text.length]);
+  for(const e of valid){boundaries.add(e.offset);boundaries.add(Math.min(text.length,e.offset+e.length));}
+  const points=[...boundaries].sort((x,y)=>x-y);
+  const tagFor=e=>{
+    switch(e.type){
+      case "custom_emoji": return e.custom_emoji_id?{open:'<tg-emoji emoji-id="'+escapeHtml(String(e.custom_emoji_id))+'">',close:"</tg-emoji>"}:null;
+      case "bold": return {open:"<b>",close:"</b>"};
+      case "italic": return {open:"<i>",close:"</i>"};
+      case "underline": return {open:"<u>",close:"</u>"};
+      case "strikethrough": return {open:"<s>",close:"</s>"};
+      case "spoiler": return {open:'<span class="spoiler">',close:"</span>"};
+      case "code": return {open:"<code>",close:"</code>"};
+      case "pre": return {open:"<pre>",close:"</pre>"};
+      case "blockquote": case "expandable_blockquote": return {open:"<blockquote>",close:"</blockquote>"};
+      case "text_link": return e.url?{open:'<a href="'+escapeHtml(String(e.url))+'">',close:"</a>"}:null;
+      case "url": return {open:'<a href="'+escapeHtml(text.slice(e.offset,e.offset+e.length))+'">',close:"</a>"};
+      case "text_mention": return e.user?.id?{open:'<a href="tg://user?id='+escapeHtml(String(e.user.id))+'">',close:"</a>"}:null;
+      default:return null;
+    }
+  };
+  let body="";
+  for(let i=0;i<points.length-1;i++){
+    const start=points[i],end=points[i+1];
+    if(end<=start) continue;
+    const active=valid.filter(e=>e.offset<=start&&e.offset+e.length>=end)
+      .sort((x,y)=>x.offset-y.offset||(y.length-x.length));
+    const tags=active.map(tagFor).filter(Boolean);
+    let part=escapeHtml(text.slice(start,end)).replace(/\r?\n/g,"<br>");
+    for(let j=tags.length-1;j>=0;j--) part=tags[j].open+part+tags[j].close;
+    body+=part;
   }
-  body+=escapeHtml(text.slice(cursor)).replace(/\\r?\\n/g,"<br>");
-  if(!text && message?.photo) body+="<p>[Photo message]</p>";
-  else if(!text && message?.sticker) body+="<p>[Sticker message]</p>";
-  else if(!text && message?.animation) body+="<p>[Animation message]</p>";
-  else if(!text && message?.video) body+="<p>[Video message]</p>";
-  else if(!text && message?.document) body+="<p>[Document message]</p>";
+  if(!text&&message?.photo) body+="<p>[Photo message]</p>";
+  else if(!text&&message?.sticker) body+="<p>[Sticker message]</p>";
+  else if(!text&&message?.animation) body+="<p>[Animation message]</p>";
+  else if(!text&&message?.video) body+="<p>[Video message]</p>";
+  else if(!text&&message?.document) body+="<p>[Document message]</p>";
+  else if(!text&&message?.audio) body+="<p>[Audio message]</p>";
+  else if(!text&&message?.voice) body+="<p>[Voice message]</p>";
   const ids=custom.map(e=>String(e.custom_emoji_id));
   const idList=ids.length?'<section><h2>Custom Emoji IDs</h2><ul>'+ids.map(id=>'<li><code>'+escapeHtml(id)+'</code></li>').join("")+'</ul></section>':"";
-  return '<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Telegram message export</title><style>body{font:16px/2 system-ui,Tahoma,sans-serif;background:#10141d;color:#edf2f7;padding:24px;max-width:900px;margin:auto}main{background:#1b2230;border:1px solid #303b50;border-radius:16px;padding:24px;overflow-wrap:anywhere}code{font-family:monospace;color:#9bd5ff}section{margin-top:24px;padding-top:12px;border-top:1px solid #39465d}tg-emoji{display:inline-block}</style></head><body><main><h1>Telegram message</h1><article>'+body+'</article>'+idList+'</main></body></html>';
+  return '<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Telegram message export</title><style>body{font:16px/2 system-ui,Tahoma,sans-serif;background:#10141d;color:#edf2f7;padding:24px;max-width:900px;margin:auto}main{background:#1b2230;border:1px solid #303b50;border-radius:16px;padding:24px;overflow-wrap:anywhere}code{font-family:monospace;color:#9bd5ff}section{margin-top:24px;padding-top:12px;border-top:1px solid #39465d}tg-emoji{display:inline-block}blockquote{border-right:3px solid #7186a8;padding-right:12px}.spoiler{background:#687386;color:transparent}</style></head><body><main><h1>Telegram message</h1><article>'+body+'</article>'+idList+'</main></body></html>';
 }
 async function exportGroupDump(env,chatId) {
   const group=await env.DB.prepare("SELECT title FROM known_groups WHERE chat_id=?").bind(String(chatId)).first();
@@ -995,7 +1016,7 @@ async function trackModeration(env,chatId,user,kind,active=true,reason=null,expi
 async function moderationListText(env,chatId,kind){const labels={mute:"سکوت‌شده‌ها",restriction:"محدودیت‌ها",ban:"بن‌شده‌ها"},r=await env.DB.prepare("SELECT user_id,username,first_name,last_name,reason,expires_at FROM moderation_records WHERE chat_id=? AND kind=? AND active=1 ORDER BY updated_at DESC LIMIT 50").bind(String(chatId),kind).all(),lines=["📋 <b>"+labels[kind]+"</b>"];if(!r.results?.length)lines.push("فعلاً مورد فعالی در این فهرست ثبت نشده است.");for(const u of r.results||[]){const name=[u.first_name,u.last_name].filter(Boolean).join(" ")||u.username||"عضو گروه";lines.push("• <a href=\"tg://user?id="+escapeHtml(u.user_id)+"\">"+escapeHtml(name)+"</a>"+(u.username?" (@"+escapeHtml(u.username)+")":"")+(u.reason?"\n  دلیل: "+escapeHtml(u.reason):"")+(u.expires_at?"\n  پایان: "+new Date(Number(u.expires_at)*1000).toLocaleString("fa-IR"):""));}return lines.join("\n");}
 async function manageGroupsKeyboard(env,userId){const r=await env.DB.prepare("SELECT chat_id FROM known_groups UNION SELECT chat_id FROM group_users WHERE user_id=? LIMIT 200").bind(String(userId)).all(),k=[];for(const x of r.results||[])try{if(await isAdmin(env,x.chat_id,userId)){const c=await tg(env,"getChat",{chat_id:x.chat_id});k.push([{text:"🛠 "+String(c.title||c.username||x.chat_id).slice(0,55),callback_data:"mg:"+x.chat_id}]);}}catch{}k.push([{text:"⬅️ بازگشت",callback_data:"menu:home"}]);return k;}
 async function groupManagementKeyboard(env,id,userId){if(!(await isAdmin(env,id,userId)))return null;let title=String(id);try{const c=await tg(env,"getChat",{chat_id:id});title=c.title||title;}catch{}return{title,keyboard:[[{text:"🔇 لیست سکوت‌شده‌ها",callback_data:"ml:"+id+":mute"}],[{text:"🚧 لیست محدودیت‌ها",callback_data:"ml:"+id+":restriction"}],[{text:"⛔ لیست بن‌ها",callback_data:"ml:"+id+":ban"}],[{text:"ℹ️ اطلاعات گروه",callback_data:"mginfo:"+id}],[{text:"👮 فهرست ادمین‌ها",callback_data:"mgadmins:"+id}],[{text:"⚙️ راهنمای تنظیمات",callback_data:"mgpanel:"+id}],[{text:"📊 آمار گروه",callback_data:"mgstats:"+id}],[{text:"⬅️ بازگشت به گروه‌ها",callback_data:"menu:managegroups"}]]};}
-function fullHelpText(){return "📖 <b>راهنمای کامل آنتی‌لینک</b>\n\n<b>عمومی</b>\n/start /شروع — شروع · /help /راهنما — راهنما · /id /شناسه — اطلاعات کاربر (ریپلای برای دیگران) · /ping /پینگ — پینگ\n/joke /جوک — جوک · /bio /بیو — بیو جنراتور · /spin /چرخش — ساخت گردونه تعاملی · /arena /آرنا — ساخت Arena زنده؛ پلیرها را تنظیم کن و اعضا حرکت توپ را زنده ببینند · /price /قیمت /dollar /دلار — قیمت ارزها به تومان و دلار؛ /price all فهرست دلاری همه ارزها (Gram نام قدیمی TON است) · /coin /سکه — شیر یا خط · /dice /تاس — تاس · /8ball /هشت_توپ — پاسخ شانسی · /quiz — سؤال گروهی · /word — حدس کلمه · /leaderboard — رتبه‌بندی فعالیت\n\n<b>مدیریت اعضا (ادمین)</b>\n/mute /سکوت — سکوت دلخواه (ریپلای؛ 1m، 30m، 2h، 1d، forever) · /unmute /رفع_سکوت — رفع سکوت · /ban /بن — بن (ریپلای) · /unban /آنبن — دکمه آنبن\n/warn /اخطار · /warnings /اخطارها · /resetwarn /پاک_اخطار — همگی با ریپلای · /tag /لقب — تگ عضو · /untag /حذف_لقب · /vip /ویژه · /unvip /حذف_ویژه · /viplist /لیست_ویژه\n\n<b>امنیت و تنظیمات</b>\n/panel /پنل · /locks /قفل‌ها · /lock /قفل · /unlock /بازکردن_قفل · /set timer 5m یا 2h — بازی سکوت · /antilink /ضدلینک روشن|خاموش · /antiswear /ضدفحش روشن|خاموش · /antispam /ضداسپم · /antiraid /ضدریل · /captcha /کپچا · /antiforward · /antiphishing · /antibot · /autodelete · /dailyreport · /nsfw on|off · /nsfw sensitivity 25|50|75|100 (حساسیت بررسی عکس) · /antiforward · /antiphishing · /antibot · /autodelete · /dailyreport\n/welcome /خوشامد روشن|خاموش · /setwelcome /تنظیم_خوشامد متن · /setwelcomephoto /تنظیم_عکس_خوشامد · /allowdomain example.com · /removedomain example.com · /domains · /setrules /تنظیم_قوانین · /rules /قوانین · /setchannel /تنظیم_کانال @کانال یا off · /setlog /تنظیم_گزارش · /schedule /زمانبندی\n\n<b>ابزارهای گروه</b>\n/groupinfo /اطلاعات_گروه · /admins /ادمین‌ها · /members /اعضا · /link /لینک · /newlink /لینک_جدید · /report /گزارش · /pin /سنجاق · /unpin /برداشتن_سنجاق · /purge /پاکسازی · /stats /آمار\n\n<b>انتشار پست</b>\nدر پیوی /post یا /ارسال را بزن، مقصد را انتخاب کن و سپس متن یا فایل را بفرست.\n\nدستورها فارسی و انگلیسی‌اند. برای انتخاب کاربر روی پیام او ریپلای کن یا منشنش کن. بعضی قابلیت‌ها به دسترسی ادمین ربات نیاز دارند.";}
+function fullHelpText(){return "📖 <b>راهنمای کامل آنتی‌لینک</b>\n\n<b>عمومی</b>\n/start /شروع — شروع · /help /راهنما — راهنما · /id /شناسه — اطلاعات کاربر (ریپلای برای دیگران) · /ping /پینگ — پینگ\n/joke /جوک — جوک · /bio /بیو — بیو جنراتور · /spin /چرخش — ساخت گردونه تعاملی · /arena /آرنا — ساخت Arena زنده؛ پلیرها را تنظیم کن و اعضا حرکت توپ را زنده ببینند · /price /قیمت /dollar /دلار — قیمت ارزها به تومان و دلار؛ /price all فهرست دلاری همه ارزها (Gram نام قدیمی TON است) · /coin /سکه — شیر یا خط · /dice /تاس — تاس · /8ball /هشت_توپ — پاسخ شانسی · /quiz — سؤال گروهی · /word — حدس کلمه · /leaderboard — رتبه‌بندی فعالیت\n\n<b>مدیریت اعضا (ادمین)</b>\n/mute /سکوت — سکوت دلخواه (ریپلای؛ 1m، 30m، 2h، 1d، forever) · /unmute /رفع_سکوت — رفع سکوت · /ban /بن — بن (ریپلای) · /unban /آنبن — دکمه آنبن\n/warn /اخطار · /warnings /اخطارها · /resetwarn /پاک_اخطار — همگی با ریپلای · /tag /لقب — تگ عضو · /untag /حذف_لقب · /vip /ویژه · /unvip /حذف_ویژه · /viplist /لیست_ویژه\n\n<b>امنیت و تنظیمات</b>\n/panel /پنل · /locks /قفل‌ها · /lock /قفل · /unlock /بازکردن_قفل · /set timer 5m یا 2h — بازی سکوت · /antilink /ضدلینک روشن|خاموش · /antiswear /ضدفحش روشن|خاموش · /antispam /ضداسپم · /antiraid /ضدریل · /captcha /کپچا · /antiforward · /antiphishing · /antibot · /autodelete · /dailyreport · /nsfw on|off · /nsfw sensitivity 25|50|75|100 (حساسیت بررسی عکس) · /antiforward · /antiphishing · /antibot · /autodelete · /dailyreport\n/welcome /خوشامد روشن|خاموش · /setwelcome /تنظیم_خوشامد متن · /setwelcomephoto /تنظیم_عکس_خوشامد · /allowdomain example.com · /removedomain example.com · /domains · /setrules /تنظیم_قوانین · /rules /قوانین · /setchannel /تنظیم_کانال @کانال یا off · /setlog /تنظیم_گزارش · /schedule /زمانبندی\n\n<b>ابزارهای گروه</b>\n/groupinfo /اطلاعات_گروه · /admins /ادمین‌ها · /members /اعضا · /link /لینک · /newlink /لینک_جدید · /report /گزارش · /pin /سنجاق · /unpin /برداشتن_سنجاق · /purge /پاکسازی · /stats /آمار · /html — خروجی HTML پیام با ریپلای\n\n<b>انتشار پست</b>\nدر پیوی /post یا /ارسال را بزن، مقصد را انتخاب کن و سپس متن یا فایل را بفرست.\n\nدستورها فارسی و انگلیسی‌اند. برای انتخاب کاربر روی پیام او ریپلای کن یا منشنش کن. بعضی قابلیت‌ها به دسترسی ادمین ربات نیاز دارند.";}
 async function ensureQuizTables(env) {
   await env.DB.batch([
     env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_sessions (id TEXT PRIMARY KEY,chat_id TEXT NOT NULL,host_id TEXT NOT NULL,host_name TEXT NOT NULL,total_questions INTEGER NOT NULL,question_ids TEXT NOT NULL,current_round INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'active',created_at INTEGER NOT NULL)"),
