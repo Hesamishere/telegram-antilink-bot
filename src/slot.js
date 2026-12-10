@@ -1,3 +1,4 @@
+import { applyCustomEmojiPayload } from "./emoji.js";
 const BOT_API = (token, method) => `https://api.telegram.org/bot${token}/${method}`;
 
 const JACKPOTS = { bar: 1, grape: 22, lemon: 43, "777": 64 };
@@ -8,6 +9,7 @@ const ADMIN_ONLY = true;
 const ANIMATION_MS = 2500;
 
 async function tg(env, method, payload = {}) {
+  payload = applyCustomEmojiPayload(method, payload);
   const res = await fetch(BOT_API(env.BOT_TOKEN, method), {
     method: "POST",
     headers: { "content-type": "application/json" },
