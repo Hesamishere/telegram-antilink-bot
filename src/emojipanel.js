@@ -90,6 +90,7 @@ async function clearPickPanel(env,userId) {
 }
 async function showMissing(env,chatId,messageId,page=0) {
   const registered=new Set((await listCustomEmoji(env,500)).map(row=>normalizeEmoji(row.fallback)));
+  for (const builtin of ["♟","🎰","🎯","7⃣"]) registered.add(normalizeEmoji(builtin));
   const missing=[...new Set(BOT_EMOJI_CANDIDATES.map(normalizeEmoji))].filter(glyph=>!registered.has(glyph));
   const pages=Math.max(1,Math.ceil(missing.length/MISSING_PAGE_SIZE));
   const current=Math.max(0,Math.min(pages-1,Number(page)||0));
@@ -157,6 +158,7 @@ export async function handleEmojiPanelCallback(env, q, isSudo) {
   if (data.startsWith("sudo:emoji:missing")) {
     const page=Number(data.split(":")[3]||0);
     await clearState(env,q.from.id); await clearPickPanel(env,q.from.id);
+    await setPickPanel(env,q.from.id,chatId,messageId,page);
     await showMissing(env,chatId,messageId,page);
   } else if (data.startsWith("sudo:emoji:pick:")) {
     let fallback; try { fallback=normalizeEmoji(decodeURIComponent(data.slice("sudo:emoji:pick:".length))); } catch {}
