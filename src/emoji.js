@@ -136,11 +136,25 @@ function injectSudoPanelButton(payload) {
   return { ...payload, reply_markup: { ...payload.reply_markup, inline_keyboard: next } };
 }
 
+function cleanInlineKeyboardLabels(payload) {
+  const rows = payload?.reply_markup?.inline_keyboard;
+  if (!Array.isArray(rows)) return payload;
+  const clean = value => String(value ?? "")
+    .replace(/[\\u{1F000}-\\u{1FAFF}\\u{2600}-\\u{27BF}\\u{FE0F}\\u{200D}\\u{20E3}]/gu, "")
+    .replace(/\\s{2,}/g, " ").trim();
+  return { ...payload, reply_markup: { ...payload.reply_markup,
+    inline_keyboard: rows.map(row => row.map(button =>
+      button && typeof button.text === "string" ? { ...button, text: clean(button.text) || "—" } : button
+    ))
+  }};
+}
+
 // Convert registered fallback glyphs in message text/captions to Telegram HTML.
 // Inline-keyboard labels and sendDice emoji parameters are intentionally untouched.
 export function applyCustomEmojiPayload(method, payload = {}) {
   if (!payload || typeof payload !== "object") return payload;
   payload = injectSudoPanelButton(payload);
+  payload = cleanInlineKeyboardLabels(payload);
   if (payload.entities || payload.caption_entities) return payload;
   if (payload.parse_mode && payload.parse_mode !== "HTML") return payload;
   const map = registry();
