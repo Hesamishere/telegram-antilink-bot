@@ -2177,9 +2177,12 @@ async function warnAndDelete(env,ctx,chatId,user,reason,markup) {
   ctx.waitUntil((async()=>{await new Promise(resolve=>setTimeout(resolve,20000));try{await tg(env,"deleteMessage",{chat_id:chatId,message_id:sent.message_id});}catch{}})());
 }
 
-async function sendQuizGenrePanel(env,chatId,from,total) {
+async function sendQuizGenrePanel(env,chatId,from,total,messageId=null) {
   const active=await env.DB.prepare("SELECT id FROM quiz_sessions WHERE chat_id=? AND status='active' LIMIT 1").bind(String(chatId)).first();
-  if(active) return send(env,chatId,"⚠️ یک مسابقه در این گروه در حال برگزاری است. اول همان مسابقه را تمام کنید.");
+  if(active) {
+    const text="یک مسابقه در این گروه در حال برگزاری است. اول همان مسابقه را تمام کنید.";
+    return messageId ? tg(env,"editMessageText",{chat_id:chatId,message_id:messageId,text}) : send(env,chatId,text);
+  }
   const draftId=Array.from(crypto.getRandomValues(new Uint8Array(5)),b=>b.toString(16).padStart(2,"0")).join("");
   const hostName=from.first_name||from.username||"میزبان";
   await env.DB.prepare("INSERT INTO quiz_drafts(id,chat_id,host_id,host_name,total_questions,created_at) VALUES(?,?,?,?,?,?)")
@@ -2187,9 +2190,10 @@ async function sendQuizGenrePanel(env,chatId,from,total) {
   const keyboard=[];
   for(let i=0;i<QUIZ_GENRES.length;i+=2) keyboard.push(QUIZ_GENRES.slice(i,i+2).map(g=>({text:g[2]+" "+g[1],callback_data:"qg:"+draftId+":"+g[0]})));
   keyboard.push([{text:"🎲 ترکیبی از همه ژانرها",callback_data:"qg:"+draftId+":mixed"}]);
-  const sent=await send(env,chatId,"🗂 <b>انتخاب ژانر مسابقه</b>\n\n📚 تعداد سؤال‌ها: <b>"+total+"</b>\n🎙 میزبان: "+mention(from)+"\n\nکدام موضوع را برای مسابقه انتخاب می‌کنی؟",{
-    parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}
-  });
+  const text="انتخاب ژانر مسابقه\n\nتعداد سؤال‌ها: <b>"+total+"</b>\nمیزبان: "+mention(from)+"\n\nکدام موضوع را برای مسابقه انتخاب می‌کنی؟";
+  const sent=messageId
+    ? await tg(env,"editMessageText",{chat_id:chatId,message_id:messageId,text,parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}})
+    : await send(env,chatId,text,{parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});
   await pinGameStart(env,chatId,sent);
   return sent;
 }
@@ -4157,7 +4161,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
       const total=Number(raw);
       if(!Number.isInteger(total)||total<1||total>50) return send(env,msg.chat.id,"تعداد سؤال باید بین ۱ تا ۵۰ باشد. دوباره عدد درست را در پاسخ به پیام من بفرست.",{reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
       await env.DB.prepare("DELETE FROM quiz_count_prompts WHERE chat_id=? AND prompt_message_id=?").bind(String(msg.chat.id),String(msg.reply_to_message.message_id)).run();
-      return sendQuizGenrePanel(env,msg.chat.id,msg.from,total);
+      return sendQuizGenrePanel(env,msg.chat.id,msg.from,total,Number(prompt.prompt_message_id));
     }
   }
   // Admin-only two-step wizard: keyword first, then any Telegram text/media message as the response.
