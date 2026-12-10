@@ -141,7 +141,7 @@ async function startGame(env, msg, rest) {
   ).bind(String(chatId), target, max, String(msg.from.id), fullName(msg.from), msg.date).run();
   const label = target === "all" ? "هر ست کامل" : `ست کامل ${NAMES[target]}`;
   const started = await send(env, chatId,
-    `🎰✨ <b>مسابقه‌ی اسلات شروع شد!</b> ✨🎰\n\n🎯 هدف: ${label}\n🏆 ظرفیت برنده‌ها: <b>${faNum(max)} نفر</b>\n👤 برگزارکننده: ${mentionById(msg.from.id, fullName(msg.from))}\n\nایموجی 🎰 رو بفرست و شانستو امتحان کن! 🍀`
+    `🎰✨ <b>مسابقه‌ی اسلات شروع شد!</b> ✨\n\n🎯 هدف: ${label}\n🏆 ظرفیت برنده‌ها: <b>${faNum(max)} نفر</b>\n👤 برگزارکننده: ${mentionById(msg.from.id, fullName(msg.from))}\n\nایموجی 🎰 رو بفرست و شانستو امتحان کن! 🍀`
   );
   try { await tg(env, "pinChatMessage", { chat_id: chatId, message_id: started.message_id, disable_notification: true }); }
   catch (error) { console.log("pin slot game failed", error?.message || String(error)); }
