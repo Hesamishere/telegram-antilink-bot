@@ -1,10 +1,11 @@
+import { applyCustomEmojiPayload } from "./emoji.js";
 const API = (token, method) => `https://api.telegram.org/bot${token}/${method}`;
 const now=()=>Math.floor(Date.now()/1000);
 const esc=v=>String(v??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 const fa=v=>String(v).replace(/\d/g,d=>"۰۱۲۳۴۵۶۷۸۹"[d]);
 const nameOf=u=>[u.first_name,u.last_name].filter(Boolean).join(" ")||u.username||"کاربر";
 const mention=(id,n)=>`<a href="tg://user?id=${id}">${esc(n)}</a>`;
-async function tg(env,method,payload={}){const r=await fetch(API(env.BOT_TOKEN,method),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload)});const d=await r.json();if(!d.ok)throw new Error(d.description||method);return d.result;}
+async function tg(env,method,payload={}){payload=applyCustomEmojiPayload(method,payload);const r=await fetch(API(env.BOT_TOKEN,method),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload)});const d=await r.json();if(!d.ok)throw new Error(d.description||method);return d.result;}
 async function ensure(env){
  await env.DB.prepare("CREATE TABLE IF NOT EXISTS sum_dice_games(id TEXT PRIMARY KEY,chat_id TEXT NOT NULL,channel_id TEXT,host_id TEXT NOT NULL,host_name TEXT NOT NULL,target_id TEXT NOT NULL,target_name TEXT NOT NULL,dice_count INTEGER NOT NULL,prompt_id INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'active',host_values TEXT NOT NULL DEFAULT '[]',target_values TEXT NOT NULL DEFAULT '[]',created_at INTEGER NOT NULL)").run();
  await env.DB.prepare("CREATE INDEX IF NOT EXISTS sum_dice_active ON sum_dice_games(chat_id,status)").run();
