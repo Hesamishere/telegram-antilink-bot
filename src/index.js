@@ -181,14 +181,14 @@ const COMMAND_ALIASES = {
   antilink: ["ضدلینک"], antiswear: ["ضدفحش"], welcome: ["خوشامد"], antiforward: ["ضدفوروارد"], antiphishing: ["ضدفیشینگ"], antibot: ["ضدربات"], autodelete: ["حذف_خودکار"], dailyreport: ["گزارش_روزانه"], nsfw: ["بررسی_تصویر","بررسی_عکس"], allowdomain: ["مجاز_کردن_دامنه"], removedomain: ["حذف_دامنه"], domains: ["دامنه‌ها","دامنه_ها"],
   ping: ["پینگ"], price: ["قیمت"], dollar: ["دلار"],
   warn: ["اخطار"], warnings: ["اخطارها"], resetwarn: ["پاک_اخطار"],
-  dump: ["دامپ","خروجی_پیام‌ها"], size: ["سایز","حجم"],
+  dump: ["دامپ","خروجی_پیام‌ها"], html: ["خروجی_اچ‌تی‌ام‌ال"], size: ["سایز","حجم"],
   id: ["شناسه","آیدی","ایدی"],
   spin: ["چرخش","اسپین"], arena: ["آرنا","میدان"], panel: ["پنل","تنظیمات"], stats: ["آمار"], antispam: ["ضداسپم"], antiraid: ["ضدریل"], captcha: ["کپچا"], setlog: ["تنظیم_گزارش"], setrules: ["تنظیم_قوانین"], schedule: ["زمانبندی","زمان‌بندی"], locks: ["قفل‌ها"], warnsettings: ["تنظیم_اخطار"], setwelcomephoto: ["تنظیم_عکس_خوشامد"], link: ["لینک","لینک_گروه"], newlink: ["لینک_جدید"], groupinfo: ["اطلاعات_گروه","گروه"], admins: ["ادمین‌ها","مدیران"], members: ["اعضا","تعداد_اعضا"], rules: ["قوانین"], report: ["گزارش"], pin: ["سنجاق"], unpin: ["برداشتن_سنجاق"], purge: ["پاکسازی"], coin: ["سکه","شیر_یا_خط"], dice: ["تاس"], sumdice: ["مجموع_تاس","مجموع تاس"], cancelgame: ["لغو_بازی","لغوبازی"], "8ball": ["هشت_توپ"], leaderboard: ["برترین‌ها","فعال‌ترین‌ها"], quiz: ["سوال","مسابقه"], word: ["کلمه"], events: ["ایونت‌ها","روزشمار"]
 };
 const COMMANDS = new Set([
   "start","help","post","publish","cancel","groups","mute","unmute","lock","unlock","tag","untag","ban","unban","joke","bio","vip","unvip",
   "viplist","setwelcome","setchannel","setjoin","antilink","antiswear","welcome",
-  "ping","price","dollar","market","warn","warnings","resetwarn","id","spin","panel","stats","antispam","antiraid","captcha","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","sumdice","cancelgame","8ball","leaderboard","quiz","word","arena","dump","size" ,"events"
+  "ping","price","dollar","market","warn","warnings","resetwarn","id","spin","panel","stats","antispam","antiraid","captcha","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","sumdice","cancelgame","8ball","leaderboard","quiz","word","arena","dump","html","size" ,"events"
 ]);
 const COMMAND_LOOKUP = new Map();
 for (const name of COMMANDS) COMMAND_LOOKUP.set(name, name);
@@ -701,6 +701,33 @@ async function sendHtmlDocument(env,chatId,html,fileName,caption) {
   const data=await res.json();
   if(!data.ok) throw new Error(data.description||"ارسال فایل HTML ناموفق بود");
   return data.result;
+}
+
+function messageTextAsHtml(message) {
+  const text=String(message?.text??message?.caption??"");
+  const entities=message?.text!==undefined?(message.entities||[]):(message.caption_entities||[]);
+  const custom=(entities||[])
+    .filter(e=>e.type==="custom_emoji"&&Number.isInteger(e.offset)&&Number.isInteger(e.length)&&e.length>0&&e.custom_emoji_id)
+    .sort((a,b)=>a.offset-b.offset);
+  let cursor=0,body="";
+  for(const e of custom) {
+    const start=Math.max(cursor,e.offset),end=Math.min(text.length,e.offset+e.length);
+    if(start>=text.length||end<=start) continue;
+    body+=escapeHtml(text.slice(cursor,start)).replace(/\\r?\\n/g,"<br>");
+    const emojiText=escapeHtml(text.slice(start,end));
+    const id=escapeHtml(String(e.custom_emoji_id));
+    body+='<tg-emoji emoji-id="'+id+'">'+emojiText+'</tg-emoji>';
+    cursor=end;
+  }
+  body+=escapeHtml(text.slice(cursor)).replace(/\\r?\\n/g,"<br>");
+  if(!text && message?.photo) body+="<p>[Photo message]</p>";
+  else if(!text && message?.sticker) body+="<p>[Sticker message]</p>";
+  else if(!text && message?.animation) body+="<p>[Animation message]</p>";
+  else if(!text && message?.video) body+="<p>[Video message]</p>";
+  else if(!text && message?.document) body+="<p>[Document message]</p>";
+  const ids=custom.map(e=>String(e.custom_emoji_id));
+  const idList=ids.length?'<section><h2>Custom Emoji IDs</h2><ul>'+ids.map(id=>'<li><code>'+escapeHtml(id)+'</code></li>').join("")+'</ul></section>':"";
+  return '<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Telegram message export</title><style>body{font:16px/2 system-ui,Tahoma,sans-serif;background:#10141d;color:#edf2f7;padding:24px;max-width:900px;margin:auto}main{background:#1b2230;border:1px solid #303b50;border-radius:16px;padding:24px;overflow-wrap:anywhere}code{font-family:monospace;color:#9bd5ff}section{margin-top:24px;padding-top:12px;border-top:1px solid #39465d}tg-emoji{display:inline-block}</style></head><body><main><h1>Telegram message</h1><article>'+body+'</article>'+idList+'</main></body></html>';
 }
 async function exportGroupDump(env,chatId) {
   const group=await env.DB.prepare("SELECT title FROM known_groups WHERE chat_id=?").bind(String(chatId)).first();
@@ -2200,6 +2227,22 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
         if (game.channel_id) try { await send(env,game.channel_id,"✖️ بازی مجموع تاس در گروه لغو شد."); } catch {}
       }
       return reply(cancelled ? "✖️ تعداد "+cancelled+" بازی لغو شد." : "ℹ️ بازی فعالی برای لغو باقی نمانده است.");
+    }
+    case "html": {
+      const target=msg.reply_to_message;
+      if(!target) return reply("روی پیامی که می‌خواهی خروجی بگیری ریپلای کن و دوباره /html را بفرست.");
+      const sourceText=target.text??target.caption??"";
+      const hasMedia=!!(target.photo||target.video||target.animation||target.document||target.sticker||target.audio||target.voice);
+      if(!sourceText&&!hasMedia) return reply("این پیام متن یا رسانهٔ قابل خروجی ندارد.");
+      try {
+        const html=messageTextAsHtml(target);
+        const fileName="telegram-message-"+String(target.message_id||"export")+".html";
+        await sendHtmlDocument(env,chatId,html,fileName,"خروجی HTML پیام · "+(target.entities||target.caption_entities||[]).filter(e=>e.type==="custom_emoji").length+" ایموجی اختصاصی");
+        return;
+      } catch(e) {
+        console.log("message HTML export error",e?.message||String(e));
+        return reply("ساخت فایل HTML ناموفق بود: "+escapeHtml(e?.message||"خطای نامشخص"));
+      }
     }
     case "dump": {
       if(!msg.from || !isSuperuser(msg.from.id)) return reply("⛔ این دستور فقط برای Sudo فعال است.");
