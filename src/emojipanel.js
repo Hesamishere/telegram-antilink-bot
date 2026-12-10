@@ -70,7 +70,12 @@ function customEmojiEntity(msg) {
 }
 
 const BACK_ROW = [{ text: "⬅️ بازگشت به پنل", callback_data: "menu:admin" }];
-const BOT_EMOJI_CANDIDATES = ["⬅️","❌","✅","🟢","🎲","⛔","⚪","🏆","➕","⚠️","✖️","🗑","🎯","📊","📣","👤","🔴","📢","🎡","⚖️","🏁","🧪","🎰","🎉","⏳","🧾","👥","💬","📜","🛠","📨","🔄","🧠","🌙","🍇","🍋","🔒","🏅","📋","👋","🔗","📚","🎮","📦","ℹ️","📝","⚙️","🎙","🏟️","⭐","🔐","🧰","🔇","🧩","📖","✨","📅","🤝","🟦","🗓️","🌐","🔤","👮","⏹","⌨️","😂","🥇","🥈","🥉","👑","🎊","🕘","📌","⏰","🔵","⚔️","📈","🔎","🛡️","🟩","🧹","🚪","📏","🎚","🗓","⏭","🗂","↩️","🎨","🟠","🪙","🩸","🅰️","🅱️","🤷‍♂️","🛑","🍀","🥳","💛","❔","📘","🔁","🕓","🤬","🎣","🤖","↪️","🟨","🟪","🟧","🚫","⏱","🎛️","🔓","🔹","🚧","❓","⏱️","🏠","🟫","🟥","⌚","➖","📥","🚨","🌍","🔬","🏛️","⚽","🌿","🐛","😴","💻","✍️","🎱","🏓","💱","🎬"];
+const BOT_EMOJI_CANDIDATES = [
+  "⬅️","❌","✅","➕","➖","🗑️","⚙️","📋","📊","📢","📣","👤","👥","💬","🔗",
+  "🔒","🔓","🔔","🔕","⭐","🏆","🎯","🎲","🎰","🎮","🎉","⏰","📅","📝","📌",
+  "🔎","🔍","🛠️","🧹","🚫","⚠️","ℹ️","💎","💰","🪙","❤️","👍","👎","🌐",
+  "📨","📥","📤","🔄","🔁","🔴","🟢","🟡","⚪","⚫","🏠","🛡️","👑","🎨"
+]
 const MISSING_PAGE_SIZE = 20;
 async function ensurePickTable(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS emoji_panel_pick_state (user_id TEXT PRIMARY KEY, chat_id TEXT NOT NULL, message_id INTEGER NOT NULL, page INTEGER NOT NULL DEFAULT 0)").run();
@@ -131,7 +136,10 @@ async function listText(env) {
 
 async function showList(env, chatId, messageId) {
   const { text, rows } = await listText(env);
-  const keyboard = rows.map((row) => [{ text: "🗑 حذف " + row.fallback, callback_data: "sudo:emoji:del:" + row.id }]);
+  const keyboard = rows.map((row) => [
+    { text: "✏️ تغییر " + row.fallback, callback_data: "sudo:emoji:change:" + row.id },
+    { text: "🗑 حذف", callback_data: "sudo:emoji:del:" + row.id },
+  ]);
   keyboard.push([{ text: "➕ ثبت ایموجی جدید", callback_data: "sudo:emoji" }], BACK_ROW);
   const payload = { chat_id: chatId, text, parse_mode: "HTML", reply_markup: { inline_keyboard: keyboard } };
   try { return await tg(env, "editMessageText", { ...payload, message_id: messageId }); }
@@ -169,8 +177,23 @@ export async function handleEmojiPanelCallback(env, q, isSudo) {
     await tg(env,"editMessageText",{chat_id:chatId,message_id:messageId,parse_mode:"HTML",
       text:"🧩 ایموجی انتخاب‌شده: "+esc(fallback)+"\n\nحالا فقط نسخهٔ <b>کاستوم / پرمیوم</b> همین ایموجی رو بفرست. بعد از ثبت، همین پنل به‌روزرسانی می‌شه.",
       reply_markup:{inline_keyboard:[[{text:"❌ لغو",callback_data:"sudo:emoji:cancel"}],BACK_ROW]}});
+  } else if (data.startsWith("sudo:emoji:change:")) {
+    const id = Number(data.slice("sudo:emoji:change:".length));
+    const row = (await listCustomEmoji(env, 500)).find((item) => Number(item.id) === id);
+    if (!row) {
+      await tg(env, "editMessageText", { chat_id: chatId, message_id: messageId, text: "این ایموجی دیگر در فهرست نیست.", reply_markup: { inline_keyboard: [[{ text: "📋 بازخوانی فهرست", callback_data: "sudo:emoji:list" }], BACK_ROW] } });
+      return true;
+    }
+    await setState(env, q.from.id, "await_custom", row.fallback);
+    await setPickPanel(env, q.from.id, chatId, messageId, -1);
+    await tg(env, "editMessageText", {
+      chat_id: chatId, message_id: messageId, parse_mode: "HTML",
+      text: "✏️ تغییر ایموجی <b>" + esc(row.fallback) + "</b>\\n\\nنسخهٔ جدید <b>کاستوم / پرمیوم</b> همین ایموجی رو بفرست. بعد از ثبت، فهرست همین‌جا به‌روزرسانی می‌شه.",
+      reply_markup: { inline_keyboard: [[{ text: "❌ لغو", callback_data: "sudo:emoji:cancel" }], BACK_ROW] },
+    });
   } else if (data === "sudo:emoji") {
     await setState(env, q.from.id, "await_fallback");
+    await setPickPanel(env, q.from.id, chatId, messageId, -2);
     await showStart(env, chatId, messageId);
   } else if (data === "sudo:emoji:cancel") {
     await clearState(env, q.from.id);
@@ -194,10 +217,22 @@ export async function handleEmojiPanelMessage(env, msg, isSudo) {
   if (!state) return false;
   const chatId = msg.chat.id;
   const text = String(msg.text || "").trim();
-  const reply = (body, extra = {}) => tg(env, "sendMessage", {
-    chat_id: chatId, text: body, parse_mode: "HTML",
-    reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true }, ...extra,
-  });
+  const reply = async (body, extra = {}) => {
+    const panel = await getPickPanel(env, msg.from.id);
+    if (panel?.chat_id && panel?.message_id) {
+      try {
+        return await tg(env, "editMessageText", {
+          chat_id: panel.chat_id, message_id: panel.message_id, text: body, parse_mode: "HTML", ...extra,
+        });
+      } catch (error) {
+        console.log("emoji panel edit fallback", error?.message || String(error));
+      }
+    }
+    return tg(env, "sendMessage", {
+      chat_id: chatId, text: body, parse_mode: "HTML",
+      reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true }, ...extra,
+    });
+  };
 
   if (/^\/cancel(?:@\w+)?$/i.test(text) || text === "لغو") {
     await clearState(env, msg.from.id);
@@ -250,8 +285,14 @@ export async function handleEmojiPanelMessage(env, msg, isSudo) {
     await clearState(env,msg.from.id);
     await clearPickPanel(env,msg.from.id);
     if(pickedPanel) {
-      try { await showMissing(env,pickedPanel.chat_id,pickedPanel.message_id,pickedPanel.page); return true; }
-      catch(error) { console.log("emoji missing-list edit failed",error?.message||String(error)); }
+      try {
+        if (Number(pickedPanel.page) === -1 || Number(pickedPanel.page) === -2) {
+          await showList(env, pickedPanel.chat_id, pickedPanel.message_id);
+        } else {
+          await showMissing(env, pickedPanel.chat_id, pickedPanel.message_id, pickedPanel.page);
+        }
+        return true;
+      } catch(error) { console.log("emoji panel refresh failed",error?.message||String(error)); }
     }
     await reply(
       "✅ <b>ایموجی پرمیوم ثبت شد.</b>\n\n" +
