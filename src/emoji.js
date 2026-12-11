@@ -154,11 +154,17 @@ function colorizeInlineKeyboard(payload) {
         if (!button || typeof button !== "object" || button.url || button.style ||
             String(button.callback_data || "").startsWith("sudo:emoji:pick:")) return button;
         const callback = String(button.callback_data || "");
-        if (callback.startsWith("p:folder:")) return { ...button, style: "primary" };
-        if (destructiveCallback.test(callback) || destructiveLabel.test(String(button.text || ""))) {
-          return { ...button, style: "danger" };
+        const label = String(button.text || "");
+        const withBackSign = /بازگشت/u.test(label) && !/^[‹<]/u.test(label.trim())
+          ? { ...button, text: "‹ " + label } : button;
+        if (/بستن/u.test(label) || callback === "menu:close" || callback === "p:close") {
+          return { ...withBackSign, style: "danger" };
         }
-        return button;
+        if (callback.startsWith("p:folder:")) return { ...withBackSign, style: "primary" };
+        if (destructiveCallback.test(callback) || destructiveLabel.test(label)) {
+          return { ...withBackSign, style: "danger" };
+        }
+        return withBackSign;
       }))
     }
   };
