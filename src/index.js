@@ -1480,7 +1480,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       return true;
     }
     if(data==="p:home") {
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🛠 مرکز مدیریت گروه\nیکی از بخش‌های زیر را انتخاب کن.",parse_mode:"HTML",reply_markup:panelKeyboard(cfg)});
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🛠 مرکز مدیریت گروه\nیکی از بخش‌های زیر را انتخاب کن.",parse_mode:"HTML",reply_markup:panelKeyboard(cfg,null,null,isSuperuser(q.from.id))});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data.startsWith("p:folder:")) {
       const section=data.slice(9);
@@ -1504,7 +1504,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       await audit(env,chatId,"وضعیت "+key+" از پنل به "+(cfg[key]?"فعال":"خاموش")+" تغییر کرد."); return true;
     } else if(data.startsWith("p:punish:")) {
       const key=data.slice(9);
-      if(!PANEL_FEATURES[key]) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"قابلیت نامعتبر است.",show_alert:true}); return true; }
+      if(!["antilink","antiswear","antispam","antiphishing","antiforward","antibot","antiraid"].includes(key)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"قابلیت نامعتبر است.",show_alert:true}); return true; }
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"⚖️ <b>انتخاب واکنش به تخلف</b>\n\nقابلیت: "+escapeHtml(key)+"\n\nمدل برخورد موردنظر را انتخاب کن:",parse_mode:"HTML",reply_markup:panelPunishmentKeyboard(key,cfg)});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data.startsWith("p:punishset:")) {
@@ -2187,7 +2187,7 @@ async function warnAndDelete(env,ctx,chatId,user,reason,markup,feature=null) {
   if(action==="restrict_media") {
     const until=now+86400;
     await tg(env,"restrictChatMember",{chat_id:chatId,user_id:user.id,permissions:{can_send_messages:true,can_send_audios:false,can_send_documents:false,can_send_photos:false,can_send_videos:false,can_send_video_notes:false,can_send_voice_notes:false,can_send_polls:false,can_send_other_messages:false,can_add_web_page_previews:false},until_date:until});
-    await trackModeration(env,chatId,user,"restrict",true,"محدودیت مدیا: "+reason,until);
+    await trackModeration(env,chatId,user,"restriction",true,"محدودیت مدیا: "+reason,until);
     await audit(env,chatId,"محدودیت مدیا برای کاربر "+user.id+" به‌دلیل "+reason);
     return;
   }
@@ -2715,7 +2715,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
     }
 
     case "panel":
-      return reply("🛠 مرکز مدیریت گروه\nیکی از بخش‌های زیر را انتخاب کن.",{reply_markup:panelKeyboard(cfg)});
+      return reply("🛠 مرکز مدیریت گروه\nیکی از بخش‌های زیر را انتخاب کن.",{reply_markup:panelKeyboard(cfg,null,null,isSuperuser(msg.from?.id))});
     case "stats":
       return showStats(env,chatId,reply);
     case "locks":
