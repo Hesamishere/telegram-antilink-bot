@@ -3891,7 +3891,20 @@ async function showPrivateMenu(env,chatId,userId,firstName,isFirstStart=false) {
   return send(env,chatId,text,{reply_markup:privateMenuKeyboard(userId)});
 }
 
+let channelPostUpdatesConfigured = false;
+async function ensureChannelPostUpdates(env, webhookUrl) {
+  if (channelPostUpdatesConfigured) return;
+  await tg(env, "setWebhook", {
+    url: webhookUrl,
+    secret_token: env.WEBHOOK_SECRET,
+    allowed_updates: ["message", "channel_post", "callback_query", "my_chat_member", "chat_member"]
+  });
+  channelPostUpdatesConfigured = true;
+}
+
 async function processUpdate(env,ctx,update,webhookUrl) {
+  try { await ensureChannelPostUpdates(env, webhookUrl); }
+  catch (error) { console.log("enable channel post updates error", error?.message || String(error)); }
   await ensureFeatureTables(env);
   await recordWebhookUsage(env,update);
   if (update.chat_member) {
@@ -3906,7 +3919,9 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   }
   if (update.channel_post) {
     const post = update.channel_post;
-    const channelCommand = commandOf(post.text || post.caption || "");
+    const channelText = String(post.text || post.caption || "").trim();
+    const casinoMatch = channelText.match(/^\/casino(?:@\w+)?(?:\s+([\s\S]*))?$/i);
+    const channelCommand = casinoMatch ? { name: "casino", args: (casinoMatch[1] || "").trim() } : commandOf(channelText);
     if (channelCommand?.name === "casino") {
       try {
         const rows = await env.DB.prepare("SELECT chat_id,config_json FROM group_settings").all();
