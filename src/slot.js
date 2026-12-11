@@ -207,7 +207,13 @@ export async function startChannelSlotGame(env, post, groupId, rest) {
 
 export async function handleSlotUpdate(env, msg, updateId) {
   if (!["group", "supergroup"].includes(msg.chat?.type)) return false;
-  if (!msg.from || msg.from.is_bot) return false;
+  // Telegram auto-forwards channel posts into the linked discussion group.
+  // The channel_post handler starts the game in the linked group itself; never
+  // process that forwarded copy as a second user command.
+  if (msg.forward_origin || msg.forward_date || msg.is_automatic_forward ||
+      (msg.sender_chat && String(msg.sender_chat.id) !== String(msg.chat.id))) return false;
+  const anonymousGroupAdmin = msg.sender_chat && String(msg.sender_chat.id) === String(msg.chat.id);
+  if ((!msg.from && !anonymousGroupAdmin) || msg.from?.is_bot) return false;
   const m = (msg.text || "").match(/^\/casino(?:@\w+)?(?:\s+([\s\S]*))?$/i);
   const isSlotDice = msg.dice?.emoji === "🎰";
   if (m || isSlotDice) {
