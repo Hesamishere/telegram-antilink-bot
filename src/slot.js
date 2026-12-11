@@ -38,11 +38,12 @@ let tablesReady = false;
 async function ensureTables(env) {
   if (tablesReady) return;
   await env.DB.batch([
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS slot_games (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL, target TEXT NOT NULL, max_winners INTEGER NOT NULL, creator_id TEXT NOT NULL, creator_name TEXT NOT NULL, start_date INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'open')"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS slot_games (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL, channel_id TEXT, target TEXT NOT NULL, max_winners INTEGER NOT NULL, creator_id TEXT NOT NULL, creator_name TEXT NOT NULL, start_date INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'open')"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS slot_games_open ON slot_games(chat_id,status)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS slot_processed_updates (update_id TEXT PRIMARY KEY, processed_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS slot_winner_entries (id INTEGER PRIMARY KEY AUTOINCREMENT, game_id INTEGER NOT NULL, user_id TEXT NOT NULL, user_name TEXT NOT NULL, hit TEXT NOT NULL, place INTEGER NOT NULL, won_at INTEGER NOT NULL)"),
   ]);
+  try { await env.DB.prepare("ALTER TABLE slot_games ADD COLUMN channel_id TEXT").run(); } catch {}
   tablesReady = true;
 }
 
@@ -87,7 +88,7 @@ const HELP =
   "<code>/casino stop</code> ← توقف بازی\n\n" +
   "اگه عدد ننویسی، فقط یک برنده داریم.";
 
-async function startGame(env, msg, rest, channelHost = false) {
+async function startGame(env, msg, rest, channelHost = false, channelId = null, groupLink = null) {
   const chatId = msg.chat.id;
   const anonymousGroupAdmin = msg.sender_chat && String(msg.sender_chat.id) === String(chatId);
   if (ADMIN_ONLY && !channelHost && !anonymousGroupAdmin && !(await isGroupAdmin(env, chatId, msg.from.id))) {
@@ -118,9 +119,9 @@ async function startGame(env, msg, rest, channelHost = false) {
         ).join("\n")
       : "هنوز کسی برنده نشده است.";
 
-    return send(env, chatId,
+    return send(env, channelId || chatId,
       `🛑 <b>مسابقه متوقف شد!</b>\n\n🏆 <b>برنده‌های ثبت‌شده (${faNum(entries.length)} نفر):</b>\n${list}\n\n👑 <b>میزبان:</b> ${mentionById(game.creator_id, game.creator_name)}`,
-      msg.message_id
+      channelId ? undefined : msg.message_id
     );
   }
   let target = arg;
@@ -138,13 +139,17 @@ async function startGame(env, msg, rest, channelHost = false) {
   await env.DB.prepare("UPDATE slot_games SET status='cancelled' WHERE chat_id=? AND status='open'")
     .bind(String(chatId)).run();
   await env.DB.prepare(
-    "INSERT INTO slot_games(chat_id,target,max_winners,creator_id,creator_name,start_date) VALUES(?,?,?,?,?,?)"
-  ).bind(String(chatId), target, max, channelHost || anonymousGroupAdmin ? "0" : String(msg.from.id), channelHost ? "کانال متصل" : anonymousGroupAdmin ? (msg.chat.title || "ادمین ناشناس گروه") : fullName(msg.from), msg.date).run();
+    "INSERT INTO slot_games(chat_id,channel_id,target,max_winners,creator_id,creator_name,start_date) VALUES(?,?,?,?,?,?,?)"
+  ).bind(String(chatId), channelId ? String(channelId) : null, target, max, channelHost || anonymousGroupAdmin ? "0" : String(msg.from.id), channelHost ? "کانال متصل" : anonymousGroupAdmin ? (msg.chat.title || "ادمین ناشناس گروه") : fullName(msg.from), msg.date).run();
   const label = target === "all" ? "هر ست کامل" : `ست کامل ${NAMES[target]}`;
-  const started = await send(env, chatId,
-    `✨ <b>مسابقه‌ی اسلات شروع شد!</b> ✨\n\n🎯 هدف: ${label}\n🏆 ظرفیت برنده‌ها: <b>${faNum(max)} نفر</b>\n👤 برگزارکننده: ${mentionById(channelHost || anonymousGroupAdmin ? "0" : msg.from.id, channelHost ? "کانال متصل" : anonymousGroupAdmin ? (msg.chat.title || "ادمین ناشناس گروه") : fullName(msg.from))}\n\nایموجی 🎰 رو بفرست و شانستو امتحان کن! 🍀`
+  const destination = channelId || chatId;
+  const groupInstruction = channelId
+    ? (groupLink ? `\n\n🎮 <a href="${esc(groupLink)}">ورود به گروه بازی</a>\nبرای شرکت، داخل گروه ایموجی 🎰 رو بفرست.` : `\n\n🎮 برای شرکت، داخل گروه متصل ایموجی 🎰 رو بفرست.`)
+    : "\n\nایموجی 🎰 رو بفرست و شانستو امتحان کن! 🍀";
+  const started = await send(env, destination,
+    `✨ <b>مسابقه‌ی اسلات شروع شد!</b> ✨\n\n🎯 هدف: ${label}\n🏆 ظرفیت برنده‌ها: <b>${faNum(max)} نفر</b>\n👤 برگزارکننده: ${mentionById(channelHost || anonymousGroupAdmin ? "0" : msg.from.id, channelHost ? "کانال متصل" : anonymousGroupAdmin ? (msg.chat.title || "ادمین ناشناس گروه") : fullName(msg.from))}${groupInstruction}`
   );
-  try { await tg(env, "pinChatMessage", { chat_id: chatId, message_id: started.message_id, disable_notification: true }); }
+  try { await tg(env, "pinChatMessage", { chat_id: destination, message_id: started.message_id, disable_notification: true }); }
   catch (error) { console.log("pin slot game failed", error?.message || String(error)); }
   return started;
 }
@@ -186,23 +191,36 @@ async function handleDice(env, msg) {
   const winners = await env.DB.prepare("SELECT user_id,user_name,COUNT(*) AS wins,MIN(place) AS first_place FROM slot_winner_entries WHERE game_id=? GROUP BY user_id,user_name ORDER BY first_place")
     .bind(game.id).all();
   const list = (winners.results || []).map((w, i) => `${MEDALS[i] || "🏅"} ${mentionById(w.user_id, w.user_name)} — ${faNum(w.wins)} برد`).join("\n");
-  const finalMessage = await send(env, msg.chat.id,
+  const resultChatId = game.channel_id || msg.chat.id;
+  const finalMessage = await send(env, resultChatId,
     `🏁🎊 <b>مسابقه به پایان رسید!</b> 🎊🏁\n\nظرفیت برنده‌ها تکمیل شد و این عزیزان، ستاره‌های امشب بودن:\n\n${list}\n\n👑 برگزارکننده: ${mentionById(game.creator_id, game.creator_name)}\n\n🥳 به همه‌ی برنده‌ها تبریک می‌گیم! ممنون از همه‌ی شرکت‌کننده‌ها 💛`
   );
-  try { await tg(env, "pinChatMessage", { chat_id: msg.chat.id, message_id: finalMessage.message_id, disable_notification: true }); }
+  try { await tg(env, "pinChatMessage", { chat_id: resultChatId, message_id: finalMessage.message_id, disable_notification: true }); }
   catch (error) { console.log("pin slot final result failed", error?.message || String(error)); }
 }
 
 
 export async function startChannelSlotGame(env, post, groupId, rest) {
   await ensureTables(env);
+  let group = { id: Number(groupId), type: "supergroup", title: "گروه متصل" };
+  let groupLink = null;
+  try {
+    group = await tg(env, "getChat", { chat_id: groupId });
+    groupLink = group.username ? `https://t.me/${group.username}` : (group.invite_link || null);
+  } catch (error) {
+    console.log("casino linked group lookup failed", error?.message || String(error));
+  }
+  if (!groupLink) {
+    try { groupLink = (await tg(env, "exportChatInviteLink", { chat_id: groupId })).invite_link || null; }
+    catch (error) { console.log("casino group invite link unavailable", error?.message || String(error)); }
+  }
   const synthetic = {
-    chat: { id: Number(groupId), type: "supergroup", title: "گروه متصل" },
+    chat: { id: Number(groupId), type: "supergroup", title: group.title || "گروه متصل" },
     from: { id: 0, first_name: "کانال متصل" },
     date: Number(post.date || Math.floor(Date.now() / 1000)),
     text: post.text || post.caption || "",
   };
-  return startGame(env, synthetic, rest, true);
+  return startGame(env, synthetic, rest, true, post.chat.id, groupLink);
 }
 
 export async function handleSlotUpdate(env, msg, updateId) {
