@@ -189,14 +189,6 @@ export async function handleDiceMessage(env, msg) {
     await tg(env, "editMessageText", { chat_id: game.chat_id, message_id: Number(game.message_id), text, parse_mode: "HTML", reply_markup: { inline_keyboard: [] } });
     try { await tg(env, "pinChatMessage", { chat_id: game.chat_id, message_id: Number(game.message_id), disable_notification: true }); }
     catch (error) { console.log("pin dice final result failed", error?.message || String(error)); }
-    if (game.channel_id) {
-      try {
-        const published = await tg(env, "sendMessage", { chat_id: game.channel_id, text, parse_mode: "HTML" });
-        try { await tg(env, "pinChatMessage", { chat_id: game.channel_id, message_id: published.message_id, disable_notification: true }); }
-        catch (error) { console.log("pin dice channel result failed", error?.message || String(error)); }
-      }
-      catch (error) { console.log("dice channel result publish error", error?.message || String(error)); }
-    }
   } else {
     const text = [panelText(next, resultLine), "", "━━━━━━━━━━━━", "برای دور بعدی، دوباره رأی بده و تاس را در ریپلای به همین پنل بفرست."].join("\n");
     await editPanel(env, next, text);
@@ -336,10 +328,6 @@ export async function handleDiceCallback(env, query) {
         chat_id: game.chat_id, message_id: Number(game.message_id), text,
         parse_mode: "HTML", reply_markup: { inline_keyboard: [] },
       });
-      if (game.channel_id) {
-        try { await tg(env, "sendMessage", { chat_id: game.channel_id, text, parse_mode: "HTML" }); }
-        catch (error) { console.log("dice channel result publish error", error?.message || String(error)); }
-      }
     } else {
       const text = [
         panelText(next, resultLine),
