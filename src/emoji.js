@@ -144,8 +144,8 @@ const COMMON_EMOJI_NORMALIZED = new Set([...COMMON_EMOJI].map(normalizeEmoji));
 function colorizeInlineKeyboard(payload) {
   const rows = payload?.reply_markup?.inline_keyboard;
   if (!Array.isArray(rows)) return payload;
-  const destructiveCallback = /(?:^|:)(?:delete|off|cancel|remove|clear|disconnect)(?=:|$)/i;
-  const destructiveLabel = /حذف|لغو|قطع\s*اتصال|خاموش‌کردن\s*عضویت/u;
+  const destructiveCallback = /^(?:ar:delete:|nsfw:rule:delete:|p:rules:off$|p:channel:off$|p:log:off$|p:join:off$|p:schedule:cancel:|p:vip:remove:)/i;
+  const destructiveLabel = /حذف لینک قوانین|قطع\s*اتصال|خاموش‌کردن\s*عضویت|لغو(?:\s|$)/u;
   return {
     ...payload,
     reply_markup: {

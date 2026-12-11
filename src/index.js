@@ -1521,9 +1521,9 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     } else if(data==="p:spam") {
       const windowSeconds=Number(cfg.antispam_window_seconds)||8,maxMessages=Number(cfg.antispam_max_messages)||5;
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📨 <b>تنظیمات ضداسپم</b>\n\nوضعیت: <b>"+(cfg.antispam===true?"🟢 فعال":"⚪ خاموش")+"</b>\nآستانه فعلی: <b>"+maxMessages+" پیام در "+windowSeconds+" ثانیه</b>\nپیام تکراری پشت‌سرهم نیز شناسایی می‌شود.\n\nالگوی موردنظر را انتخاب کن:",parse_mode:"HTML",reply_markup:{inline_keyboard:[
-        [{text:"🟢 متعادل · ۵ پیام / ۸ ثانیه",callback_data:"p:spamset:5:8"}],
-        [{text:"🟠 حساس · ۴ پیام / ۸ ثانیه",callback_data:"p:spamset:4:8"}],
-        [{text:"🔵 ملایم · ۷ پیام / ۱۲ ثانیه",callback_data:"p:spamset:7:12"}],
+        [{text:"متعادل · ۵ پیام / ۸ ثانیه"+(maxMessages===5&&windowSeconds===8?" (فعلی)":""),callback_data:"p:spamset:5:8",...(maxMessages===5&&windowSeconds===8?{style:"success"}:{})}],
+        [{text:"حساس · ۴ پیام / ۸ ثانیه"+(maxMessages===4&&windowSeconds===8?" (فعلی)":""),callback_data:"p:spamset:4:8",...(maxMessages===4&&windowSeconds===8?{style:"success"}:{})}],
+        [{text:"ملایم · ۷ پیام / ۱۲ ثانیه"+(maxMessages===7&&windowSeconds===12?" (فعلی)":""),callback_data:"p:spamset:7:12",...(maxMessages===7&&windowSeconds===12?{style:"success"}:{})}],
         [{text:"⬅️ بازگشت",callback_data:"p:folder:security"}]
       ]}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
@@ -1539,9 +1539,9 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     } else if(data==="p:warnpolicy") {
       const ma=Number(cfg.warnMuteAt||3),mm=Number(cfg.warnMuteMinutes||10),la=Number(cfg.warnLongAt||5),lm=Number(cfg.warnLongMinutes||60);
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"⚖️ <b>سیاست اخطار گروه</b>\n\nاخطار اول تا "+(ma-1)+": فقط ثبت اخطار\nاز اخطار "+ma+": سکوت "+mm+" دقیقه\nاز اخطار "+la+": سکوت "+lm+" دقیقه و پاک‌شدن شمارنده\n\nیکی از الگوهای آماده را انتخاب کن یا برای مقدار دلخواه از /warnsettings استفاده کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:[
-        [{text:"متعادل · ۳ اخطار / ۱۰ دقیقه / ۵ اخطار / ۱ ساعت",callback_data:"p:warnset:3:10:5:60"}],
-        [{text:"سخت‌گیرانه · ۲ اخطار / ۵ دقیقه / ۴ اخطار / ۳۰ دقیقه",callback_data:"p:warnset:2:5:4:30"}],
-        [{text:"ملایم · ۴ اخطار / ۱۵ دقیقه / ۶ اخطار / ۲ ساعت",callback_data:"p:warnset:4:15:6:120"}],
+        [{text:"متعادل · ۳ اخطار / ۱۰ دقیقه / ۵ اخطار / ۱ ساعت"+(Number(cfg.warnMuteAt||3)===3&&Number(cfg.warnMuteMinutes||10)===10&&Number(cfg.warnLongAt||5)===5&&Number(cfg.warnLongMinutes||60)===60?" (فعلی)":""),callback_data:"p:warnset:3:10:5:60",...(Number(cfg.warnMuteAt||3)===3&&Number(cfg.warnMuteMinutes||10)===10&&Number(cfg.warnLongAt||5)===5&&Number(cfg.warnLongMinutes||60)===60?{style:"success"}:{})}],
+        [{text:"سخت‌گیرانه · ۲ اخطار / ۵ دقیقه / ۴ اخطار / ۳۰ دقیقه"+(Number(cfg.warnMuteAt||3)===2&&Number(cfg.warnMuteMinutes||10)===5&&Number(cfg.warnLongAt||5)===4&&Number(cfg.warnLongMinutes||60)===30?" (فعلی)":""),callback_data:"p:warnset:2:5:4:30",...(Number(cfg.warnMuteAt||3)===2&&Number(cfg.warnMuteMinutes||10)===5&&Number(cfg.warnLongAt||5)===4&&Number(cfg.warnLongMinutes||60)===30?{style:"success"}:{})}],
+        [{text:"ملایم · ۴ اخطار / ۱۵ دقیقه / ۶ اخطار / ۲ ساعت"+(Number(cfg.warnMuteAt||3)===4&&Number(cfg.warnMuteMinutes||10)===15&&Number(cfg.warnLongAt||5)===6&&Number(cfg.warnLongMinutes||60)===120?" (فعلی)":""),callback_data:"p:warnset:4:15:6:120",...(Number(cfg.warnMuteAt||3)===4&&Number(cfg.warnMuteMinutes||10)===15&&Number(cfg.warnLongAt||5)===6&&Number(cfg.warnLongMinutes||60)===120?{style:"success"}:{})}],
         [{text:"⬅️ بازگشت",callback_data:"p:folder:members"}]
       ]}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
