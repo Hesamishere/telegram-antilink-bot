@@ -361,7 +361,7 @@ async function sudoReferralChannels(env,chatId,messageId=null) {
     try { const chat=await tg(env,"getChat",{chat_id:id}); title=chat.title||chat.username||title; } catch {}
     const enabled=states.has(id)?states.get(id):true;
     lines.push((enabled?"🟢 فعال":"🔴 غیرفعال")+" — <b>"+escapeHtml(title)+"</b>");
-    keyboard.push([{text:(enabled?"🟢 ":"🔴 ")+title,callback_data:"rc:"+id}]);
+    keyboard.push([{text:title+" "+(enabled?"(فعال)":"(خاموش)"),callback_data:"rc:"+id,style:enabled?"success":"danger"}]);
   }
   keyboard.push(...back);
   const payload={chat_id:chatId,text:lines.join("\n"),parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}};
@@ -829,7 +829,7 @@ function panelKeyboard(cfg, section=null, feature=null) {
     const action=cfg["punish_"+feature]||"warn";
     const actionLabel=PANEL_ACTIONS.find(x=>x[0]===action)?.[1]||"⚠️ ثبت اخطار";
     return {inline_keyboard:[
-      [{text:(panelFeatureEnabled(cfg,feature)?"🟢 فعال":"⚪ خاموش")+" · تغییر وضعیت",callback_data:"p:toggle:"+feature}],
+      [{text:"وضعیت: "+(panelFeatureEnabled(cfg,feature)?"فعال":"خاموش")+" · تغییر وضعیت",callback_data:"p:toggle:"+feature,style:panelFeatureEnabled(cfg,feature)?"success":"danger"}],
       [{text:"⚖️ جریمه فعلی: "+actionLabel,callback_data:"p:punish:"+feature}],
       ...(feature==="antilink"?[[{text:"🌐 مدیریت دامنه‌های مجاز",callback_data:"p:domains"}]]:[]),
       ...(feature==="nsfw_review"?[[{text:"🎚 تنظیم حساسیت و مدیا",callback_data:"p:nsfw"}]]:[]),
@@ -850,7 +850,7 @@ function panelKeyboard(cfg, section=null, feature=null) {
     const cat=PANEL_CATEGORIES[section], rows=[];
     for(let i=0;i<cat.items.length;i+=2) {
       rows.push(cat.items.slice(i,i+2).map(([label,key])=>{
-        if(PANEL_FEATURES[key]) return {text:(panelFeatureEnabled(cfg,key)?"🟢 ":"⚪ ")+label,callback_data:"p:feature:"+key+":"+section};
+        if(PANEL_FEATURES[key]) { const enabled=panelFeatureEnabled(cfg,key); return {text:label+" "+(enabled?"(فعال)":"(خاموش)"),callback_data:"p:feature:"+key+":"+section,style:enabled?"success":"danger"}; }
         return {text:label,callback_data:"p:tool:"+key+":"+section};
       }));
     }
@@ -877,15 +877,15 @@ function panelFeatureText(cfg,key) {
 function panelPunishmentKeyboard(key,cfg) {
   const current=cfg["punish_"+key]||"warn";
   const rows=[];
-  for(let i=0;i<PANEL_ACTIONS.length;i+=2) rows.push(PANEL_ACTIONS.slice(i,i+2).map(([value,label])=>({text:(current===value?"✅ ":"")+label,callback_data:"p:punishset:"+key+":"+value})));
+  for(let i=0;i<PANEL_ACTIONS.length;i+=2) rows.push(PANEL_ACTIONS.slice(i,i+2).map(([value,label])=>({text:label+(current===value?" (فعلی)":""),callback_data:"p:punishset:"+key+":"+value,...(current===value?{style:"success"}:{})})));
   rows.push([{text:"⬅️ بازگشت به تنظیمات قابلیت",callback_data:"p:feature:"+key+":"+((["antilink","antiswear","antispam","antiphishing","antibot","antiraid","antiforward"].includes(key))?"security":(["autodelete","welcome","captcha"].includes(key)?"messages":"smart"))}]);
   return {inline_keyboard:rows};
 }
 function nsfwSettingsKeyboard(cfg) {
   const current=[25,50,75,100].includes(Number(cfg.nsfw_sensitivity))?Number(cfg.nsfw_sensitivity):50;
   return {inline_keyboard:[
-    [{text:"وضعیت بررسی: "+(cfg.nsfw_review===true?"🟢 روشن":"🔴 خاموش"),callback_data:"nsfw:toggle"}],
-    [25,50,75,100].map(v=>({text:(v===current?"✅ ":"")+v+"٪",callback_data:"nsfw:set:"+v})),
+    [{text:"وضعیت بررسی: "+(cfg.nsfw_review===true?"روشن (فعال)":"خاموش (غیرفعال)"),callback_data:"nsfw:toggle",style:cfg.nsfw_review===true?"success":"danger"}],
+    [25,50,75,100].map(v=>({text:v+"٪"+(v===current?" (فعلی)":""),callback_data:"nsfw:set:"+v,...(v===current?{style:"success"}:{})})),
     [{text:"🎯 قوانین اختصاصی گروه",callback_data:"nsfw:rules"}],
     [{text:"🧰 مدیریت مدیا",callback_data:"nsfw:media"}],
     [{text:"⬅️ بازگشت به گزارش و ابزارها",callback_data:"p:folder:tools"}]
@@ -893,8 +893,8 @@ function nsfwSettingsKeyboard(cfg) {
 }
 function customVisionRulesKeyboard(rows=[]) {
   const keyboard=(rows||[]).slice(0,12).map(row=>[
-    {text:(Number(row.enabled)?"🟢 ":"⚪ ")+String(row.prompt).slice(0,28),callback_data:"nsfw:rule:toggle:"+row.id},
-    {text:"🗑",callback_data:"nsfw:rule:delete:"+row.id}
+    {text:String(row.prompt).slice(0,28)+(Number(row.enabled)?" (فعال)":" (خاموش)"),callback_data:"nsfw:rule:toggle:"+row.id,style:Number(row.enabled)?"success":"danger"},
+    {text:"حذف",callback_data:"nsfw:rule:delete:"+row.id,style:"danger"}
   ]);
   keyboard.push([{text:"➕ افزودن قانون",callback_data:"nsfw:rule:add"}]);
   keyboard.push([{text:"⬅️ بازگشت",callback_data:"nsfw:home"}]);
@@ -918,11 +918,11 @@ function mediaSettingsKeyboard(cfg) {
   const duration=[3600,21600,43200,86400,604800,2592000].includes(Number(cfg.media_duration))?Number(cfg.media_duration):86400;
   const durationLabel={3600:"۱ ساعت",21600:"۶ ساعت",43200:"۱۲ ساعت",86400:"۱ روز",604800:"۷ روز",2592000:"۳۰ روز"};
   return {inline_keyboard:[
-    [{text:(action==="delete"?"✅ ":"")+"حذف",callback_data:"media:action:delete"},{text:(action==="delete_restrict"?"✅ ":"")+"حذف + محدودیت کاربر",callback_data:"media:action:delete_restrict"}],
-    [{text:(cfg.media_report!==false?"🟢 گزارش: روشن":"⚪ گزارش: خاموش"),callback_data:"media:report:toggle"}],
-    [{text:(punishment==="ban"?"✅ ":"")+"بن دائمی",callback_data:"media:punishment:ban"},{text:(punishment==="mute_forever"?"✅ ":"")+"میوت دائمی",callback_data:"media:punishment:mute_forever"}],
-    [{text:(punishment==="mute_timed"?"✅ ":"")+"میوت زمان‌دار",callback_data:"media:punishment:mute_timed"}],
-    [3600,21600,43200,86400,604800,2592000].map(v=>({text:(v===duration?"✅ ":"")+durationLabel[v],callback_data:"media:duration:"+v})),
+    [{text:"حذف"+(action==="delete"?" (فعلی)":""),callback_data:"media:action:delete",...(action==="delete"?{style:"success"}:{})},{text:"حذف + محدودیت کاربر"+(action==="delete_restrict"?" (فعلی)":""),callback_data:"media:action:delete_restrict",...(action==="delete_restrict"?{style:"success"}:{})}],
+    [{text:"گزارش: "+(cfg.media_report!==false?"روشن (فعال)":"خاموش (غیرفعال)"),callback_data:"media:report:toggle",style:cfg.media_report!==false?"success":"danger"}],
+    [{text:"بن دائمی"+(punishment==="ban"?" (فعلی)":""),callback_data:"media:punishment:ban",...(punishment==="ban"?{style:"success"}:{})},{text:"میوت دائمی"+(punishment==="mute_forever"?" (فعلی)":""),callback_data:"media:punishment:mute_forever",...(punishment==="mute_forever"?{style:"success"}:{})}],
+    [{text:"میوت زمان‌دار"+(punishment==="mute_timed"?" (فعلی)":""),callback_data:"media:punishment:mute_timed",...(punishment==="mute_timed"?{style:"success"}:{})}],
+    [3600,21600,43200,86400,604800,2592000].map(v=>({text:durationLabel[v]+(v===duration?" (فعلی)":""),callback_data:"media:duration:"+v,...(v===duration?{style:"success"}:{})})),
     [{text:"⬅️ بازگشت به بررسی هوشمند عکس",callback_data:"nsfw:home"}]
   ]};
 }
@@ -1443,7 +1443,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       if(action==="list") {
         const rows=await env.DB.prepare("SELECT id,trigger_word,response_type,enabled FROM auto_responses WHERE chat_id=? ORDER BY id DESC LIMIT 20").bind(String(chatId)).all();
         const keyboard=[];
-        for(const row of rows.results||[]) keyboard.push([{text:(Number(row.enabled)?"🟢 ":"⚪ ")+String(row.trigger_word).slice(0,24)+" · "+row.response_type,callback_data:"ar:toggle:"+row.id},{text:"🗑",callback_data:"ar:delete:"+row.id}]);
+        for(const row of rows.results||[]) { const enabled=Number(row.enabled)!==0; keyboard.push([{text:String(row.trigger_word).slice(0,24)+" · "+row.response_type+(enabled?" (فعال)":" (خاموش)"),callback_data:"ar:toggle:"+row.id,style:enabled?"success":"danger"},{text:"حذف",callback_data:"ar:delete:"+row.id,style:"danger"}]); }
         keyboard.push([{text:"➕ افزودن پاسخ",callback_data:"ar:add"}],[{text:"⬅️ بازگشت به مدیریت پیام‌ها",callback_data:"p:folder:messages"}]);
         const body="💬 <b>پاسخ خودکار</b>\n\n"+((rows.results||[]).length?"برای فعال/غیرفعال‌کردن روی ردیف بزن؛ برای حذف از 🗑 استفاده کن.":"هنوز پاسخی ثبت نشده است.");
         await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:body,parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});
@@ -1458,7 +1458,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       if(action==="add") {
         await env.DB.prepare("INSERT INTO auto_response_pending(chat_id,user_id,stage,trigger_word,prompt_message_id,created_at) VALUES(?,?,?,NULL,?,?) ON CONFLICT(chat_id,user_id) DO UPDATE SET stage=excluded.stage,trigger_word=NULL,prompt_message_id=excluded.prompt_message_id,created_at=excluded.created_at")
           .bind(String(chatId),String(q.from.id),"keyword",String(q.message.message_id),Math.floor(Date.now()/1000)).run();
-        await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"ثبت پاسخ خودکار\\n\\nکلمهٔ محرک را در Reply همین پیام بفرست. بعد از آن، متن یا مدیای پاسخ را هم در Reply همین پیام ارسال کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"لغو ثبت",callback_data:"ar:cancel"}]]}});
+        await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"ثبت پاسخ خودکار\\n\\nکلمهٔ محرک را در Reply همین پیام بفرست. بعد از آن، متن یا مدیای پاسخ را هم در Reply همین پیام ارسال کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"لغو ثبت",callback_data:"ar:cancel",style:"danger"}]]}});
         await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
         return true;
       }
@@ -1562,7 +1562,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       const body="📢 <b>عضویت اجباری</b>\n\nوضعیت: <b>"+(active?"🟢 فعال":"⚪ غیرفعال")+"</b>\nکانال: <b>"+escapeHtml(title)+"</b>\nلینک عضویت: "+(cfg.required_channel_link?escapeHtml(cfg.required_channel_link):"ثبت نشده")+"\n\n<blockquote>این بخش فقط برای محدودیت عضویت اعضای همین گروه است و از کانال انتشار پست جداست.</blockquote>";
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:body,parse_mode:"HTML",reply_markup:{inline_keyboard:[
         [{text:"➕ تنظیم یا تغییر کانال",callback_data:"p:join:set"}],
-        ...(active?[[{text:"🧪 بررسی دسترسی کانال",callback_data:"p:join:check"}],[{text:"🔴 خاموش‌کردن عضویت اجباری",callback_data:"p:join:off"}]]:[]),
+        ...(active?[[{text:"🧪 بررسی دسترسی کانال",callback_data:"p:join:check"}],[{text:"خاموش‌کردن عضویت اجباری",callback_data:"p:join:off",style:"danger"}]]:[]),
         [{text:"⬅️ بازگشت",callback_data:"p:folder:join"}]
       ]}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
@@ -1647,7 +1647,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       const routes={locks:"p:locks",auto_responses:"ar:list",group_stats:"p:stats",dailyreport:"p:reports",nsfw_review:"p:feature:nsfw_review:smart",dump:"p:dumpinfo",size:"p:sizeinfo",schedule:"p:scheduleinfo",rules:"p:rulesinfo",channel:"p:channelinfo",audit_channel:"p:loginfo",warn_policy:"p:warnpolicy",vip_manager:"p:vipinfo",moderation_history:"p:historyinfo",required_join:"p:join:home",game_spin:"p:game:spin",game_arena:"p:game:arena",game_quiz:"p:game:quiz",game_word:"p:game:word",game_oddeven:"p:game:oddeven",game_timer:"p:game:timer"};
       const target=routes[tool];
       if(target==="p:locks"){await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🔐 <b>تنظیم قفل انواع پیام</b>\nروی هر مورد بزن تا مجوز ارسال تغییر کند.",parse_mode:"HTML",reply_markup:locksKeyboard(cfg)});}
-      else if(target==="ar:list"){const rows=await env.DB.prepare("SELECT id,trigger_word,response_type,enabled FROM auto_responses WHERE chat_id=? ORDER BY id DESC LIMIT 20").bind(String(chatId)).all();const keyboard=[];for(const row of rows.results||[])keyboard.push([{text:(Number(row.enabled)?"🟢 ":"⚪ ")+String(row.trigger_word).slice(0,24)+" · "+row.response_type,callback_data:"ar:toggle:"+row.id},{text:"🗑",callback_data:"ar:delete:"+row.id}]);keyboard.push([{text:"➕ افزودن پاسخ",callback_data:"ar:add"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:"+section}]);await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"💬 <b>پاسخ خودکار</b>\n\nبرای فعال/غیرفعال‌کردن روی ردیف بزن؛ برای حذف از 🗑 استفاده کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});}
+      else if(target==="ar:list"){const rows=await env.DB.prepare("SELECT id,trigger_word,response_type,enabled FROM auto_responses WHERE chat_id=? ORDER BY id DESC LIMIT 20").bind(String(chatId)).all();const keyboard=[];for(const row of rows.results||[]){const enabled=Number(row.enabled)!==0;keyboard.push([{text:String(row.trigger_word).slice(0,24)+" · "+row.response_type+(enabled?" (فعال)":" (خاموش)"),callback_data:"ar:toggle:"+row.id,style:enabled?"success":"danger"},{text:"حذف",callback_data:"ar:delete:"+row.id,style:"danger"}]);}keyboard.push([{text:"➕ افزودن پاسخ",callback_data:"ar:add"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:"+section}]);await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"💬 <b>پاسخ خودکار</b>\n\nبرای فعال/غیرفعال‌کردن روی ردیف بزن؛ برای حذف از 🗑 استفاده کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});}
       else if(target==="p:gamesinfo"){await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🎮 <b>برای اجرای بازی از دکمهٔ همان بازی در داشبورد استفاده کن.</b>",parse_mode:"HTML",reply_markup:panelKeyboard(cfg)});}
       else if(["p:join:home","p:stats","p:reports","p:loginfo","p:warnpolicy","p:channelinfo","p:rulesinfo","p:historyinfo","p:vipinfo","p:scheduleinfo","p:sizeinfo","p:dumpinfo"].includes(target) || String(target||"").startsWith("p:feature:") || String(target||"").startsWith("p:game:")) { q.data=target; return await handleFeatureCallback(env,{callback_query:q},webhookUrl); }
       else {const messages={group_stats:"آمار گروه از بخش /stats نیز در دسترس است.",dump:"برای دریافت آرشیو پیام‌ها از دستور /dump استفاده کن؛ دسترسی این ابزار محدود به Sudo است.",size:"برای مشاهده مشخصات مدیا، روی پیام موردنظر ریپلای و /size را اجرا کن.",schedule:"برای زمان‌بندی پیام از /schedule استفاده کن.",rules:"تنظیم قوانین با /setrules و نمایش آن با /rules انجام می‌شود.",channel:"اتصال کانال با /setchannel انجام می‌شود.",audit_channel:"کانال گزارش با /setlog تنظیم می‌شود.",warn_policy:"سیاست اخطار از /warnsettings قابل تنظیم است.",vip_manager:"مدیریت اعضای ویژه با /vip و /unvip انجام می‌شود.",moderation_history:"فهرست سکوت، محدودیت و بن از بخش مدیریت گروه قابل مشاهده است."};await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:messages[tool]||"این بخش هنوز به پنل عملیاتی متصل نشده است.",show_alert:true});return true;}
@@ -1746,7 +1746,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       const time=cfg.daily_report_time||"23:00";
       const text="🌙 <b>گزارش خودکار گروه</b>\n\nوضعیت: <b>"+(cfg.dailyreport===true?"🟢 فعال":"⚪ خاموش")+"</b>\nساعت ارسال: <b>"+time+"</b> به وقت تهران\n\nگزارش شامل تعداد پیام‌ها، اعضای فعال و ۱۰ عضو برتر روز است.";
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text,parse_mode:"HTML",reply_markup:{inline_keyboard:[
-        [{text:cfg.dailyreport===true?"🔴 خاموش‌کردن گزارش":"🟢 روشن‌کردن گزارش",callback_data:"p:report:toggle"}],
+        [{text:"گزارش خودکار: "+(cfg.dailyreport===true?"روشن":"خاموش"),callback_data:"p:report:toggle",style:cfg.dailyreport===true?"success":"danger"}],
         [{text:"۲۱:۰۰",callback_data:"p:report:time:21:00"},{text:"۲۲:۰۰",callback_data:"p:report:time:22:00"}],
         [{text:"۲۳:۰۰",callback_data:"p:report:time:23:00"},{text:"۰۰:۰۰",callback_data:"p:report:time:00:00"}],
         [{text:"۰۱:۰۰",callback_data:"p:report:time:01:00"},{text:"⌨️ ساعت دلخواه",callback_data:"p:report:custom"}],[{text:"📨 ارسال آزمایشی",callback_data:"p:report:test"}],
@@ -1757,7 +1757,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       cfg.dailyreport=cfg.dailyreport!==true; if(!cfg.daily_report_time) cfg.daily_report_time="23:00"; await saveConfig(env,chatId,cfg);
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:cfg.dailyreport?"گزارش خودکار فعال شد.":"گزارش خودکار خاموش شد."});
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🌙 <b>گزارش خودکار گروه</b>\n\nوضعیت: <b>"+(cfg.dailyreport?"🟢 فعال":"⚪ خاموش")+"</b>\nساعت ارسال: <b>"+cfg.daily_report_time+"</b> به وقت تهران",parse_mode:"HTML",reply_markup:{inline_keyboard:[
-        [{text:cfg.dailyreport?"🔴 خاموش‌کردن گزارش":"🟢 روشن‌کردن گزارش",callback_data:"p:report:toggle"}],
+        [{text:"گزارش خودکار: "+(cfg.dailyreport?"روشن":"خاموش"),callback_data:"p:report:toggle",style:cfg.dailyreport?"success":"danger"}],
         [{text:"۲۱:۰۰",callback_data:"p:report:time:21:00"},{text:"۲۲:۰۰",callback_data:"p:report:time:22:00"}],
         [{text:"۲۳:۰۰",callback_data:"p:report:time:23:00"},{text:"۰۰:۰۰",callback_data:"p:report:time:00:00"}],
         [{text:"۰۱:۰۰",callback_data:"p:report:time:01:00"},{text:"⌨️ ساعت دلخواه",callback_data:"p:report:custom"}],[{text:"📨 ارسال آزمایشی",callback_data:"p:report:test"}],
@@ -1784,7 +1784,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     } else if(data==="p:channelinfo") {
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📣 <b>کانال متصل گروه</b>\n\nوضعیت: <b>"+(cfg.channel?"🟢 متصل":"⚪ متصل نیست")+"</b>\nکانال: <b>"+escapeHtml(cfg.channel_username||"ثبت نشده")+"</b>\n\nاین کانال برای انتشار پست و بازی‌های کانالی استفاده می‌شود؛ عضویت اجباری در بخش جداگانه است.",parse_mode:"HTML",reply_markup:{inline_keyboard:[
         [{text:"➕ اتصال یا تغییر کانال",callback_data:"p:channel:set"}],
-        ...(cfg.channel?[[{text:"🔴 قطع اتصال",callback_data:"p:channel:off"}]]:[]),
+        ...(cfg.channel?[[{text:"قطع اتصال",callback_data:"p:channel:off",style:"danger"}]]:[]),
         [{text:"⬅️ بازگشت",callback_data:"p:folder:tools"}]
       ]}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
@@ -1798,7 +1798,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     } else if(data==="p:rulesinfo") {
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📜 <b>قوانین گروه</b>\n\nوضعیت لینک قوانین: <b>"+(cfg.rules_url?"🟢 ثبت شده":"⚪ ثبت نشده")+"</b>\n"+(cfg.rules_url?escapeHtml(cfg.rules_url):"هنوز لینکی برای قوانین ثبت نشده است."),parse_mode:"HTML",reply_markup:{inline_keyboard:[
         [{text:"➕ ثبت یا تغییر لینک قوانین",callback_data:"p:rules:set"}],
-        ...(cfg.rules_url?[[{text:"🔴 حذف لینک قوانین",callback_data:"p:rules:off"}],[{text:"🔗 مشاهده قوانین",url:cfg.rules_url}]]:[]),
+        ...(cfg.rules_url?[[{text:"حذف لینک قوانین",callback_data:"p:rules:off",style:"danger"}],[{text:"🔗 مشاهده قوانین",url:cfg.rules_url}]]:[]),
         [{text:"⬅️ بازگشت",callback_data:"p:folder:tools"}]
       ]}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
@@ -1860,7 +1860,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     } else if(data==="p:loginfo") {
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🧾 <b>کانال گزارش مدیریتی</b>\n\nوضعیت: <b>"+(cfg.audit_channel?"🟢 متصل":"⚪ متصل نیست")+"</b>\nمقصد: <b>"+escapeHtml(cfg.audit_channel||"ثبت نشده")+"</b>",parse_mode:"HTML",reply_markup:{inline_keyboard:[
         [{text:"➕ تنظیم کانال گزارش",callback_data:"p:log:set"}],
-        ...(cfg.audit_channel?[[{text:"🔴 قطع اتصال",callback_data:"p:log:off"}]]:[]),
+        ...(cfg.audit_channel?[[{text:"قطع اتصال",callback_data:"p:log:off",style:"danger"}]]:[]),
         [{text:"⬅️ بازگشت",callback_data:"p:folder:reports"}]
       ]}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;

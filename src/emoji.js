@@ -144,28 +144,24 @@ const COMMON_EMOJI_NORMALIZED = new Set([...COMMON_EMOJI].map(normalizeEmoji));
 function colorizeInlineKeyboard(payload) {
   const rows = payload?.reply_markup?.inline_keyboard;
   if (!Array.isArray(rows)) return payload;
-  let alternating = 0;
-  const menuPrefixes = ["p:folder:", "p:game", "p:report", "menu:", "sudo:", "mgpanel:", "mgstats:", "mginfo:", "mgadmins:"];
-  const dangerWords = ["حذف","لغو","بستن","قطع","خاموش","غیرفعال","بن کردن","آنبن","اخراج","پاک","اتمام","پایان"];
-  const successWords = ["افزودن","ثبت","ذخیره","تأیید","تایید","اتصال","روشن","شروع","ساخت","ارسال"];
-  const backWords = ["بازگشت","بروزرسانی","تلاش مجدد"];
-  const next = rows.map(row => row.map(button => {
-    if (!button || typeof button !== "object" || button.url || button.style ||
-        String(button.callback_data || "").startsWith("sudo:emoji:pick:")) return button;
-    const label = String(button.text || "");
-    const callback = String(button.callback_data || "");
-    let style;
-    if (/غیرفعال|خاموش/u.test(label)) style = "danger";
-    else if (/فعال|روشن/u.test(label)) style = "success";
-    else if (backWords.some(word => label.includes(word))) style = undefined;
-    else if (dangerWords.some(word => label.includes(word))) style = "danger";
-    else if (successWords.some(word => label.includes(word))) style = "success";
-    else if (menuPrefixes.some(prefix => callback.startsWith(prefix))) {
-      style = alternating++ % 2 === 0 ? "primary" : "success";
+  const destructiveCallback = /(?:^|:)(?:delete|off|cancel|remove|clear|disconnect)(?=:|$)/i;
+  const destructiveLabel = /حذف|لغو|قطع\s*اتصال|خاموش‌کردن\s*عضویت/u;
+  return {
+    ...payload,
+    reply_markup: {
+      ...payload.reply_markup,
+      inline_keyboard: rows.map(row => row.map(button => {
+        if (!button || typeof button !== "object" || button.url || button.style ||
+            String(button.callback_data || "").startsWith("sudo:emoji:pick:")) return button;
+        const callback = String(button.callback_data || "");
+        if (callback.startsWith("p:folder:")) return { ...button, style: "primary" };
+        if (destructiveCallback.test(callback) || destructiveLabel.test(String(button.text || ""))) {
+          return { ...button, style: "danger" };
+        }
+        return button;
+      }))
     }
-    return style ? { ...button, style } : button;
-  }));
-  return { ...payload, reply_markup: { ...payload.reply_markup, inline_keyboard: next } };
+  };
 }
 function cleanEmojiText(value, map = {}) {
   return String(value ?? "").replace(
