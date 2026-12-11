@@ -21,3 +21,10 @@ assert.equal(buttons[0].text, "ثبت تنظیم");
 assert.equal(buttons[1].text, "حذف مورد");
 assert.equal(buttons[3].text, "💎 انتخاب");
 console.log("emoji payload test passed");
+
+const popup = applyCustomEmojiPayload("answerCallbackQuery", {
+  callback_query_id: "1",
+  text: "تنظیم ذخیره شد."
+});
+assert.equal(popup.text, "✅ تنظیم ذخیره شد.");
+assert.equal(popup.parse_mode, undefined);
