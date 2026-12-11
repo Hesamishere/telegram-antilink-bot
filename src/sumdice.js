@@ -4,7 +4,7 @@ const now=()=>Math.floor(Date.now()/1000);
 const esc=v=>String(v??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 const fa=v=>String(v).replace(/\d/g,d=>"۰۱۲۳۴۵۶۷۸۹"[d]);
 const nameOf=u=>[u.first_name,u.last_name].filter(Boolean).join(" ")||u.username||"کاربر";
-const mention=(id,n)=>`<a href="tg://user?id=${id}">${esc(n)}</a>`;
+const mention=(id,n)=>String(id)==="0"?`<b>${esc(n)}</b>`:`<a href="tg://user?id=${id}">${esc(n)}</a>`;
 async function tg(env,method,payload={}){payload=applyCustomEmojiPayload(method,payload);const r=await fetch(API(env.BOT_TOKEN,method),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload)});const d=await r.json();if(!d.ok)throw new Error(d.description||method);return d.result;}
 async function ensure(env){
  await env.DB.prepare("CREATE TABLE IF NOT EXISTS sum_dice_games(id TEXT PRIMARY KEY,chat_id TEXT NOT NULL,channel_id TEXT,host_id TEXT NOT NULL,host_name TEXT NOT NULL,target_id TEXT NOT NULL,target_name TEXT NOT NULL,dice_count INTEGER NOT NULL,prompt_id INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'active',host_values TEXT NOT NULL DEFAULT '[]',target_values TEXT NOT NULL DEFAULT '[]',created_at INTEGER NOT NULL)").run();
@@ -12,7 +12,7 @@ async function ensure(env){
 }
 function parseCount(s){const x=String(s||"1").replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/[０-９]/g,d=>"０１２３４５６７８９".indexOf(d));if(!/^\d+$/.test(x))throw new Error("تعداد تاس باید عددی بین ۱ تا ۵۰ باشد.");const n=Number(x);if(n<1||n>50)throw new Error("تعداد تاس باید بین ۱ تا ۵۰ باشد.");return n;}
 async function create(env,chatId,channelId,host,target,count){
- if(!host?.id||!target?.id||String(host.id)===String(target.id)||target.is_bot)throw new Error("میزبان و حریف باید دو کاربر متفاوت باشند.");
+ if(host?.id==null||!target?.id||String(host.id)===String(target.id)||target.is_bot)throw new Error("میزبان و حریف باید متفاوت باشند.");
  await ensure(env);
  const id=crypto.randomUUID().replaceAll("-","").slice(0,12);
  const hostName=nameOf(host),targetName=nameOf(target);
@@ -39,7 +39,7 @@ export async function startSumDiceChannelGame(env,post,groupId,rawArgs){
  if(!row)throw new Error("حریف در گروه متصل شناخته نشده؛ ابتدا باید در گروه پیام داده باشد.");
  const target={id:Number(row.user_id),username:row.username,first_name:row.first_name,last_name:row.last_name};
  const count=parseCount(countToken||"1");const group=await tg(env,"getChat",{chat_id:groupId});if(!["group","supergroup"].includes(group.type))throw new Error("گروه متصل معتبر نیست.");
- const host=post.from||{id:6560363545,first_name:"میزبان کانال"};
+ const host={id:0,first_name:post.chat?.title||"کانال متصل"};
  await create(env,groupId,post.chat.id,host,target,count);
 }
 export async function handleSumDiceMessage(env,msg){
