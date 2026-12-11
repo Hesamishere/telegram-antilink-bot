@@ -32,7 +32,7 @@ const esc = (s) => String(s ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt
 const faNum = (n) => String(n).replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[d]);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const fullName = (u) => [u.first_name, u.last_name].filter(Boolean).join(" ") || u.username || "کاربر";
-const mentionById = (id, name) => `<a href="tg://user?id=${id}">${esc(name)}</a>`;
+const mentionById = (id, name) => String(id) === "0" ? `<b>${esc(name)}</b>` : `<a href="tg://user?id=${id}">${esc(name)}</a>`;
 
 let tablesReady = false;
 async function ensureTables(env) {
@@ -89,7 +89,8 @@ const HELP =
 
 async function startGame(env, msg, rest) {
   const chatId = msg.chat.id;
-  if (ADMIN_ONLY && !(await isGroupAdmin(env, chatId, msg.from.id))) {
+  const anonymousGroupAdmin = msg.sender_chat && String(msg.sender_chat.id) === String(chatId);
+  if (ADMIN_ONLY && !anonymousGroupAdmin && !(await isGroupAdmin(env, chatId, msg.from.id))) {
     return send(env, chatId, "🔒 فقط ادمین‌ها می‌تونن مسابقه بسازن.", msg.message_id);
   }
   const parts = String(rest || "").trim().split(/\s+/).filter(Boolean);
@@ -141,7 +142,7 @@ async function startGame(env, msg, rest) {
   ).bind(String(chatId), target, max, String(msg.from.id), fullName(msg.from), msg.date).run();
   const label = target === "all" ? "هر ست کامل" : `ست کامل ${NAMES[target]}`;
   const started = await send(env, chatId,
-    `✨ <b>مسابقه‌ی اسلات شروع شد!</b> ✨\n\n🎯 هدف: ${label}\n🏆 ظرفیت برنده‌ها: <b>${faNum(max)} نفر</b>\n👤 برگزارکننده: ${mentionById(msg.from.id, fullName(msg.from))}\n\nایموجی 🎰 رو بفرست و شانستو امتحان کن! 🍀`
+    `✨ <b>مسابقه‌ی اسلات شروع شد!</b> ✨\n\n🎯 هدف: ${label}\n🏆 ظرفیت برنده‌ها: <b>${faNum(max)} نفر</b>\n👤 برگزارکننده: ${mentionById(anonymousGroupAdmin ? "0" : msg.from.id, anonymousGroupAdmin ? (msg.chat.title || "ادمین ناشناس گروه") : fullName(msg.from))}\n\nایموجی 🎰 رو بفرست و شانستو امتحان کن! 🍀`
   );
   try { await tg(env, "pinChatMessage", { chat_id: chatId, message_id: started.message_id, disable_notification: true }); }
   catch (error) { console.log("pin slot game failed", error?.message || String(error)); }
