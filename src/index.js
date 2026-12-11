@@ -1878,11 +1878,11 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="p:dumpinfo") {
       const total=await env.DB.prepare("SELECT COUNT(*) AS n FROM group_message_archive WHERE chat_id=?").bind(String(chatId)).first();
-      const canExport=isSuperuser(q.from.id);
+      const canExport=isSuperuser(q.from.id)||await isBotAdmin(env,q.from.id);
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📦 <b>آرشیو پیام‌های گروه</b>\n\nپیام‌های ذخیره‌شده: <b>"+faNumber(total?.n)+"</b>\nآرشیو از زمان فعال‌بودن ذخیره‌سازی جمع‌آوری می‌شود.\n"+(canExport?"می‌توانی خروجی HTML را به پیوی خودت دریافت کنی.":"خروجی گرفتن از آرشیو فقط برای Sudo فعال است."),parse_mode:"HTML",reply_markup:{inline_keyboard:[...(canExport?[[{text:"📥 دریافت فایل آرشیو",callback_data:"p:dump:export"}]]:[]),[{text:"⬅️ بازگشت",callback_data:"p:folder:tools"}]]}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="p:dump:export") {
-      if(!isSuperuser(q.from.id)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط Sudo می‌تواند آرشیو بگیرد.",show_alert:true}); return true; }
+      if(!isSuperuser(q.from.id)&&!(await isBotAdmin(env,q.from.id))) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط مدیر داخلی ربات می‌تواند آرشیو بگیرد.",show_alert:true}); return true; }
       const dump=await exportGroupDump(env,chatId);
       if(dump.empty) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"برای این گروه هنوز آرشیوی ثبت نشده است.",show_alert:true}); return true; }
       await sendHtmlDocument(env,q.from.id,dump.html,"antilink-dump-"+String(chatId)+".html","📦 آرشیو گروه · "+dump.count+" پیام");
@@ -2373,7 +2373,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       }
     }
     case "dump": {
-      if(!msg.from || !isSuperuser(msg.from.id)) return reply("⛔ این دستور فقط برای Sudo فعال است.");
+      if(!msg.from || (!isSuperuser(msg.from.id)&&!(await isBotAdmin(env,msg.from.id)))) return reply("⛔ این دستور فقط برای مدیران داخلی ربات فعال است.");
       const targetChatId=(cleanArgs.trim()||String(chatId)).trim();
       if(!/^-?\d+$/.test(targetChatId)) return reply("شناسه گروه نامعتبر است. در گروه /dump و در پیوی /dump <chat_id> را بفرست.");
       try {
