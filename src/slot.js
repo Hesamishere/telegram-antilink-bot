@@ -139,7 +139,7 @@ async function startGame(env, msg, rest) {
     .bind(String(chatId)).run();
   await env.DB.prepare(
     "INSERT INTO slot_games(chat_id,target,max_winners,creator_id,creator_name,start_date) VALUES(?,?,?,?,?,?)"
-  ).bind(String(chatId), target, max, String(msg.from.id), fullName(msg.from), msg.date).run();
+  ).bind(String(chatId), target, max, anonymousGroupAdmin ? "0" : String(msg.from.id), anonymousGroupAdmin ? (msg.chat.title || "ادمین ناشناس گروه") : fullName(msg.from), msg.date).run();
   const label = target === "all" ? "هر ست کامل" : `ست کامل ${NAMES[target]}`;
   const started = await send(env, chatId,
     `✨ <b>مسابقه‌ی اسلات شروع شد!</b> ✨\n\n🎯 هدف: ${label}\n🏆 ظرفیت برنده‌ها: <b>${faNum(max)} نفر</b>\n👤 برگزارکننده: ${mentionById(anonymousGroupAdmin ? "0" : msg.from.id, anonymousGroupAdmin ? (msg.chat.title || "ادمین ناشناس گروه") : fullName(msg.from))}\n\nایموجی 🎰 رو بفرست و شانستو امتحان کن! 🍀`
