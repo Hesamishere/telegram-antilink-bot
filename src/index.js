@@ -183,7 +183,7 @@ const COMMAND_ALIASES = {
   start: ["شروع"], help: ["راهنما","کمک"], post: ["ارسال"], publish: ["انتشار"], cancel: ["لغو"],
   groups: ["گروه‌ها","گروهها","گپ‌ها","گپها"], groupinfo: ["اطلاعات_گروه","گروه"],
   mute: ["سکوت","میوت"], unmute: ["رفع_سکوت","آنمیوت"],
-  lock: ["قفل"], unlock: ["بازکردن_قفل","رفع_قفل"],
+  lock: ["قفل"], unlock: ["بازکردن_قفل","رفع_قفل"], locksticker: ["قفل_استیکر","قفل_استیکرها"], unlocksticker: ["بازکردن_قفل_استیکر","رفع_قفل_استیکر"], lockgif: ["قفل_گیف"], unlockgif: ["بازکردن_قفل_گیف","رفع_قفل_گیف"],
   tag: ["لقب"], untag: ["حذف_لقب"], ban: ["بن","اخراج"], unban: ["آنبن","رفع_بن"], joke: ["جوک"], bio: ["بیو","بیوجنراتور"],
   vip: ["ویژه"], unvip: ["حذف_ویژه"], viplist: ["لیست_ویژه"],
   setwelcome: ["تنظیم_خوشامد"], setchannel: ["تنظیم_کانال"],
@@ -195,7 +195,7 @@ const COMMAND_ALIASES = {
   spin: ["چرخش","اسپین"], arena: ["آرنا","میدان"], panel: ["پنل","تنظیمات"], stats: ["آمار"], antispam: ["ضداسپم"], antiraid: ["ضدریل"], captcha: ["کپچا"], setlog: ["تنظیم_گزارش"], setrules: ["تنظیم_قوانین"], schedule: ["زمانبندی","زمان‌بندی"], locks: ["قفل‌ها"], warnsettings: ["تنظیم_اخطار"], setwelcomephoto: ["تنظیم_عکس_خوشامد"], link: ["لینک","لینک_گروه"], newlink: ["لینک_جدید"], groupinfo: ["اطلاعات_گروه","گروه"], admins: ["ادمین‌ها","مدیران"], members: ["اعضا","تعداد_اعضا"], rules: ["قوانین"], report: ["گزارش"], pin: ["سنجاق"], unpin: ["برداشتن_سنجاق"], purge: ["پاکسازی"], coin: ["سکه","شیر_یا_خط"], dice: ["تاس"], sumdice: ["مجموع_تاس","مجموع تاس"], cancelgame: ["لغو_بازی","لغوبازی"], "8ball": ["هشت_توپ"], leaderboard: ["برترین‌ها","فعال‌ترین‌ها"], quiz: ["سوال","مسابقه"], word: ["کلمه"], events: ["ایونت‌ها","روزشمار"]
 };
 const COMMANDS = new Set([
-  "start","help","post","publish","cancel","groups","mute","unmute","lock","unlock","tag","untag","ban","unban","joke","bio","vip","unvip",
+  "start","help","post","publish","cancel","groups","mute","unmute","lock","unlock","locksticker","unlocksticker","lockgif","unlockgif","tag","untag","ban","unban","joke","bio","vip","unvip",
   "viplist","setwelcome","setchannel","setjoin","antilink","antiswear","welcome",
   "ping","price","dollar","market","warn","warnings","resetwarn","id","spin","panel","stats","antispam","antiraid","captcha","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","sumdice","cancelgame","8ball","leaderboard","quiz","word","arena","dump","html","size" ,"events"
 ]);
@@ -1027,7 +1027,7 @@ async function trackModeration(env,chatId,user,kind,active=true,reason=null,expi
 async function moderationListText(env,chatId,kind){const labels={mute:"سکوت‌شده‌ها",restriction:"محدودیت‌ها",ban:"بن‌شده‌ها"},r=await env.DB.prepare("SELECT user_id,username,first_name,last_name,reason,expires_at FROM moderation_records WHERE chat_id=? AND kind=? AND active=1 ORDER BY updated_at DESC LIMIT 50").bind(String(chatId),kind).all(),lines=["📋 <b>"+labels[kind]+"</b>"];if(!r.results?.length)lines.push("فعلاً مورد فعالی در این فهرست ثبت نشده است.");for(const u of r.results||[]){const name=[u.first_name,u.last_name].filter(Boolean).join(" ")||u.username||"عضو گروه";lines.push("• <a href=\"tg://user?id="+escapeHtml(u.user_id)+"\">"+escapeHtml(name)+"</a>"+(u.username?" (@"+escapeHtml(u.username)+")":"")+(u.reason?"\n  دلیل: "+escapeHtml(u.reason):"")+(u.expires_at?"\n  پایان: "+new Date(Number(u.expires_at)*1000).toLocaleString("fa-IR"):""));}return lines.join("\n");}
 async function manageGroupsKeyboard(env,userId){const r=await env.DB.prepare("SELECT chat_id FROM known_groups UNION SELECT chat_id FROM group_users WHERE user_id=? LIMIT 200").bind(String(userId)).all(),k=[];for(const x of r.results||[])try{if(await isAdmin(env,x.chat_id,userId)){const c=await tg(env,"getChat",{chat_id:x.chat_id});k.push([{text:"🛠 "+String(c.title||c.username||x.chat_id).slice(0,55),callback_data:"mg:"+x.chat_id}]);}}catch{}k.push([{text:"⬅️ بازگشت",callback_data:"menu:home"}]);return k;}
 async function groupManagementKeyboard(env,id,userId){if(!(await isAdmin(env,id,userId)))return null;let title=String(id);try{const c=await tg(env,"getChat",{chat_id:id});title=c.title||title;}catch{}return{title,keyboard:[[{text:"🔇 لیست سکوت‌شده‌ها",callback_data:"ml:"+id+":mute"}],[{text:"🚧 لیست محدودیت‌ها",callback_data:"ml:"+id+":restriction"}],[{text:"⛔ لیست بن‌ها",callback_data:"ml:"+id+":ban"}],[{text:"ℹ️ اطلاعات گروه",callback_data:"mginfo:"+id}],[{text:"👮 فهرست ادمین‌ها",callback_data:"mgadmins:"+id}],[{text:"⚙️ راهنمای تنظیمات",callback_data:"mgpanel:"+id}],[{text:"📊 آمار گروه",callback_data:"mgstats:"+id}],[{text:"⬅️ بازگشت به گروه‌ها",callback_data:"menu:managegroups"}]]};}
-function fullHelpText(){return "📖 <b>راهنمای کامل آنتی‌لینک</b>\n\n<b>عمومی</b>\n/start /شروع — شروع · /help /راهنما — راهنما · /id /شناسه — اطلاعات کاربر (ریپلای برای دیگران) · /ping /پینگ — پینگ\n/joke /جوک — جوک · /bio /بیو — بیو جنراتور · /spin /چرخش — ساخت گردونه تعاملی · /arena /آرنا — ساخت Arena زنده؛ پلیرها را تنظیم کن و اعضا حرکت توپ را زنده ببینند · /price /قیمت /dollar /دلار — قیمت ارزها به تومان و دلار؛ /price all فهرست دلاری همه ارزها (Gram نام قدیمی TON است) · /coin /سکه — شیر یا خط · /dice /تاس — تاس · /8ball /هشت_توپ — پاسخ شانسی · /quiz — سؤال گروهی · /word — حدس کلمه · /leaderboard — رتبه‌بندی فعالیت\n\n<b>مدیریت اعضا (ادمین)</b>\n/mute /سکوت — سکوت دلخواه (ریپلای؛ 1m، 30m، 2h، 1d، forever) · /unmute /رفع_سکوت — رفع سکوت · /ban /بن — بن (ریپلای) · /unban /آنبن — دکمه آنبن\n/warn /اخطار · /warnings /اخطارها · /resetwarn /پاک_اخطار — همگی با ریپلای · /tag /لقب — تگ عضو · /untag /حذف_لقب · /vip /ویژه · /unvip /حذف_ویژه · /viplist /لیست_ویژه\n\n<b>امنیت و تنظیمات</b>\n/panel /پنل · /locks /قفل‌ها · /lock /قفل · /unlock /بازکردن_قفل · /set timer 5m یا 2h — بازی سکوت · /antilink /ضدلینک روشن|خاموش · /antiswear /ضدفحش روشن|خاموش · /antispam /ضداسپم · /antiraid /ضدریل · /captcha /کپچا · /antiforward · /antiphishing · /antibot · /autodelete · /dailyreport · /nsfw on|off · /nsfw sensitivity 25|50|75|100 (حساسیت بررسی عکس) · /antiforward · /antiphishing · /antibot · /autodelete · /dailyreport\n/welcome /خوشامد روشن|خاموش · /setwelcome /تنظیم_خوشامد متن · /setwelcomephoto /تنظیم_عکس_خوشامد · /allowdomain example.com · /removedomain example.com · /domains · /setrules /تنظیم_قوانین · /rules /قوانین · /setchannel /تنظیم_کانال @کانال یا off · /setlog /تنظیم_گزارش · /schedule /زمانبندی\n\n<b>ابزارهای گروه</b>\n/groupinfo /اطلاعات_گروه · /admins /ادمین‌ها · /members /اعضا · /link /لینک · /newlink /لینک_جدید · /report /گزارش · /pin /سنجاق · /unpin /برداشتن_سنجاق · /purge /پاکسازی · /stats /آمار · /html — خروجی HTML پیام با ریپلای\n\n<b>انتشار پست</b>\nدر پیوی /post یا /ارسال را بزن، مقصد را انتخاب کن و سپس متن یا فایل را بفرست.\n\nدستورها فارسی و انگلیسی‌اند. برای انتخاب کاربر روی پیام او ریپلای کن یا منشنش کن. بعضی قابلیت‌ها به دسترسی ادمین ربات نیاز دارند.";}
+function fullHelpText(){return "📖 <b>راهنمای کامل آنتی‌لینک</b>\n\n<b>عمومی</b>\n/start /شروع — شروع · /help /راهنما — راهنما · /id /شناسه — اطلاعات کاربر (ریپلای برای دیگران) · /ping /پینگ — پینگ\n/joke /جوک — جوک · /bio /بیو — بیو جنراتور · /spin /چرخش — ساخت گردونه تعاملی · /arena /آرنا — ساخت Arena زنده؛ پلیرها را تنظیم کن و اعضا حرکت توپ را زنده ببینند · /price /قیمت /dollar /دلار — قیمت ارزها به تومان و دلار؛ /price all فهرست دلاری همه ارزها (Gram نام قدیمی TON است) · /coin /سکه — شیر یا خط · /dice /تاس — تاس · /8ball /هشت_توپ — پاسخ شانسی · /quiz — سؤال گروهی · /word — حدس کلمه · /leaderboard — رتبه‌بندی فعالیت\n\n<b>مدیریت اعضا (ادمین)</b>\n/mute /سکوت — سکوت دلخواه (ریپلای؛ 1m، 30m، 2h، 1d، forever) · /unmute /رفع_سکوت — رفع سکوت · /ban /بن — بن (ریپلای) · /unban /آنبن — دکمه آنبن\n/warn /اخطار · /warnings /اخطارها · /resetwarn /پاک_اخطار — همگی با ریپلای · /tag /لقب — تگ عضو · /untag /حذف_لقب · /vip /ویژه · /unvip /حذف_ویژه · /viplist /لیست_ویژه\n\n<b>امنیت و تنظیمات</b>\n/panel /پنل · /locks /قفل‌ها · /lock /قفل · /unlock /بازکردن_قفل · /locksticker /قفل_استیکر · /unlocksticker /بازکردن_قفل_استیکر · /lockgif /قفل_گیف · /unlockgif /بازکردن_قفل_گیف · /set timer 5m یا 2h — بازی سکوت · /antilink /ضدلینک روشن|خاموش · /antiswear /ضدفحش روشن|خاموش · /antispam /ضداسپم · /antiraid /ضدریل · /captcha /کپچا · /antiforward · /antiphishing · /antibot · /autodelete · /dailyreport · /nsfw on|off · /nsfw sensitivity 25|50|75|100 (حساسیت بررسی عکس) · /antiforward · /antiphishing · /antibot · /autodelete · /dailyreport\n/welcome /خوشامد روشن|خاموش · /setwelcome /تنظیم_خوشامد متن · /setwelcomephoto /تنظیم_عکس_خوشامد · /allowdomain example.com · /removedomain example.com · /domains · /setrules /تنظیم_قوانین · /rules /قوانین · /setchannel /تنظیم_کانال @کانال یا off · /setlog /تنظیم_گزارش · /schedule /زمانبندی\n\n<b>ابزارهای گروه</b>\n/groupinfo /اطلاعات_گروه · /admins /ادمین‌ها · /members /اعضا · /link /لینک · /newlink /لینک_جدید · /report /گزارش · /pin /سنجاق · /unpin /برداشتن_سنجاق · /purge /پاکسازی · /stats /آمار · /html — خروجی HTML پیام با ریپلای\n\n<b>انتشار پست</b>\nدر پیوی /post یا /ارسال را بزن، مقصد را انتخاب کن و سپس متن یا فایل را بفرست.\n\nدستورها فارسی و انگلیسی‌اند. برای انتخاب کاربر روی پیام او ریپلای کن یا منشنش کن. بعضی قابلیت‌ها به دسترسی ادمین ربات نیاز دارند.";}
 async function ensureQuizTables(env) {
   await env.DB.batch([
     env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_sessions (id TEXT PRIMARY KEY,chat_id TEXT NOT NULL,host_id TEXT NOT NULL,host_name TEXT NOT NULL,total_questions INTEGER NOT NULL,question_ids TEXT NOT NULL,current_round INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'active',created_at INTEGER NOT NULL)"),
@@ -2220,7 +2220,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
   const args = cleanArgs ? cleanArgs.split(/\s+/) : [];
   const u = await commandTarget(env, msg);
   const adminCommands = new Set([
-    "dump","size","mute","unmute","lock","unlock","settimer","tag","untag","ban","unban","vip","unvip","viplist",
+    "dump","size","mute","unmute","lock","unlock","locksticker","unlocksticker","lockgif","unlockgif","settimer","tag","untag","ban","unban","vip","unvip","viplist",
     "warn","warnings","resetwarn","setwelcome","setchannel","setjoin","antilink","antiswear","welcome","panel","stats","leaderboard","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains", "setwelcomephoto","link","newlink","pin","unpin","purge","dice"
   ]);
   if (adminCommands.has(cmd.name) && !(await requireAdmin(env, msg))) return;
@@ -2342,6 +2342,26 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       await tg(env, "setChatPermissions", { chat_id: chatId, permissions: cfg.locks });
       await audit(env,chatId,"همه ارسال‌ها در گروه قفل شد.");
       return reply( "گروه قفل شد.");
+    case "locksticker":
+      cfg.lock_stickers = true;
+      await saveConfig(env,chatId,cfg);
+      await audit(env,chatId,"قفل استیکرها فعال شد.");
+      return reply("قفل استیکرها فعال شد.");
+    case "unlocksticker":
+      cfg.lock_stickers = false;
+      await saveConfig(env,chatId,cfg);
+      await audit(env,chatId,"قفل استیکرها غیرفعال شد.");
+      return reply("قفل استیکرها باز شد.");
+    case "lockgif":
+      cfg.lock_gifs = true;
+      await saveConfig(env,chatId,cfg);
+      await audit(env,chatId,"قفل GIF فعال شد.");
+      return reply("قفل GIF فعال شد.");
+    case "unlockgif":
+      cfg.lock_gifs = false;
+      await saveConfig(env,chatId,cfg);
+      await audit(env,chatId,"قفل GIF غیرفعال شد.");
+      return reply("قفل GIF باز شد.");
     case "unlock":
       cfg.locks={...FULL_PERMISSIONS}; await saveConfig(env,chatId,cfg);
       await tg(env, "setChatPermissions", { chat_id: chatId, permissions: FULL_PERMISSIONS });
@@ -3665,6 +3685,16 @@ async function moderate(env, ctx, msg) {
     if (await isAdmin(env, chatId, user.id)) return;
   } catch { return; }
 
+  if (cfg.lock_stickers === true && msg.sticker) {
+    try { await tg(env,"deleteMessage",{chat_id:chatId,message_id:msg.message_id}); }
+    catch(e) { console.log("locked sticker delete error",e?.message||String(e)); }
+    return;
+  }
+  if (cfg.lock_gifs === true && msg.animation) {
+    try { await tg(env,"deleteMessage",{chat_id:chatId,message_id:msg.message_id}); }
+    catch(e) { console.log("locked GIF delete error",e?.message||String(e)); }
+    return;
+  }
   if (await detectSpam(env,msg,cfg)) { try { await tg(env,"deleteMessage",{chat_id:chatId,message_id:msg.message_id}); await warnAndDelete(env,ctx,chatId,user,"ارسال پیام تکراری یا اسپم",null); } catch(e) { console.log("anti-spam error",e?.message||String(e)); } return; }
   let reason = null, markup = null;
   if (cfg.antilink === true && hasLink(msg) && !hasAllowedDomain(msg,cfg)) reason = "لینک ممنوعه";
