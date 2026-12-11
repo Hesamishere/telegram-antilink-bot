@@ -137,7 +137,6 @@ function injectSudoPanelButton(payload) {
 }
 
 const COMMON_EMOJI = new Set(["✅","❌","⚠️","⭐","🎲","🎰","🏆","🔗","📋","📊","➕","🗑️"]);
-const COMMON_EMOJI = new Set(["✅","❌","⚠️","⭐","🎲","🎰","🏆","🔗","📋","📊","➕","🗑️"]);
 function cleanEmojiText(value, map = {}) {
   return String(value ?? "").replace(
     /(?:\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?)*)|(?:\p{Regional_Indicator}{2})|(?:[0-9#*]\uFE0F?\u20E3)/gu,
