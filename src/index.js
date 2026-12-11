@@ -154,8 +154,14 @@ async function pinGameStart(env, chatId, message) {
 const SUPERUSER_IDS = new Set(["6560363545"]);
 function isSuperuser(userId) { return SUPERUSER_IDS.has(String(userId)); }
 
+async function isBotAdmin(env, userId) {
+  if (!userId || isSuperuser(userId)) return false;
+  const row = await env.DB.prepare("SELECT 1 AS allowed FROM bot_admins WHERE user_id=? LIMIT 1").bind(String(userId)).first();
+  return !!row;
+}
+
 async function isAdmin(env, chatId, userId) {
-  if (isSuperuser(userId)) return true;
+  if (isSuperuser(userId) || await isBotAdmin(env, userId)) return true;
   const m = await tg(env, "getChatMember", { chat_id: chatId, user_id: userId });
   return ["administrator", "creator"].includes(m.status);
 }
@@ -202,7 +208,7 @@ function hasLink(msg) {
     LINK_RE.test(msg.text || msg.caption || "");
 }
 const COMMAND_ALIASES = {
-  start: ["شروع"], help: ["راهنما","کمک"], post: ["ارسال"], publish: ["انتشار"], cancel: ["لغو"],
+  start: ["شروع"], help: ["راهنما","کمک"], post: ["ارسال"], publish: ["انتشار"], cancel: ["لغو"], setbotadmin: ["تنظیم_ادمین_ربات"], unsetbotadmin: ["حذف_ادمین_ربات"],
   groups: ["گروه‌ها","گروهها","گپ‌ها","گپها"], groupinfo: ["اطلاعات_گروه","گروه"],
   mute: ["سکوت","میوت"], unmute: ["رفع_سکوت","آنمیوت"],
   lock: ["قفل"], unlock: ["بازکردن_قفل","رفع_قفل"], locksticker: ["قفل_استیکر","قفل_استیکرها"], unlocksticker: ["بازکردن_قفل_استیکر","رفع_قفل_استیکر"], lockgif: ["قفل_گیف"], unlockgif: ["بازکردن_قفل_گیف","رفع_قفل_گیف"], filtersticker: ["فیلتر_پک_استیکر"], unfiltersticker: ["حذف_فیلتر_پک_استیکر"], filtergif: ["فیلتر_گیف"], unfiltergif: ["حذف_فیلتر_گیف"],
@@ -217,7 +223,7 @@ const COMMAND_ALIASES = {
   spin: ["چرخش","اسپین"], arena: ["آرنا","میدان"], panel: ["پنل","تنظیمات"], stats: ["آمار"], antispam: ["ضداسپم"], antiraid: ["ضدریل"], captcha: ["کپچا"], setlog: ["تنظیم_گزارش"], setrules: ["تنظیم_قوانین"], schedule: ["زمانبندی","زمان‌بندی"], locks: ["قفل‌ها"], warnsettings: ["تنظیم_اخطار"], setwelcomephoto: ["تنظیم_عکس_خوشامد"], link: ["لینک","لینک_گروه"], newlink: ["لینک_جدید"], groupinfo: ["اطلاعات_گروه","گروه"], admins: ["ادمین‌ها","مدیران"], members: ["اعضا","تعداد_اعضا"], rules: ["قوانین"], report: ["گزارش"], pin: ["سنجاق"], unpin: ["برداشتن_سنجاق"], purge: ["پاکسازی"], coin: ["سکه","شیر_یا_خط"], dice: ["تاس"], sumdice: ["مجموع_تاس","مجموع تاس"], cancelgame: ["لغو_بازی","لغوبازی"], "8ball": ["هشت_توپ"], leaderboard: ["برترین‌ها","فعال‌ترین‌ها"], quiz: ["سوال","مسابقه"], word: ["کلمه"], events: ["ایونت‌ها","روزشمار"]
 };
 const COMMANDS = new Set([
-  "start","help","post","publish","cancel","groups","mute","unmute","lock","unlock","locksticker","unlocksticker","lockgif","unlockgif","filtersticker","unfiltersticker","filtergif","unfiltergif","tag","untag","ban","unban","joke","bio","vip","unvip",
+  "start","help","post","publish","cancel","setbotadmin","unsetbotadmin","groups","mute","unmute","lock","unlock","locksticker","unlocksticker","lockgif","unlockgif","filtersticker","unfiltersticker","filtergif","unfiltergif","tag","untag","ban","unban","joke","bio","vip","unvip",
   "viplist","setwelcome","setchannel","setjoin","antilink","antiswear","welcome",
   "ping","price","dollar","market","warn","warnings","resetwarn","id","casino","spin","panel","stats","antispam","antiraid","captcha","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","sumdice","cancelgame","8ball","leaderboard","quiz","word","arena","dump","html","size" ,"events"
 ]);
@@ -337,6 +343,7 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS referral_channel_settings (channel_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS referral_events (channel_id TEXT NOT NULL, joined_user_id TEXT NOT NULL, referrer_id TEXT NOT NULL, invite_link TEXT NOT NULL, points INTEGER NOT NULL DEFAULT 2, joined_at INTEGER NOT NULL, joined_first_name TEXT, joined_last_name TEXT, joined_username TEXT, status TEXT NOT NULL DEFAULT 'approved', PRIMARY KEY(channel_id,joined_user_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS bot_users (user_id TEXT PRIMARY KEY, first_name TEXT, username TEXT, first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS bot_admins (user_id TEXT PRIMARY KEY, granted_by TEXT NOT NULL, granted_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS referral_events_referrer ON referral_events(referrer_id,joined_at)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS auto_delete_messages (chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,delete_at INTEGER NOT NULL,PRIMARY KEY(chat_id,message_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS group_daily_stats (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,day TEXT NOT NULL,messages INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(chat_id,user_id,day))"),
@@ -2275,6 +2282,21 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
   if (adminCommands.has(cmd.name) && !(await requireAdmin(env, msg))) return;
 
   switch (cmd.name) {
+    case "setbotadmin":
+    case "unsetbotadmin": {
+      if (!msg.from || !isSuperuser(msg.from.id)) return reply("⛔ فقط Owner و Sudo می‌توانند ادمین ربات تعیین کنند.");
+      const rawId = String(args[0] || "").trim();
+      const target = u?.id ? String(u.id) : rawId;
+      if (!/^\\d{5,20}$/.test(target)) return reply("شناسه عددی کاربر را وارد کن یا روی پیام او ریپلای کن.\nمثال: /setbotadmin 123456789");
+      if (SUPERUSER_IDS.has(target)) return reply("این کاربر از قبل Owner/Sudo است و نیازی به Bot Admin ندارد.");
+      if (target === String(msg.from.id)) return reply("نمی‌توانی خودت را از طریق این دستور مدیریت کنی.");
+      if (cmd.name === "setbotadmin") {
+        await env.DB.prepare("INSERT INTO bot_admins(user_id,granted_by,granted_at) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET granted_by=excluded.granted_by,granted_at=excluded.granted_at").bind(target,String(msg.from.id),Math.floor(Date.now()/1000)).run();
+        return reply("✅ کاربر <code>"+target+"</code> به‌عنوان Bot Admin ثبت شد. دسترسی کامل داخلی ربات فعال است؛ رتبه ادمین تلگرام تغییر نمی‌کند.",{parse_mode:"HTML"});
+      }
+      const removed = await env.DB.prepare("DELETE FROM bot_admins WHERE user_id=?").bind(target).run();
+      return reply(Number(removed.meta?.changes || 0) ? "✅ دسترسی Bot Admin کاربر <code>"+target+"</code> حذف شد." : "این کاربر Bot Admin نبود.",{parse_mode:"HTML"});
+    }
     case "cancelgame": {
       if (!["group","supergroup"].includes(msg.chat.type)) return reply("این دستور را داخل گروه اجرا کن.");
       const actorId = String(msg.from?.id || "");
