@@ -29,11 +29,16 @@ export async function startSumDiceGame(env,msg,target,count){
  await create(env,msg.chat.id,null,msg.from,target,count);
 }
 export async function startSumDiceChannelGame(env,post,groupId,rawArgs){
- const a=String(rawArgs||"").trim().split(/\s+/).filter(Boolean);const username=a[0]?.match(/^@([A-Za-z0-9_]{5,32})$/)?.[1]?.toLowerCase();if(!username)throw new Error("فرمت: /مجموع_تاس @username 5");
+ const a=String(rawArgs||"").trim().split(/\\s+/).filter(Boolean);
+ // Accept both /مجموع_تاس @username 5 and /مجموع_تاس 5 @username.
+ const usernameToken=a.find(x=>/^@[A-Za-z0-9_]{5,32}$/.test(x));
+ const countToken=a.find(x=>x!==usernameToken);
+ const username=usernameToken?.slice(1).toLowerCase();
+ if(!username)throw new Error("فرمت: /مجموع_تاس @username 5 یا /مجموع_تاس 5 @username");
  const row=await env.DB.prepare("SELECT user_id,username,first_name,last_name FROM group_users WHERE chat_id=? AND username=? ORDER BY updated_at DESC LIMIT 1").bind(String(groupId),username).first();
  if(!row)throw new Error("حریف در گروه متصل شناخته نشده؛ ابتدا باید در گروه پیام داده باشد.");
  const target={id:Number(row.user_id),username:row.username,first_name:row.first_name,last_name:row.last_name};
- const count=parseCount(a[1]||"1");const group=await tg(env,"getChat",{chat_id:groupId});if(!["group","supergroup"].includes(group.type))throw new Error("گروه متصل معتبر نیست.");
+ const count=parseCount(countToken||"1");const group=await tg(env,"getChat",{chat_id:groupId});if(!["group","supergroup"].includes(group.type))throw new Error("گروه متصل معتبر نیست.");
  const host=post.from||{id:6560363545,first_name:"میزبان کانال"};
  await create(env,groupId,post.chat.id,host,target,count);
 }
