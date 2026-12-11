@@ -114,8 +114,30 @@ async function recordWebhookUsage(env, update) {
   if (pendingWebhookUsage.webhook_updates >= 25) await flushWebhookUsage(env);
 }
 
+function responseEmoji(text) {
+  const value = String(text || "").replace(/<[^>]*>/g, " ").toLocaleLowerCase("fa");
+  if (/خطا|ناموفق|اشتباه|معتبر نیست|امکان‌پذیر نیست|لغو شد|متوقف شد|شکست/.test(value)) return "⚠️";
+  if (/فقط ادمین|دسترسی|اجازه|مجاز نیست|محدودیت/.test(value)) return "🔒";
+  if (/اخطار|تخلف|فحش|اسپم|تبلیغ/.test(value)) return "⚠️";
+  if (/سکوت|میوت|mute|رفع سکوت/.test(value)) return "🔇";
+  if (/قیمت|ارز|دلار|تومان|بازار|بیت.?کوین/.test(value)) return "💰";
+  if (/لینک|دامنه|آدرس/.test(value)) return "🔗";
+  if (/بازی|مسابقه|گردونه|اسلات|تاس|آرنا|برنده|امتیاز/.test(value)) return "🎮";
+  if (/سؤال|سوال|پاسخ|جواب|کوییز/.test(value)) return "❓";
+  if (/راهنما|اطلاعات|توضیح|وضعیت/.test(value)) return "ℹ️";
+  if (/لیست|فهرست|آمار|گزارش|آرشیو/.test(value)) return "📋";
+  if (/ذخیره|ثبت شد|اضافه شد|حذف شد|فعال شد|غیرفعال شد|شروع شد|انجام شد|موفق/.test(value)) return "✅";
+  if (/یافت نشد|پیدا نکردم|وجود ندارد|ندارم|پیدا نشد/.test(value)) return "🔎";
+  if (/زمان|ساعت|تاریخ|دقیقه|ثانیه/.test(value)) return "🕒";
+  if (/عضو|کاربر|گروه|ادمین/.test(value)) return "👤";
+  if (/خوش.?آمد|سلام|خوش اومدی/.test(value)) return "👋";
+  return "💬";
+}
 async function send(env, chatId, text, extra = {}) {
-  return tg(env, "sendMessage", { chat_id: chatId, text, ...extra });
+  const message = String(text ?? "");
+  const hasEmoji = /\\p{Extended_Pictographic}/u.test(message);
+  const decoratedText = !message.trim() || hasEmoji ? text : responseEmoji(message) + " " + message;
+  return tg(env, "sendMessage", { chat_id: chatId, text: decoratedText, ...extra });
 }
 async function promptInPanel(env, q, action, text) {
   const chatId=q.message.chat.id, userId=String(q.from.id), messageId=q.message.message_id;
