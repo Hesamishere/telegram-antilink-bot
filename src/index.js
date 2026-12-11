@@ -219,7 +219,7 @@ const COMMAND_ALIASES = {
 const COMMANDS = new Set([
   "start","help","post","publish","cancel","groups","mute","unmute","lock","unlock","locksticker","unlocksticker","lockgif","unlockgif","filtersticker","unfiltersticker","filtergif","unfiltergif","tag","untag","ban","unban","joke","bio","vip","unvip",
   "viplist","setwelcome","setchannel","setjoin","antilink","antiswear","welcome",
-  "ping","price","dollar","market","warn","warnings","resetwarn","id","spin","panel","stats","antispam","antiraid","captcha","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","sumdice","cancelgame","8ball","leaderboard","quiz","word","arena","dump","html","size" ,"events"
+  "ping","price","dollar","market","warn","warnings","resetwarn","id","casino","spin","panel","stats","antispam","antiraid","captcha","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","sumdice","cancelgame","8ball","leaderboard","quiz","word","arena","dump","html","size" ,"events"
 ]);
 const COMMAND_LOOKUP = new Map();
 for (const name of COMMANDS) COMMAND_LOOKUP.set(name, name);
@@ -3916,6 +3916,13 @@ async function processUpdate(env,ctx,update,webhookUrl) {
         }
         if (!groupId) { await send(env, post.chat.id, "برای این کانال هیچ گروه متصلی با دستور /setchannel ثبت نشده است."); return; }
         const me = await tg(env, "getMe");
+        const cm = await tg(env, "getChatMember", { chat_id: post.chat.id, user_id: me.id });
+        if (cm.status !== "administrator" && cm.status !== "creator") {
+          await send(env, post.chat.id, "ربات باید در کانال ادمین و دارای دسترسی انتشار پیام باشد."); return;
+        }
+        if (cm.can_post_messages === false) {
+          await send(env, post.chat.id, "ربات اجازه انتشار پست در این کانال را ندارد."); return;
+        }
         const gm = await tg(env, "getChatMember", { chat_id: groupId, user_id: me.id });
         if (["left", "kicked"].includes(gm.status) || (gm.status === "restricted" && gm.can_send_messages === false)) {
           await send(env, post.chat.id, "ربات باید در گروه متصل عضو و دارای اجازه ارسال پیام باشد."); return;
