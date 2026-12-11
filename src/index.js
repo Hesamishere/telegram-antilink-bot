@@ -1,7 +1,7 @@
 import { applyCustomEmojiPayload, loadCustomEmoji } from "./emoji.js";
 import { handleEmojiPanelCallback, handleEmojiPanelMessage } from "./emojipanel.js";
 import { handleWheelApi, handleWheelCallback, createWheelPicker, createWheelChannelPicker, createWheelSession, createChannelWheelSession } from "./wheel.js";
-import { handleSlotUpdate } from "./slot.js";
+import { handleSlotUpdate, startChannelSlotGame } from "./slot.js";
 import { handleEventCommand, handleEventMessage, handleEventCallback, runEventCountdown } from "./events.js";
 import { handleArenaApi, createArenaSession, createChannelArenaSession } from "./arena.js";
 import { startDiceGame, startDiceChannelGame, handleDiceCallback, handleDiceMessage } from "./dice.js";
@@ -3907,6 +3907,26 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if (update.channel_post) {
     const post = update.channel_post;
     const channelCommand = commandOf(post.text || post.caption || "");
+    if (channelCommand?.name === "casino") {
+      try {
+        const rows = await env.DB.prepare("SELECT chat_id,config_json FROM group_settings").all();
+        let groupId = null;
+        for (const row of rows.results || []) {
+          try { const cfg = JSON.parse(row.config_json || "{}"); if (String(cfg.channel || "") === String(post.chat.id)) { groupId = row.chat_id; break; } } catch {}
+        }
+        if (!groupId) { await send(env, post.chat.id, "برای این کانال هیچ گروه متصلی با دستور /setchannel ثبت نشده است."); return; }
+        const me = await tg(env, "getMe");
+        const gm = await tg(env, "getChatMember", { chat_id: groupId, user_id: me.id });
+        if (["left", "kicked"].includes(gm.status) || (gm.status === "restricted" && gm.can_send_messages === false)) {
+          await send(env, post.chat.id, "ربات باید در گروه متصل عضو و دارای اجازه ارسال پیام باشد."); return;
+        }
+        await startChannelSlotGame(env, post, groupId, channelCommand.args);
+      } catch (error) {
+        console.log("channel casino error", error?.stack || error?.message || String(error));
+        await send(env, post.chat.id, "شروع مسابقه اسلات ناموفق بود: " + escapeHtml(error?.message || "خطای نامشخص"));
+      }
+      return;
+    }
     if (channelCommand?.name === "sumdice") {
       try {
         const rows=await env.DB.prepare("SELECT chat_id,config_json FROM group_settings").all(); let groupId=null;
