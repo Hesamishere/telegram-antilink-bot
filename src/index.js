@@ -810,7 +810,7 @@ const PANEL_FEATURES = {
   antibot:"ورود ربات‌ها به گروه کنترل می‌شه.",
   antiraid:"ورود ناگهانی تعداد زیادی عضو شناسایی می‌شه.",
   antiforward:"پیام‌های فورواردشده حذف می‌شن.",
-  autodelete:"پیام‌های ربات بعد از مدتی خودکار پاک می‌شن.",
+  autodelete:"پیام‌های اعضای گروه پس از ۲۴ ساعت به‌صورت خودکار حذف می‌شن.",
   welcome:"به اعضای تازه‌وارد خوش‌آمد گفته می‌شه.",
   captcha:"اعضای تازه‌وارد قبل از ارسال پیام باید تأیید بشن.",
   dailyreport:"گزارش فعالیت گروه هر روز ارسال می‌شه.",
@@ -3781,7 +3781,7 @@ async function moderate(env, ctx, msg) {
 
 async function welcome(env,msg) {
   const cfg=await config(env,msg.chat.id);
-  if(cfg.welcome!==true&&!cfg.captcha&&!cfg.antiraid&&!cfg.antibot) return;
+  if(cfg.welcome===false&&!cfg.captcha&&!cfg.antiraid&&!cfg.antibot) return;
   const members=(msg.new_chat_members||[]);
   if(!members.length) return;
   await ensureFeatureTables(env);
@@ -3795,9 +3795,11 @@ async function welcome(env,msg) {
     if(member.is_bot && cfg.antibot===true) { try { await tg(env,"banChatMember",{chat_id:msg.chat.id,user_id:member.id}); await audit(env,msg.chat.id,"ربات تازه‌وارد مسدود شد: "+member.id); } catch(e) { console.log("anti-bot error",e?.message||String(e)); } continue; }
     if(member.is_bot) continue;
     if(cfg.captcha===true||raidActive) {try{await challengeNewMember(env,msg.chat.id,member);}catch(e){console.log("captcha challenge error",e?.message||String(e));}continue;}
-    if(cfg.welcome!==true) continue;
-    let text=escapeHtml(cfg.welcome_text||DEFAULT_WELCOME);
+    if(cfg.welcome===false) continue;
+    const welcomeTemplate=String(cfg.welcome_text||DEFAULT_WELCOME);
+    let text=escapeHtml(welcomeTemplate);
     text=text.replaceAll("{name}",mention(member)).replaceAll("{group}",escapeHtml(msg.chat.title||""));
+    if(!welcomeTemplate.includes("{name}")) text=mention(member)+"\n"+text;
     const extra={parse_mode:"HTML"};
     if(cfg.rules_url) extra.reply_markup={inline_keyboard:[[{text:"📜 قوانین گروه",url:cfg.rules_url}]]};
     if(cfg.welcome_photo) await tg(env,"sendPhoto",{chat_id:msg.chat.id,photo:cfg.welcome_photo,caption:text.slice(0,1024),...extra}); else await send(env,msg.chat.id,text,extra);
