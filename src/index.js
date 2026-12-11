@@ -1491,6 +1491,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     } else if(data.startsWith("p:feature:")) {
       const parts=data.split(":"),key=parts[2],section=parts[3];
       if(!PANEL_FEATURES[key]) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"قابلیت نامعتبر است.",show_alert:true}); return true; }
+      if(key==="nsfw_review"&&Object.hasOwn(cfg,"punish_nsfw_review")) { delete cfg.punish_nsfw_review; await saveConfig(env,chatId,cfg); }
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:panelFeatureText(cfg,key),parse_mode:"HTML",reply_markup:panelKeyboard(cfg,section,key)});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data.startsWith("p:toggle:")) {
