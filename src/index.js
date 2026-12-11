@@ -1486,7 +1486,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       const section=data.slice(9);
       if(!PANEL_CATEGORIES[section]) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"دسته‌بندی نامعتبر است.",show_alert:true}); return true; }
       const cat=PANEL_CATEGORIES[section];
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:cat.title+"\n"+cat.description+"\nیک قابلیت را انتخاب کن:",parse_mode:"HTML",reply_markup:panelKeyboard(cfg,section)});
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:cat.title+"\n"+cat.description+"\nیک قابلیت را انتخاب کن:",parse_mode:"HTML",reply_markup:panelKeyboard(cfg,section,null,isSuperuser(q.from.id))});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data.startsWith("p:feature:")) {
       const parts=data.split(":"),key=parts[2],section=parts[3];
@@ -1656,7 +1656,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     } else if(data==="p:noop") {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="p:home") {
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🛠 مرکز مدیریت گروه\nیکی از بخش‌های زیر را انتخاب کن.",reply_markup:panelKeyboard(cfg)});
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🛠 مرکز مدیریت گروه\nیکی از بخش‌های زیر را انتخاب کن.",reply_markup:panelKeyboard(cfg,null,null,isSuperuser(q.from.id))});
     } else if(data.startsWith("p:folder:")) {
       const section=data.slice("p:folder:".length);
       if(!["security","messages","tools","games"].includes(section)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"پوشه نامعتبر است.",show_alert:true}); return true; }
@@ -1667,7 +1667,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       const allowed=["antilink","antiswear","antispam","antiraid","antiforward","autodelete","welcome","captcha","dailyreport","nsfw_review"];
       if(!allowed.includes(key)||!["security","messages","tools"].includes(section)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"گزینه نامعتبر است.",show_alert:true}); return true; }
       if(key==="nsfw_review") {
-        delete cfg.punish_nsfw_review;
+        if (Object.hasOwn(cfg,"punish_nsfw_review")) { delete cfg.punish_nsfw_review; await saveConfig(env,chatId,cfg); }
         const sensitivity=[25,50,75,100].includes(Number(cfg.nsfw_sensitivity))?Number(cfg.nsfw_sensitivity):50;
         await tg(env,"editMessageText",{
           chat_id:chatId,
@@ -2172,9 +2172,34 @@ async function applyWarningPolicy(env,chatId,user,count) {
   }
   return "اخطار "+count+"/"+longAt;
 }
-async function warnAndDelete(env,ctx,chatId,user,reason,markup) {
-  const count=await addWarning(env,chatId,user.id), action=await applyWarningPolicy(env,chatId,user,count);
-  const sent=await send(env,chatId,mention(user)+" تخلف: "+escapeHtml(reason)+". "+escapeHtml(action),{parse_mode:"HTML",...(markup?{reply_markup:markup}:{})});
+async function warnAndDelete(env,ctx,chatId,user,reason,markup,feature=null) {
+  const cfg=await config(env,chatId);
+  const action=feature?cfg["punish_"+feature]||"warn":"warn";
+  const now=Math.floor(Date.now()/1000);
+  if(action==="delete") { await audit(env,chatId,"پیام کاربر "+user.id+" به‌دلیل "+reason+" حذف شد."); return; }
+  if(action==="mute_10m"||action==="mute_1h"||action==="mute_24h") {
+    const seconds={mute_10m:600,mute_1h:3600,mute_24h:86400}[action],until=now+seconds;
+    await tg(env,"restrictChatMember",{chat_id:chatId,user_id:user.id,permissions:{can_send_messages:false},until_date:until});
+    await trackModeration(env,chatId,user,"mute",true,"جریمه خودکار: "+reason,until);
+    await audit(env,chatId,"سکوت کاربر "+user.id+" به‌دلیل "+reason);
+    return;
+  }
+  if(action==="restrict_media") {
+    const until=now+86400;
+    await tg(env,"restrictChatMember",{chat_id:chatId,user_id:user.id,permissions:{can_send_messages:true,can_send_audios:false,can_send_documents:false,can_send_photos:false,can_send_videos:false,can_send_video_notes:false,can_send_voice_notes:false,can_send_polls:false,can_send_other_messages:false,can_add_web_page_previews:false},until_date:until});
+    await trackModeration(env,chatId,user,"restrict",true,"محدودیت مدیا: "+reason,until);
+    await audit(env,chatId,"محدودیت مدیا برای کاربر "+user.id+" به‌دلیل "+reason);
+    return;
+  }
+  if(action==="ban_1d"||action==="ban_forever") {
+    const until=action==="ban_1d"?now+86400:undefined;
+    await tg(env,"banChatMember",{chat_id:chatId,user_id:user.id,...(until?{until_date:until}:{})});
+    await trackModeration(env,chatId,user,"ban",true,"بن خودکار: "+reason,until||null);
+    await audit(env,chatId,"بن کاربر "+user.id+" به‌دلیل "+reason);
+    return;
+  }
+  const count=await addWarning(env,chatId,user.id), warningAction=await applyWarningPolicy(env,chatId,user,count);
+  const sent=await send(env,chatId,mention(user)+" تخلف: "+escapeHtml(reason)+". "+escapeHtml(warningAction),{parse_mode:"HTML",...(markup?{reply_markup:markup}:{})});
   await audit(env,chatId,"اخطار برای "+user.id+": "+reason+" ("+count+")");
   ctx.waitUntil((async()=>{await new Promise(resolve=>setTimeout(resolve,20000));try{await tg(env,"deleteMessage",{chat_id:chatId,message_id:sent.message_id});}catch{}})());
 }
@@ -3727,12 +3752,12 @@ async function moderate(env, ctx, msg) {
     catch(e) { console.log("locked GIF delete error",e?.message||String(e)); }
     return;
   }
-  if (await detectSpam(env,msg,cfg)) { try { await tg(env,"deleteMessage",{chat_id:chatId,message_id:msg.message_id}); await warnAndDelete(env,ctx,chatId,user,"ارسال پیام تکراری یا اسپم",null); } catch(e) { console.log("anti-spam error",e?.message||String(e)); } return; }
-  let reason = null, markup = null;
-  if (cfg.antilink === true && hasLink(msg) && !hasAllowedDomain(msg,cfg)) reason = "لینک ممنوعه";
-  else if (cfg.antiphishing === true && hasLink(msg) && isSuspiciousLink(msg.text || msg.caption || "")) reason = "لینک مشکوک یا فیشینگ";
-  else if (cfg.antiforward === true && isForwardedMessage(msg)) reason = "ارسال پیام فورواردی ممنوع است";
-  else if (cfg.antiswear === true && hasSwear(msg.text || msg.caption || "")) reason = "فحش ممنوعه";
+  if (cfg.antispam===true && await detectSpam(env,msg,cfg)) { try { await tg(env,"deleteMessage",{chat_id:chatId,message_id:msg.message_id}); await warnAndDelete(env,ctx,chatId,user,"ارسال پیام تکراری یا اسپم",null,"antispam"); } catch(e) { console.log("anti-spam error",e?.message||String(e)); } return; }
+  let reason = null, markup = null, punishmentFeature = null;
+  if (cfg.antilink === true && hasLink(msg) && !hasAllowedDomain(msg,cfg)) { reason = "لینک ممنوعه"; punishmentFeature="antilink"; }
+  else if (cfg.antiphishing === true && hasLink(msg) && isSuspiciousLink(msg.text || msg.caption || "")) { reason = "لینک مشکوک یا فیشینگ"; punishmentFeature="antiphishing"; }
+  else if (cfg.antiforward === true && isForwardedMessage(msg)) { reason = "ارسال پیام فورواردی ممنوع است"; punishmentFeature="antiforward"; }
+  else if (cfg.antiswear === true && hasSwear(msg.text || msg.caption || "")) { reason = "فحش ممنوعه"; punishmentFeature="antiswear"; }
 
   if (!reason && cfg.required_channel) {
     try {
@@ -3747,7 +3772,7 @@ async function moderate(env, ctx, msg) {
   if (!reason) return;
   try {
     await tg(env, "deleteMessage", { chat_id: chatId, message_id: msg.message_id });
-    await warnAndDelete(env, ctx, chatId, user, reason, markup);
+    await warnAndDelete(env, ctx, chatId, user, reason, markup, punishmentFeature);
   } catch (e) {
     console.log("moderation error", e.message);
   }
