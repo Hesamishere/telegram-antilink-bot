@@ -2315,12 +2315,14 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       }
       try {
         if (msg.reply_to_message) {
-          const copied = await tg(env,"copyMessage",{
+          // Forward the original Telegram message instead of copying/rebuilding it.
+          // This preserves the original message entities, including Premium custom emoji IDs.
+          const published = await tg(env,"forwardMessage",{
             chat_id:cfg.channel,
             from_chat_id:chatId,
             message_id:msg.reply_to_message.message_id
           });
-          return reply("پست با موفقیت در کانال منتشر شد. پیام کانال: "+copied.message_id);
+          return reply("پست با موفقیت در کانال منتشر شد. پیام کانال: "+published.message_id);
         }
         if (cleanArgs.trim()) {
           const published = await tg(env,"sendMessage",{chat_id:cfg.channel,text:cleanArgs.trim()});
