@@ -288,7 +288,7 @@ function commandOf(text = "") {
     "mute", "settimer", "tag", "setwelcome", "setchannel", "setjoin", "antilink", "antiswear",
     "welcome", "dump", "groupinfo", "sumdice", "quiz", "word", "nsfw", "setlog",
     "setwelcomephoto", "allowdomain", "removedomain", "setrules", "schedule",
-    "warnsettings", "spin", "dice", "arena", "price", "market"
+    "warnsettings", "spin", "dice", "arena", "price", "market", "casino"
   ]);
 
   // A command with arguments must use an explicit / or . prefix.
