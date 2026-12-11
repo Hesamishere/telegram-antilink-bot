@@ -1,0 +1,23 @@
+import assert from "node:assert/strict";
+import { applyCustomEmojiPayload } from "../src/emoji.js";
+
+const payload = { chat_id: 1, reply_markup: { inline_keyboard: [[
+  { text: "✅ ثبت تنظیم", callback_data: "menu:save" },
+  { text: "❌ حذف مورد", callback_data: "item:delete" },
+  { text: "🔄 بازگشت", callback_data: "menu:back" },
+  { text: "💎 انتخاب", callback_data: "sudo:emoji:pick:test" },
+  { text: "🌐 وب‌سایت", url: "https://example.com" },
+  { text: "دکمه با رنگ قبلی", callback_data: "x", style: "danger" }
+]] } };
+const result = applyCustomEmojiPayload("sendMessage", payload);
+const buttons = result.reply_markup.inline_keyboard[0];
+assert.equal(buttons[0].style, "success");
+assert.equal(buttons[1].style, "danger");
+assert.equal(buttons[2].style, undefined);
+assert.equal(buttons[3].style, undefined);
+assert.equal(buttons[4].style, undefined);
+assert.equal(buttons[5].style, "danger");
+assert.equal(buttons[0].text, "ثبت تنظیم");
+assert.equal(buttons[1].text, "حذف مورد");
+assert.equal(buttons[3].text, "💎 انتخاب");
+console.log("emoji payload test passed");

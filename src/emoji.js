@@ -136,7 +136,37 @@ function injectSudoPanelButton(payload) {
   return { ...payload, reply_markup: { ...payload.reply_markup, inline_keyboard: next } };
 }
 
-const COMMON_EMOJI = new Set(["✅","❌","⚠️","⭐","🎲","🎰","🏆","🔗","📋","📊","➕","🗑️"]);
+const COMMON_EMOJI = new Set(
+  [..."😀 😃 😄 😁 😆 😅 😂 🙂 🙃 😉 😊 😍 🥰 😎 🤔 😴 😭 😢 😡 🤯 🥳 🤝 👋 🙏 👍 👎 👏 💪 ❤️ 🧡 💛 💚 💙 💜 🖤 🤍 💔 💯 🔥 ✨ ⭐ 🌟 ⚡ 💡 🎉 🎊 🏁 🚀 🎯 🎲 🎰 🏆 🥇 🥈 🥉 ⚽ 🏀 🎮 🎵 🎧 📌 📍 📎 📋 📊 📈 📉 📁 📂 📝 📢 📣 🔔 🔕 🔒 🔓 🔑 🔗 ⚙️ 🛠️ 🧩 💎 💰 💵 💳 🛒 🎁 🗑️ 🧹 🧰 🧪 🧬 🩺 🚫 ⛔ ⚠️ ❗ ❓ ✅ ☑️ ✔️ ❌ ✖️ ➕ ➖ ➡️ ⬅️ ⬆️ ⬇️ 🔄 🔃 🔁 🔂 ♻️ 🔍 🔎 🕒 ⏰ ⏳ ⌛ 📅 🗓️ 🌍 🌎 🌏 🌈 ☀️ 🌤️ ⛅ 🌧️ 🌦️ ⛈️ 🌩️ 🌨️ ❄️ 💧 ☔ 🌊 🌙 🌑 🌕 🌸 🌹 🌷 🍀 🌱 🌳 🍎 🍕 ☕ 🥤 🍔 🍟 🍰 🧁 🐱 🐶 🦊 🐼 🐸 🦋 🕊️ 🐦 🐧 🐢 🐍 🐉 🦄 👑 🎩 🧠 🫀 🫶 🫡 🫠 🫥 🫨 🫣 🫢 🫤 🩵 🩷 🩶 🩹 🫧 🪄 🪙 🪫 🪩 🪐 🛡️ 🗝️ 🧭 🪶 🪷 🪻 🪸 🪼 🪽 🪿 🫎 🫏 🫐 🫑 🫒 🫓 🫔 🫕 🫖 🫗 🫘 🫙 🫚 🫛".split(" "), ...["⚠","⭐","🗑","❤","☀","☔","⚙","➡","⬅","✔"]].flatMap(g => [g, g + VS16])
+);
+const COMMON_EMOJI_NORMALIZED = new Set([...COMMON_EMOJI].map(normalizeEmoji));
+
+function colorizeInlineKeyboard(payload) {
+  const rows = payload?.reply_markup?.inline_keyboard;
+  if (!Array.isArray(rows)) return payload;
+  let alternating = 0;
+  const menuPrefixes = ["p:folder:", "p:game", "p:report", "menu:", "sudo:", "mgpanel:", "mgstats:", "mginfo:", "mgadmins:"];
+  const dangerWords = ["حذف","لغو","بستن","قطع","خاموش","غیرفعال","بن کردن","آنبن","اخراج","پاک","اتمام","پایان"];
+  const successWords = ["افزودن","ثبت","ذخیره","تأیید","تایید","اتصال","روشن","شروع","ساخت","ارسال"];
+  const backWords = ["بازگشت","بروزرسانی","تلاش مجدد"];
+  const next = rows.map(row => row.map(button => {
+    if (!button || typeof button !== "object" || button.url || button.style ||
+        String(button.callback_data || "").startsWith("sudo:emoji:pick:")) return button;
+    const label = String(button.text || "");
+    const callback = String(button.callback_data || "");
+    let style;
+    if (/غیرفعال|خاموش/u.test(label)) style = "danger";
+    else if (/فعال|روشن/u.test(label)) style = "success";
+    else if (backWords.some(word => label.includes(word))) style = undefined;
+    else if (dangerWords.some(word => label.includes(word))) style = "danger";
+    else if (successWords.some(word => label.includes(word))) style = "success";
+    else if (menuPrefixes.some(prefix => callback.startsWith(prefix))) {
+      style = alternating++ % 2 === 0 ? "primary" : "success";
+    }
+    return style ? { ...button, style } : button;
+  }));
+  return { ...payload, reply_markup: { ...payload.reply_markup, inline_keyboard: next } };
+}
 function cleanEmojiText(value, map = {}) {
   return String(value ?? "").replace(
     /(?:\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?)*)|(?:\p{Regional_Indicator}{2})|(?:[0-9#*]\uFE0F?\u20E3)/gu,
@@ -147,7 +177,8 @@ function cleanInlineKeyboardLabels(payload) {
   const rows = payload?.reply_markup?.inline_keyboard;
   if (!Array.isArray(rows)) return payload;
   const clean = value => String(value ?? "")
-    .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}\u{20E3}]/gu, "")
+    .replace(/(?:\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?)*)|(?:\p{Regional_Indicator}{2})|(?:[0-9#*]\uFE0F?\u20E3)/gu, "")
+    .replace(/[\uFE0F\u200D\u20E3]/gu, "")
     .replace(/\s{2,}/g, " ").trim();
   return { ...payload, reply_markup: { ...payload.reply_markup,
     inline_keyboard: rows.map(row => row.map(button =>
@@ -161,7 +192,18 @@ function cleanInlineKeyboardLabels(payload) {
 export function applyCustomEmojiPayload(method, payload = {}) {
   if (!payload || typeof payload !== "object") return payload;
   payload = injectSudoPanelButton(payload);
+  payload = colorizeInlineKeyboard(payload);
   payload = cleanInlineKeyboardLabels(payload);
+  if (method === "answerCallbackQuery" && typeof payload.text === "string") {
+    const text = payload.text.trim();
+    if (text && !/^[✅⚠️🔒🎉⏳🔕🗑️🚫⚡🏁]/u.test(text)) {
+      const prefix = /ادمین|سودو|دسترسی/u.test(text) ? "🔒 " :
+        /ناموفق|خطا|نامعتبر|پیدا نشد|هنوز/u.test(text) ? "⚠️ " :
+        /لغو|حذف/u.test(text) ? "🗑️ " :
+        /ذخیره|ثبت|تأیید|تایید|موفق|انجام شد/u.test(text) ? "✅ " : "";
+      if (prefix) payload = { ...payload, text: prefix + text };
+    }
+  }
   if (payload.entities || payload.caption_entities) return payload;
   if (payload.parse_mode && payload.parse_mode !== "HTML") return payload;
   const map = registry();
