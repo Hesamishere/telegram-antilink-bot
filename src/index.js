@@ -4139,7 +4139,9 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   try { await rememberGroupUser(env, msg); }
   catch (e) { console.log("remember user error", e?.message || String(e)); }
   try { await recordGroupMessage(env,msg); } catch(e) { console.log("stats record error",e?.message||String(e)); }
-  if(msg.from && !msg.from.is_bot && !msg.new_chat_members && !msg.left_chat_member) {
+  // Forced-join applies only to messages sent by actual users. Telegram may attach
+  // a `from` user to channel/anonymous-chat posts; never delete those messages.
+  if(msg.from && !msg.from.is_bot && !msg.sender_chat && !msg.new_chat_members && !msg.left_chat_member) {
     const groupCfg=await config(env,msg.chat.id);
     const requiredChannels=requiredJoinChannels(groupCfg);
     if(requiredChannels.length&&!(await isAdmin(env,msg.chat.id,msg.from.id))){try{const missing=[];for(const c of requiredChannels){const m=await tg(env,"getChatMember",{chat_id:c.id,user_id:msg.from.id});const joined=["member","administrator","creator"].includes(m.status)||(m.status==="restricted"&&m.is_member===true);if(!joined)missing.push(c);}if(missing.length){try{await tg(env,"deleteMessage",{chat_id:msg.chat.id,message_id:msg.message_id});}catch{}await send(env,msg.chat.id,"📢 برای ارسال پیام، ابتدا عضو همهٔ کانال‌های زیر شو:\n"+missing.map(c=>"• <b>"+escapeHtml(c.title||"کانال")+"</b>").join("\n"),{parse_mode:"HTML",reply_markup:{inline_keyboard:[...missing.filter(c=>c.link).map(c=>[{text:"عضویت در "+String(c.title||"کانال").slice(0,35),url:c.link}]),[{text:"✅ عضو شدم؛ بررسی کن",callback_data:"rj:"+msg.from.id}]]}});return;}}catch(e){console.log("required join check error",e?.message||String(e));}}
