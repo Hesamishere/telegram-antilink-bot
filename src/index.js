@@ -183,7 +183,7 @@ const COMMAND_ALIASES = {
   start: ["شروع"], help: ["راهنما","کمک"], post: ["ارسال"], publish: ["انتشار"], cancel: ["لغو"],
   groups: ["گروه‌ها","گروهها","گپ‌ها","گپها"], groupinfo: ["اطلاعات_گروه","گروه"],
   mute: ["سکوت","میوت"], unmute: ["رفع_سکوت","آنمیوت"],
-  lock: ["قفل"], unlock: ["بازکردن_قفل","رفع_قفل"], locksticker: ["قفل_استیکر","قفل_استیکرها"], unlocksticker: ["بازکردن_قفل_استیکر","رفع_قفل_استیکر"], lockgif: ["قفل_گیف"], unlockgif: ["بازکردن_قفل_گیف","رفع_قفل_گیف"],
+  lock: ["قفل"], unlock: ["بازکردن_قفل","رفع_قفل"], locksticker: ["قفل_استیکر","قفل_استیکرها"], unlocksticker: ["بازکردن_قفل_استیکر","رفع_قفل_استیکر"], lockgif: ["قفل_گیف"], unlockgif: ["بازکردن_قفل_گیف","رفع_قفل_گیف"], filtersticker: ["فیلتر_پک_استیکر"], unfiltersticker: ["حذف_فیلتر_پک_استیکر"], filtergif: ["فیلتر_گیف"], unfiltergif: ["حذف_فیلتر_گیف"],
   tag: ["لقب"], untag: ["حذف_لقب"], ban: ["بن","اخراج"], unban: ["آنبن","رفع_بن"], joke: ["جوک"], bio: ["بیو","بیوجنراتور"],
   vip: ["ویژه"], unvip: ["حذف_ویژه"], viplist: ["لیست_ویژه"],
   setwelcome: ["تنظیم_خوشامد"], setchannel: ["تنظیم_کانال"],
@@ -195,7 +195,7 @@ const COMMAND_ALIASES = {
   spin: ["چرخش","اسپین"], arena: ["آرنا","میدان"], panel: ["پنل","تنظیمات"], stats: ["آمار"], antispam: ["ضداسپم"], antiraid: ["ضدریل"], captcha: ["کپچا"], setlog: ["تنظیم_گزارش"], setrules: ["تنظیم_قوانین"], schedule: ["زمانبندی","زمان‌بندی"], locks: ["قفل‌ها"], warnsettings: ["تنظیم_اخطار"], setwelcomephoto: ["تنظیم_عکس_خوشامد"], link: ["لینک","لینک_گروه"], newlink: ["لینک_جدید"], groupinfo: ["اطلاعات_گروه","گروه"], admins: ["ادمین‌ها","مدیران"], members: ["اعضا","تعداد_اعضا"], rules: ["قوانین"], report: ["گزارش"], pin: ["سنجاق"], unpin: ["برداشتن_سنجاق"], purge: ["پاکسازی"], coin: ["سکه","شیر_یا_خط"], dice: ["تاس"], sumdice: ["مجموع_تاس","مجموع تاس"], cancelgame: ["لغو_بازی","لغوبازی"], "8ball": ["هشت_توپ"], leaderboard: ["برترین‌ها","فعال‌ترین‌ها"], quiz: ["سوال","مسابقه"], word: ["کلمه"], events: ["ایونت‌ها","روزشمار"]
 };
 const COMMANDS = new Set([
-  "start","help","post","publish","cancel","groups","mute","unmute","lock","unlock","locksticker","unlocksticker","lockgif","unlockgif","tag","untag","ban","unban","joke","bio","vip","unvip",
+  "start","help","post","publish","cancel","groups","mute","unmute","lock","unlock","locksticker","unlocksticker","lockgif","unlockgif","filtersticker","unfiltersticker","filtergif","unfiltergif","tag","untag","ban","unban","joke","bio","vip","unvip",
   "viplist","setwelcome","setchannel","setjoin","antilink","antiswear","welcome",
   "ping","price","dollar","market","warn","warnings","resetwarn","id","spin","panel","stats","antispam","antiraid","captcha","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","sumdice","cancelgame","8ball","leaderboard","quiz","word","arena","dump","html","size" ,"events"
 ]);
@@ -326,6 +326,7 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS nsfw_review_events (id INTEGER PRIMARY KEY AUTOINCREMENT,chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,user_id TEXT NOT NULL,category TEXT NOT NULL,confidence INTEGER NOT NULL,label TEXT NOT NULL,review_status TEXT NOT NULL DEFAULT 'pending',created_at INTEGER NOT NULL,UNIQUE(chat_id,message_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS nsfw_feedback_stats (chat_id TEXT NOT NULL,category TEXT NOT NULL,confirmed_count INTEGER NOT NULL DEFAULT 0,false_positive_count INTEGER NOT NULL DEFAULT 0,updated_at INTEGER NOT NULL,PRIMARY KEY(chat_id,category))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS vision_custom_prompts (id INTEGER PRIMARY KEY AUTOINCREMENT,chat_id TEXT NOT NULL,prompt TEXT NOT NULL,enabled INTEGER NOT NULL DEFAULT 1,created_by TEXT NOT NULL,created_at INTEGER NOT NULL)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS media_filters (chat_id TEXT NOT NULL,kind TEXT NOT NULL,filter_value TEXT NOT NULL,created_by TEXT NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(chat_id,kind,filter_value))"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS vision_custom_prompts_chat ON vision_custom_prompts(chat_id,enabled)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS nsfw_missed_events (chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,category TEXT NOT NULL,reported_by TEXT NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(chat_id,message_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS group_message_archive (chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,user_id TEXT,username TEXT,display_name TEXT NOT NULL DEFAULT '',sender_chat TEXT,message_date INTEGER NOT NULL,message_type TEXT NOT NULL,text_content TEXT NOT NULL DEFAULT '',caption TEXT NOT NULL DEFAULT '',reply_to_message_id INTEGER,media_json TEXT,entities_json TEXT,PRIMARY KEY(chat_id,message_id))"),
@@ -2220,7 +2221,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
   const args = cleanArgs ? cleanArgs.split(/\s+/) : [];
   const u = await commandTarget(env, msg);
   const adminCommands = new Set([
-    "dump","size","mute","unmute","lock","unlock","locksticker","unlocksticker","lockgif","unlockgif","settimer","tag","untag","ban","unban","vip","unvip","viplist",
+    "dump","size","mute","unmute","lock","unlock","locksticker","unlocksticker","lockgif","unlockgif","filtersticker","unfiltersticker","filtergif","unfiltergif","settimer","tag","untag","ban","unban","vip","unvip","viplist",
     "warn","warnings","resetwarn","setwelcome","setchannel","setjoin","antilink","antiswear","welcome","panel","stats","leaderboard","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains", "setwelcomephoto","link","newlink","pin","unpin","purge","dice"
   ]);
   if (adminCommands.has(cmd.name) && !(await requireAdmin(env, msg))) return;
@@ -2342,6 +2343,31 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       await tg(env, "setChatPermissions", { chat_id: chatId, permissions: cfg.locks });
       await audit(env,chatId,"همه ارسال‌ها در گروه قفل شد.");
       return reply( "گروه قفل شد.");
+    case "filtersticker": {
+      const target=msg.reply_to_message?.sticker;
+      if(!target) return reply("برای فیلتر یک پک، روی یکی از استیکرهای همان پک ریپلای کن و /filtersticker را بفرست.");
+      if(!target.set_name) return reply("این استیکر عضو پک عمومیِ قابل‌شناسایی نیست؛ نمی‌توان کل پک را با آن فیلتر کرد.");
+      await env.DB.prepare("INSERT OR IGNORE INTO media_filters(chat_id,kind,filter_value,created_by,created_at) VALUES(?,?,?,?,?)").bind(String(chatId),"sticker_pack",target.set_name,String(msg.from.id),Math.floor(Date.now()/1000)).run();
+      return reply("پک استیکر فیلتر شد.");
+    }
+    case "unfiltersticker": {
+      const target=msg.reply_to_message?.sticker;
+      if(!target?.set_name) return reply("برای حذف فیلتر، روی یکی از استیکرهای همان پک ریپلای کن و /unfiltersticker را بفرست.");
+      const result=await env.DB.prepare("DELETE FROM media_filters WHERE chat_id=? AND kind='sticker_pack' AND filter_value=?").bind(String(chatId),target.set_name).run();
+      return reply(Number(result.meta?.changes||0) ? "فیلتر این پک حذف شد." : "این پک در فهرست فیلترها نبود.");
+    }
+    case "filtergif": {
+      const target=msg.reply_to_message?.animation;
+      if(!target?.file_unique_id) return reply("برای فیلتر یک گیف مشخص، روی همان گیف ریپلای کن و /filtergif را بفرست.");
+      await env.DB.prepare("INSERT OR IGNORE INTO media_filters(chat_id,kind,filter_value,created_by,created_at) VALUES(?,?,?,?,?)").bind(String(chatId),"gif",target.file_unique_id,String(msg.from.id),Math.floor(Date.now()/1000)).run();
+      return reply("این GIF فیلتر شد.");
+    }
+    case "unfiltergif": {
+      const target=msg.reply_to_message?.animation;
+      if(!target?.file_unique_id) return reply("برای حذف فیلتر، روی همان گیف ریپلای کن و /unfiltergif را بفرست.");
+      const result=await env.DB.prepare("DELETE FROM media_filters WHERE chat_id=? AND kind='gif' AND filter_value=?").bind(String(chatId),target.file_unique_id).run();
+      return reply(Number(result.meta?.changes||0) ? "فیلتر این GIF حذف شد." : "این GIF در فهرست فیلترها نبود.");
+    }
     case "locksticker":
       cfg.lock_stickers = true;
       await saveConfig(env,chatId,cfg);
@@ -3685,6 +3711,14 @@ async function moderate(env, ctx, msg) {
     if (await isAdmin(env, chatId, user.id)) return;
   } catch { return; }
 
+  if (msg.sticker?.set_name) {
+    const blockedPack=await env.DB.prepare("SELECT 1 AS blocked FROM media_filters WHERE chat_id=? AND kind='sticker_pack' AND filter_value=? LIMIT 1").bind(String(chatId),msg.sticker.set_name).first();
+    if(blockedPack) { try { await tg(env,"deleteMessage",{chat_id:chatId,message_id:msg.message_id}); } catch(e) { console.log("filtered sticker pack delete error",e?.message||String(e)); } return; }
+  }
+  if (msg.animation?.file_unique_id) {
+    const blockedGif=await env.DB.prepare("SELECT 1 AS blocked FROM media_filters WHERE chat_id=? AND kind='gif' AND filter_value=? LIMIT 1").bind(String(chatId),msg.animation.file_unique_id).first();
+    if(blockedGif) { try { await tg(env,"deleteMessage",{chat_id:chatId,message_id:msg.message_id}); } catch(e) { console.log("filtered GIF delete error",e?.message||String(e)); } return; }
+  }
   if (cfg.lock_stickers === true && msg.sticker) {
     try { await tg(env,"deleteMessage",{chat_id:chatId,message_id:msg.message_id}); }
     catch(e) { console.log("locked sticker delete error",e?.message||String(e)); }
