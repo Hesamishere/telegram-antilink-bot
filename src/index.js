@@ -2287,7 +2287,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       if (!msg.from || !isSuperuser(msg.from.id)) return reply("⛔ فقط Owner و Sudo می‌توانند ادمین ربات تعیین کنند.");
       const rawId = String(args[0] || "").trim();
       const target = u?.id ? String(u.id) : rawId;
-      if (!/^\\d{5,20}$/.test(target)) return reply("شناسه عددی کاربر را وارد کن یا روی پیام او ریپلای کن.\nمثال: /setbotadmin 123456789");
+      if (!/^\d{5,20}$/.test(target)) return reply("شناسه عددی کاربر را وارد کن یا روی پیام او ریپلای کن.\nمثال: /setbotadmin 123456789");
       if (SUPERUSER_IDS.has(target)) return reply("این کاربر از قبل Owner/Sudo است و نیازی به Bot Admin ندارد.");
       if (target === String(msg.from.id)) return reply("نمی‌توانی خودت را از طریق این دستور مدیریت کنی.");
       if (cmd.name === "setbotadmin") {
