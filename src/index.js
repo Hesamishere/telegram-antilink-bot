@@ -1053,7 +1053,7 @@ async function trackModeration(env,chatId,user,kind,active=true,reason=null,expi
 async function moderationListText(env,chatId,kind){const labels={mute:"سکوت‌شده‌ها",restriction:"محدودیت‌ها",ban:"بن‌شده‌ها"},r=await env.DB.prepare("SELECT user_id,username,first_name,last_name,reason,expires_at FROM moderation_records WHERE chat_id=? AND kind=? AND active=1 ORDER BY updated_at DESC LIMIT 50").bind(String(chatId),kind).all(),lines=["📋 <b>"+labels[kind]+"</b>"];if(!r.results?.length)lines.push("فعلاً مورد فعالی در این فهرست ثبت نشده است.");for(const u of r.results||[]){const name=[u.first_name,u.last_name].filter(Boolean).join(" ")||u.username||"عضو گروه";lines.push("• <a href=\"tg://user?id="+escapeHtml(u.user_id)+"\">"+escapeHtml(name)+"</a>"+(u.username?" (@"+escapeHtml(u.username)+")":"")+(u.reason?"\n  دلیل: "+escapeHtml(u.reason):"")+(u.expires_at?"\n  پایان: "+new Date(Number(u.expires_at)*1000).toLocaleString("fa-IR"):""));}return lines.join("\n");}
 async function manageGroupsKeyboard(env,userId){const r=await env.DB.prepare("SELECT chat_id FROM known_groups UNION SELECT chat_id FROM group_users WHERE user_id=? LIMIT 200").bind(String(userId)).all(),k=[];for(const x of r.results||[])try{if(await isAdmin(env,x.chat_id,userId)){const c=await tg(env,"getChat",{chat_id:x.chat_id});k.push([{text:"🛠 "+String(c.title||c.username||x.chat_id).slice(0,55),callback_data:"mg:"+x.chat_id}]);}}catch{}k.push([{text:"⬅️ بازگشت",callback_data:"menu:home"}]);return k;}
 async function groupManagementKeyboard(env,id,userId){if(!(await isAdmin(env,id,userId)))return null;let title=String(id);try{const c=await tg(env,"getChat",{chat_id:id});title=c.title||title;}catch{}return{title,keyboard:[[{text:"🔇 لیست سکوت‌شده‌ها",callback_data:"ml:"+id+":mute"}],[{text:"🚧 لیست محدودیت‌ها",callback_data:"ml:"+id+":restriction"}],[{text:"⛔ لیست بن‌ها",callback_data:"ml:"+id+":ban"}],[{text:"ℹ️ اطلاعات گروه",callback_data:"mginfo:"+id}],[{text:"👮 فهرست ادمین‌ها",callback_data:"mgadmins:"+id}],[{text:"⚙️ راهنمای تنظیمات",callback_data:"mgpanel:"+id}],[{text:"📊 آمار گروه",callback_data:"mgstats:"+id}],[{text:"⬅️ بازگشت به گروه‌ها",callback_data:"menu:managegroups"}]]};}
-function fullHelpText(){return "📖 <b>راهنمای کامل آنتی‌لینک</b>\n\n<b>عمومی</b>\n/start /شروع — شروع · /help /راهنما — راهنما · /id /شناسه — اطلاعات کاربر (ریپلای برای دیگران) · /ping /پینگ — پینگ\n/joke /جوک — جوک · /bio /بیو — بیو جنراتور · /spin /چرخش — ساخت گردونه تعاملی · /arena /آرنا — ساخت Arena زنده؛ پلیرها را تنظیم کن و اعضا حرکت توپ را زنده ببینند · /price /قیمت /dollar /دلار — قیمت ارزها به تومان و دلار؛ /price all فهرست دلاری همه ارزها (Gram نام قدیمی TON است) · /coin /سکه — شیر یا خط · /dice /تاس — تاس · /8ball /هشت_توپ — پاسخ شانسی · /quiz — سؤال گروهی · /word — حدس کلمه · /leaderboard — رتبه‌بندی فعالیت\n\n<b>مدیریت اعضا (ادمین)</b>\n/mute /سکوت — سکوت دلخواه (ریپلای؛ 1m، 30m، 2h، 1d، forever) · /unmute /رفع_سکوت — رفع سکوت · /ban /بن — بن (ریپلای) · /unban /آنبن — دکمه آنبن\n/warn /اخطار · /warnings /اخطارها · /resetwarn /پاک_اخطار — همگی با ریپلای · /tag /لقب — تگ عضو · /untag /حذف_لقب · /vip /ویژه · /unvip /حذف_ویژه · /viplist /لیست_ویژه\n\n<b>امنیت و تنظیمات</b>\n/panel /پنل · /locks /قفل‌ها · /lock /قفل · /unlock /بازکردن_قفل · /locksticker /قفل_استیکر · /unlocksticker /بازکردن_قفل_استیکر · /lockgif /قفل_گیف · /unlockgif /بازکردن_قفل_گیف · /set timer 5m یا 2h — بازی سکوت · /antilink /ضدلینک روشن|خاموش · /antiswear /ضدفحش روشن|خاموش · /antispam /ضداسپم · /antiraid /ضدریل · /captcha /کپچا · /antiforward · /antiphishing · /antibot · /autodelete · /dailyreport · /nsfw on|off · /nsfw sensitivity 25|50|75|100 (حساسیت بررسی عکس) · /antiforward · /antiphishing · /antibot · /autodelete · /dailyreport\n/welcome /خوشامد روشن|خاموش · /setwelcome /تنظیم_خوشامد متن · /setwelcomephoto /تنظیم_عکس_خوشامد · /allowdomain example.com · /removedomain example.com · /domains · /setrules /تنظیم_قوانین · /rules /قوانین · /setchannel /تنظیم_کانال @کانال یا off · /setlog /تنظیم_گزارش · /schedule /زمانبندی\n\n<b>ابزارهای گروه</b>\n/groupinfo /اطلاعات_گروه · /admins /ادمین‌ها · /members /اعضا · /link /لینک · /newlink /لینک_جدید · /report /گزارش · /pin /سنجاق · /unpin /برداشتن_سنجاق · /purge /پاکسازی · /stats /آمار · /html — خروجی HTML پیام با ریپلای\n\n<b>انتشار پست</b>\nدر پیوی /post یا /ارسال را بزن، مقصد را انتخاب کن و سپس متن یا فایل را بفرست.\n\nدستورها فارسی و انگلیسی‌اند. برای انتخاب کاربر روی پیام او ریپلای کن یا منشنش کن. بعضی قابلیت‌ها به دسترسی ادمین ربات نیاز دارند.";}
+function fullHelpText(){return "📖 <b>راهنمای کامل آنتی‌لینک</b>\n\n<b>عمومی</b>\n/start /شروع — شروع · /help /راهنما — راهنما · /id /شناسه — اطلاعات کاربر (ریپلای برای دیگران) · /ping /پینگ — پینگ\n/joke /جوک — جوک · /bio /بیو — بیو جنراتور · /spin /چرخش — ساخت گردونه تعاملی · /arena /آرنا — ساخت Arena زنده؛ پلیرها را تنظیم کن و اعضا حرکت توپ را زنده ببینند · /price /قیمت /dollar /دلار — قیمت ارزها به تومان و دلار؛ /price all فهرست دلاری همه ارزها (Gram نام قدیمی TON است) · /coin /سکه — شیر یا خط · /dice /تاس — تاس · /8ball /هشت_توپ — پاسخ شانسی · /quiz — سؤال گروهی · /word — حدس کلمه · /leaderboard — رتبه‌بندی فعالیت\n\n<b>مدیریت اعضا (ادمین)</b>\n/mute /سکوت — سکوت دلخواه (ریپلای؛ 1m، 30m، 2h، 1d، forever) · /unmute /رفع_سکوت — رفع سکوت · /ban /بن — بن (ریپلای) · /unban /آنبن — دکمه آنبن\n/warn /اخطار · /warnings /اخطارها · /resetwarn /پاک_اخطار — همگی با ریپلای · /tag /لقب — تگ عضو · /untag /حذف_لقب · /vip /ویژه · /unvip /حذف_ویژه · /viplist /لیست_ویژه\n\n<b>امنیت و تنظیمات</b>\n/panel /پنل · /locks /قفل‌ها · /lock /قفل · /unlock /بازکردن_قفل · /locksticker /قفل_استیکر · /unlocksticker /بازکردن_قفل_استیکر · /lockgif /قفل_گیف · /unlockgif /بازکردن_قفل_گیف · /set timer 5m یا 2h — بازی سکوت · /antilink /ضدلینک روشن|خاموش · /antiswear /ضدفحش روشن|خاموش · /antispam /ضداسپم · /antiraid /ضدریل · /captcha /کپچا · /antiforward · /antiphishing · /antibot · /autodelete · /dailyreport · /nsfw on|off · /nsfw sensitivity 25|50|75|100 (حساسیت بررسی عکس) · /antiforward · /antiphishing · /antibot · /autodelete · /dailyreport\n/welcome /خوشامد روشن|خاموش · /setwelcome /تنظیم_خوشامد متن · /setwelcomephoto /تنظیم_عکس_خوشامد · /allowdomain example.com · /removedomain example.com · /domains · /setrules /تنظیم_قوانین · /rules /قوانین · /setchannel /تنظیم_کانال @کانال یا off · /setlog /تنظیم_گزارش · /schedule /زمانبندی\n\n<b>ابزارهای گروه</b>\n/groupinfo /اطلاعات_گروه · /admins /ادمین‌ها · /members /اعضا · /link /لینک · /newlink /لینک_جدید · /report /گزارش · /pin /سنجاق · /unpin /برداشتن_سنجاق · /purge /پاکسازی · /stats /آمار · /html — خروجی HTML پیام با ریپلای\n\n<b>انتشار پست</b>\nدر گروه متصل به کانال، روی پیام موردنظر ریپلای کن و /post بزن تا همان پیام با رسانه و قالب‌بندی در کانال منتشر شود؛ یا /post متن را بفرست.\n\nدستورها فارسی و انگلیسی‌اند. برای انتخاب کاربر روی پیام او ریپلای کن یا منشنش کن. بعضی قابلیت‌ها به دسترسی ادمین ربات نیاز دارند.";}
 async function ensureQuizTables(env) {
   await env.DB.batch([
     env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_sessions (id TEXT PRIMARY KEY,chat_id TEXT NOT NULL,host_id TEXT NOT NULL,host_name TEXT NOT NULL,total_questions INTEGER NOT NULL,question_ids TEXT NOT NULL,current_round INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'active',created_at INTEGER NOT NULL)"),
@@ -2270,7 +2270,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
   const u = await commandTarget(env, msg);
   const adminCommands = new Set([
     "dump","size","mute","unmute","lock","unlock","locksticker","unlocksticker","lockgif","unlockgif","filtersticker","unfiltersticker","filtergif","unfiltergif","settimer","tag","untag","ban","unban","vip","unvip","viplist",
-    "warn","warnings","resetwarn","setwelcome","setchannel","setjoin","antilink","antiswear","welcome","panel","stats","leaderboard","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains", "setwelcomephoto","link","newlink","pin","unpin","purge","dice"
+    "warn","warnings","resetwarn","setwelcome","setchannel","setjoin","antilink","antiswear","welcome","panel","stats","leaderboard","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains", "setwelcomephoto","link","newlink","pin","unpin","purge","dice","post"
   ]);
   if (adminCommands.has(cmd.name) && !(await requireAdmin(env, msg))) return;
 
@@ -2303,6 +2303,34 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
         if (game.channel_id) try { await send(env,game.channel_id,"✖️ بازی مجموع تاس در گروه لغو شد."); } catch {}
       }
       return reply(cancelled ? "✖️ تعداد "+cancelled+" بازی لغو شد." : "ℹ️ بازی فعالی برای لغو باقی نمانده است.");
+    }
+    case "post": {
+      if (!["group","supergroup"].includes(msg.chat.type)) return reply("این دستور را داخل گروه متصل به کانال اجرا کن.");
+      if (!cfg.channel) return reply("برای این گروه هنوز کانالی تنظیم نشده. ابتدا از پنل گروه، بخش «کانال متصل» را تنظیم کن.");
+      let botMember;
+      try { botMember = await tg(env,"getChatMember",{chat_id:cfg.channel,user_id:(await tg(env,"getMe")).id}); }
+      catch(e) { return reply("دسترسی ربات به کانال بررسی نشد: "+escapeHtml(e?.message||"خطای تلگرام")); }
+      if (!["administrator","creator"].includes(botMember.status) || botMember.can_post_messages === false) {
+        return reply("ربات باید در کانال متصل ادمین و دارای مجوز انتشار پیام باشد.");
+      }
+      try {
+        if (msg.reply_to_message) {
+          const copied = await tg(env,"copyMessage",{
+            chat_id:cfg.channel,
+            from_chat_id:chatId,
+            message_id:msg.reply_to_message.message_id
+          });
+          return reply("پست با موفقیت در کانال منتشر شد. پیام کانال: "+copied.message_id);
+        }
+        if (cleanArgs.trim()) {
+          const published = await tg(env,"sendMessage",{chat_id:cfg.channel,text:cleanArgs.trim()});
+          return reply("پست با موفقیت در کانال منتشر شد. پیام کانال: "+published.message_id);
+        }
+        return reply("برای انتشار، روی پیام موردنظر ریپلای کن و /post بزن؛ یا متن را مستقیم بنویس:\n/post متن پست");
+      } catch(e) {
+        console.log("group channel post error",e?.message||String(e));
+        return reply("انتشار پست ناموفق بود: "+escapeHtml(e?.description||e?.message||"خطای تلگرام"));
+      }
     }
     case "html": {
       const target=msg.reply_to_message;
