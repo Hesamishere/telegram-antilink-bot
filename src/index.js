@@ -135,7 +135,7 @@ function responseEmoji(text) {
 }
 async function send(env, chatId, text, extra = {}) {
   const message = String(text ?? "");
-  const hasEmoji = /\\p{Extended_Pictographic}/u.test(message);
+  const hasEmoji = /\p{Extended_Pictographic}/u.test(message);
   const decoratedText = !message.trim() || hasEmoji ? text : responseEmoji(message) + " " + message;
   return tg(env, "sendMessage", { chat_id: chatId, text: decoratedText, ...extra });
 }
