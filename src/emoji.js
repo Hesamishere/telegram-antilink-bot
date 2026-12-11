@@ -160,7 +160,7 @@ function colorizeInlineKeyboard(payload) {
         if (/بستن/u.test(label) || callback === "menu:close" || callback === "p:close") {
           return { ...withBackSign, style: "danger" };
         }
-        if (callback.startsWith("p:folder:")) return { ...withBackSign, style: "primary" };
+        if (callback === "p:home" || callback.startsWith("p:folder:")) return { ...withBackSign, style: "primary" };
         if (destructiveCallback.test(callback) || destructiveLabel.test(label)) {
           return { ...withBackSign, style: "danger" };
         }
