@@ -769,16 +769,16 @@ function messageTextAsHtml(message) {
     const active=valid.filter(e=>e.offset<=start&&e.offset+e.length>=end)
       .sort((x,y)=>x.offset-y.offset||(y.length-x.length));
     const tags=active.map(tagFor).filter(Boolean);
-    let part=escapeHtml(text.slice(start,end)).replace(/\\r?\\n/g,"<br>");
+    let part=escapeHtml(text.slice(start,end)).replace(/\\r?\n/g,"<br>");
     for(let j=tags.length-1;j>=0;j--) part=tags[j].open+part+tags[j].close;
     body+=part;
   }
   const ids=custom.map(e=>String(e.custom_emoji_id));
-  const jsText="const messageText = "+JSON.stringify(text)+";\\n\\n"+
-    "await fetch('https://api.telegram.org/bot' + BOT_TOKEN + '/sendMessage', {\\n"+
-    "  method: 'POST',\\n  headers: { 'Content-Type': 'application/json' },\\n"+
-    "  body: JSON.stringify({\\n    chat_id: CHAT_ID,\\n"+
-    "    text: "+JSON.stringify(body)+",\\n    parse_mode: 'HTML'\\n  })\\n});";
+  const jsText="const messageText = "+JSON.stringify(text)+";\n\n"+
+    "await fetch('https://api.telegram.org/bot' + BOT_TOKEN + '/sendMessage', {\n"+
+    "  method: 'POST',\n  headers: { 'Content-Type': 'application/json' },\n"+
+    "  body: JSON.stringify({\n    chat_id: CHAT_ID,\n"+
+    "    text: "+JSON.stringify(body)+",\n    parse_mode: 'HTML'\n  })\n});";
   const payload=JSON.stringify({chat_id:"CHAT_ID",text:body,parse_mode:"HTML"},null,2);
   const section=(title,code)=>'<section><h2>'+title+'</h2><pre><code>'+escapeHtml(code)+'</code></pre></section>';
   const idList=ids.length?'<section><h2>Custom Emoji IDs</h2><ul>'+ids.map(id=>'<li><code>'+escapeHtml(id)+'</code></li>').join("")+'</ul></section>':"";
@@ -1025,13 +1025,13 @@ function requiredJoinChannels(cfg) {
 async function setRequiredJoinChannel(env,chatId,input) {
   const raw=String(input||"").trim(),cfg=await config(env,chatId);
   if(raw.toLowerCase()==="off"||raw==="خاموش") { delete cfg.required_channels; delete cfg.required_channel; delete cfg.required_channel_link; delete cfg.required_channel_username; delete cfg.required_channel_title; await saveConfig(env,chatId,cfg); return "عضویت اجباری برای این گروه خاموش شد."; }
-  const refs=[...new Set(raw.split(/[\\n,;]+/).map(x=>x.trim()).filter(Boolean))];
+  const refs=[...new Set(raw.split(/[\n,;]+/).map(x=>x.trim()).filter(Boolean))];
   if(!refs.length) return "حداقل یک آیدی یا لینک کانال بفرست؛ هر کانال در یک خط.";
   if(refs.length>10) return "حداکثر ۱۰ کانال قابل ثبت است.";
   const me=await tg(env,"getMe",{}),channels=[];
   for(const ref of refs) {
     let channelRef=ref;
-    if(/^https?:\\/\\/t\\.me\\//i.test(ref)) channelRef="@"+ref.slice(ref.indexOf("t.me/")+5).split(/[/?#]/)[0];
+    if(/^https?:\/\/t\.me\//i.test(ref)) channelRef="@"+ref.slice(ref.indexOf("t.me/")+5).split(/[/?#]/)[0];
     const pub=channelRef.startsWith("@")&&channelRef.slice(1).length>=5&&/^[A-Za-z0-9_]+$/.test(channelRef.slice(1)),priv=channelRef.startsWith("-100")&&Number.isFinite(Number(channelRef));
     if(!pub&&!priv) return "شناسه یا لینک نامعتبر است: <code>"+escapeHtml(ref)+"</code>";
     try {
@@ -1044,7 +1044,7 @@ async function setRequiredJoinChannel(env,chatId,input) {
   }
   cfg.required_channels=channels; cfg.required_channel=channels[0].id; cfg.required_channel_username=channels[0].username; cfg.required_channel_title=channels[0].title; cfg.required_channel_link=channels[0].link;
   await saveConfig(env,chatId,cfg);
-  return "عضویت اجباری برای "+channels.length+" کانال ذخیره شد.\\n"+channels.map((c,i)=>(i+1)+". <b>"+escapeHtml(c.title)+"</b>").join("\\n")+"\\nعضویت در همهٔ کانال‌ها الزامی است.";
+  return "عضویت اجباری برای "+channels.length+" کانال ذخیره شد.\n"+channels.map((c,i)=>(i+1)+". <b>"+escapeHtml(c.title)+"</b>").join("\n")+"\nعضویت در همهٔ کانال‌ها الزامی است.";
 }
 async function showStats(env,chatId,reply) {
   return reply(await buildGroupStatsText(env,chatId,"day"),{parse_mode:"HTML",reply_markup:statsKeyboard("day")});
@@ -1483,7 +1483,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       if(action==="add") {
         await env.DB.prepare("INSERT INTO auto_response_pending(chat_id,user_id,stage,trigger_word,prompt_message_id,created_at) VALUES(?,?,?,NULL,?,?) ON CONFLICT(chat_id,user_id) DO UPDATE SET stage=excluded.stage,trigger_word=NULL,prompt_message_id=excluded.prompt_message_id,created_at=excluded.created_at")
           .bind(String(chatId),String(q.from.id),"keyword",String(q.message.message_id),Math.floor(Date.now()/1000)).run();
-        await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"ثبت پاسخ خودکار\\n\\nکلمهٔ محرک را در Reply همین پیام بفرست. بعد از آن، متن یا مدیای پاسخ را هم در Reply همین پیام ارسال کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"لغو ثبت",callback_data:"ar:cancel",style:"danger"}]]}});
+        await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"ثبت پاسخ خودکار\n\nکلمهٔ محرک را در Reply همین پیام بفرست. بعد از آن، متن یا مدیای پاسخ را هم در Reply همین پیام ارسال کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"لغو ثبت",callback_data:"ar:cancel",style:"danger"}]]}});
         await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
         return true;
       }
@@ -1582,8 +1582,8 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       return true;
     } else if(data==="p:join:home") {
       const channels=requiredJoinChannels(cfg),active=channels.length>0;
-      const channelLines=channels.length?channels.map((c,i)=>(i+1)+". <b>"+escapeHtml(c.title||c.username||c.id)+"</b>\\n"+(c.link?escapeHtml(c.link):"لینک ثبت نشده")).join("\\n"):"کانالی ثبت نشده است.";
-      const body="📢 <b>عضویت اجباری</b>\\n\\nوضعیت: <b>"+(active?"🟢 فعال":"⚪ غیرفعال")+"</b>\\n<b>کانال‌های الزامی ("+channels.length+"):</b>\\n"+channelLines+"\\n\\n<blockquote>عضویت در تمام کانال‌ها الزامی است. هر کانال را در یک خط وارد کن؛ حداکثر ۱۰ کانال.</blockquote>";
+      const channelLines=channels.length?channels.map((c,i)=>(i+1)+". <b>"+escapeHtml(c.title||c.username||c.id)+"</b>\n"+(c.link?escapeHtml(c.link):"لینک ثبت نشده")).join("\n"):"کانالی ثبت نشده است.";
+      const body="📢 <b>عضویت اجباری</b>\n\nوضعیت: <b>"+(active?"🟢 فعال":"⚪ غیرفعال")+"</b>\n<b>کانال‌های الزامی ("+channels.length+"):</b>\n"+channelLines+"\n\n<blockquote>عضویت در تمام کانال‌ها الزامی است. هر کانال را در یک خط وارد کن؛ حداکثر ۱۰ کانال.</blockquote>";
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:body,parse_mode:"HTML",reply_markup:{inline_keyboard:[
         [{text:"➕ تنظیم کانال‌ها",callback_data:"p:join:set"}],
         ...(active?[[{text:"🧪 بررسی دسترسی کانال‌ها",callback_data:"p:join:check"}],[{text:"خاموش‌کردن عضویت اجباری",callback_data:"p:join:off",style:"danger"}]]:[]),
@@ -1591,7 +1591,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       ]}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="p:join:set") {
-      await promptInPanel(env,q,"required_join","تنظیم کانال‌های عضویت اجباری\\n\\nآیدی یا لینک هر کانال را در یک خط بفرست.\\nمثال:\\n<code>@ChannelOne\\n@ChannelTwo</code>\\nحداکثر ۱۰ کانال؛ ربات باید در همه ادمین باشد. فهرست جدید جایگزین قبلی می‌شود.");
+      await promptInPanel(env,q,"required_join","تنظیم کانال‌های عضویت اجباری\n\nآیدی یا لینک هر کانال را در یک خط بفرست.\nمثال:\n<code>@ChannelOne\n@ChannelTwo</code>\nحداکثر ۱۰ کانال؛ ربات باید در همه ادمین باشد. فهرست جدید جایگزین قبلی می‌شود.");
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="p:join:check") {
       const channels=requiredJoinChannels(cfg);
@@ -4142,7 +4142,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if(msg.from && !msg.from.is_bot && !msg.new_chat_members && !msg.left_chat_member) {
     const groupCfg=await config(env,msg.chat.id);
     const requiredChannels=requiredJoinChannels(groupCfg);
-    if(requiredChannels.length&&!(await isAdmin(env,msg.chat.id,msg.from.id))){try{const missing=[];for(const c of requiredChannels){const m=await tg(env,"getChatMember",{chat_id:c.id,user_id:msg.from.id});const joined=["member","administrator","creator"].includes(m.status)||(m.status==="restricted"&&m.is_member===true);if(!joined)missing.push(c);}if(missing.length){try{await tg(env,"deleteMessage",{chat_id:msg.chat.id,message_id:msg.message_id});}catch{}await send(env,msg.chat.id,"📢 برای ارسال پیام، ابتدا عضو همهٔ کانال‌های زیر شو:\\n"+missing.map(c=>"• <b>"+escapeHtml(c.title||"کانال")+"</b>").join("\\n"),{parse_mode:"HTML",reply_markup:{inline_keyboard:[...missing.filter(c=>c.link).map(c=>[{text:"عضویت در "+String(c.title||"کانال").slice(0,35),url:c.link}]),[{text:"✅ عضو شدم؛ بررسی کن",callback_data:"rj:"+msg.from.id}]]}});return;}}catch(e){console.log("required join check error",e?.message||String(e));}}
+    if(requiredChannels.length&&!(await isAdmin(env,msg.chat.id,msg.from.id))){try{const missing=[];for(const c of requiredChannels){const m=await tg(env,"getChatMember",{chat_id:c.id,user_id:msg.from.id});const joined=["member","administrator","creator"].includes(m.status)||(m.status==="restricted"&&m.is_member===true);if(!joined)missing.push(c);}if(missing.length){try{await tg(env,"deleteMessage",{chat_id:msg.chat.id,message_id:msg.message_id});}catch{}await send(env,msg.chat.id,"📢 برای ارسال پیام، ابتدا عضو همهٔ کانال‌های زیر شو:\n"+missing.map(c=>"• <b>"+escapeHtml(c.title||"کانال")+"</b>").join("\n"),{parse_mode:"HTML",reply_markup:{inline_keyboard:[...missing.filter(c=>c.link).map(c=>[{text:"عضویت در "+String(c.title||"کانال").slice(0,35),url:c.link}]),[{text:"✅ عضو شدم؛ بررسی کن",callback_data:"rj:"+msg.from.id}]]}});return;}}catch(e){console.log("required join check error",e?.message||String(e));}}
     }
   }
   if(msg.from && !msg.from.is_bot && commandOf(msg.text||"")?.name!=="settimer") {
