@@ -87,10 +87,10 @@ const HELP =
   "<code>/casino stop</code> ← توقف بازی\n\n" +
   "اگه عدد ننویسی، فقط یک برنده داریم.";
 
-async function startGame(env, msg, rest) {
+async function startGame(env, msg, rest, channelHost = false) {
   const chatId = msg.chat.id;
   const anonymousGroupAdmin = msg.sender_chat && String(msg.sender_chat.id) === String(chatId);
-  if (ADMIN_ONLY && !anonymousGroupAdmin && !(await isGroupAdmin(env, chatId, msg.from.id))) {
+  if (ADMIN_ONLY && !channelHost && !anonymousGroupAdmin && !(await isGroupAdmin(env, chatId, msg.from.id))) {
     return send(env, chatId, "🔒 فقط ادمین‌ها می‌تونن مسابقه بسازن.", msg.message_id);
   }
   const parts = String(rest || "").trim().split(/\s+/).filter(Boolean);
@@ -139,10 +139,10 @@ async function startGame(env, msg, rest) {
     .bind(String(chatId)).run();
   await env.DB.prepare(
     "INSERT INTO slot_games(chat_id,target,max_winners,creator_id,creator_name,start_date) VALUES(?,?,?,?,?,?)"
-  ).bind(String(chatId), target, max, anonymousGroupAdmin ? "0" : String(msg.from.id), anonymousGroupAdmin ? (msg.chat.title || "ادمین ناشناس گروه") : fullName(msg.from), msg.date).run();
+  ).bind(String(chatId), target, max, channelHost || anonymousGroupAdmin ? "0" : String(msg.from.id), channelHost ? "کانال متصل" : anonymousGroupAdmin ? (msg.chat.title || "ادمین ناشناس گروه") : fullName(msg.from), msg.date).run();
   const label = target === "all" ? "هر ست کامل" : `ست کامل ${NAMES[target]}`;
   const started = await send(env, chatId,
-    `✨ <b>مسابقه‌ی اسلات شروع شد!</b> ✨\n\n🎯 هدف: ${label}\n🏆 ظرفیت برنده‌ها: <b>${faNum(max)} نفر</b>\n👤 برگزارکننده: ${mentionById(anonymousGroupAdmin ? "0" : msg.from.id, anonymousGroupAdmin ? (msg.chat.title || "ادمین ناشناس گروه") : fullName(msg.from))}\n\nایموجی 🎰 رو بفرست و شانستو امتحان کن! 🍀`
+    `✨ <b>مسابقه‌ی اسلات شروع شد!</b> ✨\n\n🎯 هدف: ${label}\n🏆 ظرفیت برنده‌ها: <b>${faNum(max)} نفر</b>\n👤 برگزارکننده: ${mentionById(channelHost || anonymousGroupAdmin ? "0" : msg.from.id, channelHost ? "کانال متصل" : anonymousGroupAdmin ? (msg.chat.title || "ادمین ناشناس گروه") : fullName(msg.from))}\n\nایموجی 🎰 رو بفرست و شانستو امتحان کن! 🍀`
   );
   try { await tg(env, "pinChatMessage", { chat_id: chatId, message_id: started.message_id, disable_notification: true }); }
   catch (error) { console.log("pin slot game failed", error?.message || String(error)); }
@@ -191,6 +191,18 @@ async function handleDice(env, msg) {
   );
   try { await tg(env, "pinChatMessage", { chat_id: msg.chat.id, message_id: finalMessage.message_id, disable_notification: true }); }
   catch (error) { console.log("pin slot final result failed", error?.message || String(error)); }
+}
+
+
+export async function startChannelSlotGame(env, post, groupId, rest) {
+  await ensureTables(env);
+  const synthetic = {
+    chat: { id: Number(groupId), type: "supergroup", title: "گروه متصل" },
+    from: { id: 0, first_name: "کانال متصل" },
+    date: Number(post.date || Math.floor(Date.now() / 1000)),
+    text: post.text || post.caption || "",
+  };
+  return startGame(env, synthetic, rest, true);
 }
 
 export async function handleSlotUpdate(env, msg, updateId) {
