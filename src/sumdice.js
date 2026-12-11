@@ -29,7 +29,7 @@ export async function startSumDiceGame(env,msg,target,count){
  await create(env,msg.chat.id,null,msg.from,target,count);
 }
 export async function startSumDiceChannelGame(env,post,groupId,rawArgs){
- const a=String(rawArgs||"").trim().split(/\\s+/).filter(Boolean);
+ const a=String(rawArgs||"").trim().split(/\s+/).filter(Boolean);
  // Accept both /مجموع_تاس @username 5 and /مجموع_تاس 5 @username.
  const usernameToken=a.find(x=>/^@[A-Za-z0-9_]{5,32}$/.test(x));
  const countToken=a.find(x=>x!==usernameToken);
