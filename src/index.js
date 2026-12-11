@@ -2173,9 +2173,9 @@ async function applyWarningPolicy(env,chatId,user,count) {
   }
   return "اخطار "+count+"/"+longAt;
 }
-async function warnAndDelete(env,ctx,chatId,user,reason,markup,feature=null) {
+async function warnAndDelete(env,ctx,chatId,user,reason,markup,feature=null,configuredAction=null) {
   const cfg=await config(env,chatId);
-  const action=feature?cfg["punish_"+feature]||"warn":"warn";
+  const action=configuredAction|| (feature?cfg["punish_"+feature]||"warn":"warn");
   const now=Math.floor(Date.now()/1000);
   if(action==="delete") { await audit(env,chatId,"پیام کاربر "+user.id+" به‌دلیل "+reason+" حذف شد."); return; }
   if(action==="mute_10m"||action==="mute_1h"||action==="mute_24h") {
@@ -3753,7 +3753,7 @@ async function moderate(env, ctx, msg) {
     catch(e) { console.log("locked GIF delete error",e?.message||String(e)); }
     return;
   }
-  if (cfg.antispam===true && await detectSpam(env,msg,cfg)) { try { await tg(env,"deleteMessage",{chat_id:chatId,message_id:msg.message_id}); await warnAndDelete(env,ctx,chatId,user,"ارسال پیام تکراری یا اسپم",null,"antispam"); } catch(e) { console.log("anti-spam error",e?.message||String(e)); } return; }
+  if (cfg.antispam===true && await detectSpam(env,msg,cfg)) { try { await tg(env,"deleteMessage",{chat_id:chatId,message_id:msg.message_id}); await warnAndDelete(env,ctx,chatId,user,"ارسال پیام تکراری یا اسپم",null,"antispam",cfg.punish_antispam||"warn"); } catch(e) { console.log("anti-spam error",e?.message||String(e)); } return; }
   let reason = null, markup = null, punishmentFeature = null;
   if (cfg.antilink === true && hasLink(msg) && !hasAllowedDomain(msg,cfg)) { reason = "لینک ممنوعه"; punishmentFeature="antilink"; }
   else if (cfg.antiphishing === true && hasLink(msg) && isSuspiciousLink(msg.text || msg.caption || "")) { reason = "لینک مشکوک یا فیشینگ"; punishmentFeature="antiphishing"; }
@@ -3773,7 +3773,7 @@ async function moderate(env, ctx, msg) {
   if (!reason) return;
   try {
     await tg(env, "deleteMessage", { chat_id: chatId, message_id: msg.message_id });
-    await warnAndDelete(env, ctx, chatId, user, reason, markup, punishmentFeature);
+    await warnAndDelete(env, ctx, chatId, user, reason, markup, punishmentFeature, cfg["punish_"+punishmentFeature]||"warn");
   } catch (e) {
     console.log("moderation error", e.message);
   }
