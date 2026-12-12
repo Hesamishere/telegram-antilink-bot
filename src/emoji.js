@@ -72,8 +72,13 @@ export async function loadCustomEmoji(env, { force = false } = {}) {
     await ensureEmojiTable(env);
     const rows = await env.DB.prepare("SELECT fallback, emoji_id FROM premium_emojis").all();
     const next = {};
-    for (const row of rows.results || []) next[row.fallback] = row.emoji_id;
+    for (const row of rows.results || []) {
+      const fallback = normalizeEmoji(row.fallback);
+      const emojiId = String(row.emoji_id || "").trim();
+      if (fallback && emojiId) next[fallback] = emojiId;
+    }
     dynamicEmoji = next;
+    patternCache = { key: "", pattern: null };
     loadedAt = Date.now();
   } catch (error) {
     console.log("custom emoji load error", error?.message || String(error));
