@@ -1,4 +1,4 @@
-import { applyCustomEmojiPayload } from "./emoji.js";
+import { applyCustomEmojiPayload, loadCustomEmoji } from "./emoji.js";
 const BOT_API = (token, method) => `https://api.telegram.org/bot${token}/${method}`;
 
 const JACKPOTS = { bar: 1, grape: 22, lemon: 43, "777": 64 };
@@ -201,6 +201,10 @@ async function handleDice(env, msg) {
 
 
 export async function startChannelSlotGame(env, post, groupId, rest) {
+  // Channel-post updates can arrive through a different processing path; refresh
+  // the D1 registry before composing/sending the announcement so every mapped
+  // fallback glyph (especially 🎰) is emitted as Telegram custom emoji HTML.
+  await loadCustomEmoji(env, { force: true });
   await ensureTables(env);
   let group = { id: Number(groupId), type: "supergroup", title: "گروه متصل" };
   let groupLink = null;
