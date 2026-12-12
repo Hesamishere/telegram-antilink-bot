@@ -1,4 +1,5 @@
-import { applyCustomEmojiPayload, loadCustomEmoji } from "./emoji.js";
+import { loadCustomEmoji } from "./emoji.js";
+import { telegramRequest } from "./telegram.js";
 import { handleEmojiPanelCallback, handleEmojiPanelMessage } from "./emojipanel.js";
 import { handleWheelApi, handleWheelCallback, createWheelPicker, createWheelChannelPicker, createWheelSession, createChannelWheelSession } from "./wheel.js";
 import { handleSlotUpdate, startChannelSlotGame } from "./slot.js";
@@ -25,15 +26,7 @@ async function tg(env, method, payload = {}) {
   if (payload.reply_markup?.inline_keyboard) {
     payload={...payload,reply_markup:panelTileMarkup(payload.reply_markup)};
   }
-  payload = applyCustomEmojiPayload(method, payload);
-  const res = await fetch(API(env.BOT_TOKEN, method), {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  const data = await res.json();
-  if (!data.ok) throw new Error(data.description || `Telegram API error: ${method}`);
-  return data.result;
+  return telegramRequest(env, method, payload);
 }
 
 const DEFAULT_WELCOME = "سلام {name} 👋\nبه گروه {group} خوش اومدی.";
