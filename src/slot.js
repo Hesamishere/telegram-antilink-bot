@@ -1,5 +1,5 @@
-import { applyCustomEmojiPayload, loadCustomEmoji } from "./emoji.js";
-const BOT_API = (token, method) => `https://api.telegram.org/bot${token}/${method}`;
+import { loadCustomEmoji } from "./emoji.js";
+import { telegramRequest } from "./telegram.js";
 
 const JACKPOTS = { bar: 1, grape: 22, lemon: 43, "777": 64 };
 const NAMES = { bar: "🩸🅰️🅱️", grape: "🍇🍇🍇", lemon: "🍋🍋🍋", "777": "7️⃣7️⃣7️⃣" };
@@ -9,15 +9,7 @@ const ADMIN_ONLY = true;
 const ANIMATION_MS = 2500;
 
 async function tg(env, method, payload = {}) {
-  payload = applyCustomEmojiPayload(method, payload);
-  const res = await fetch(BOT_API(env.BOT_TOKEN, method), {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  const data = await res.json();
-  if (!data.ok) throw new Error(data.description || `Telegram API error: ${method}`);
-  return data.result;
+  return telegramRequest(env, method, payload);
 }
 
 const send = (env, chatId, text, replyTo) =>
