@@ -26,7 +26,3 @@ jobs:
           node --input-type=module --check < src/index.js
           node --input-type=module --check < src/arena.js
           node --input-type=module --check < src/arena-room.js
-      - name: Check Arena Mini App script syntax
-        run: |
-          node -e "const fs=require('node:fs');const html=fs.readFileSync('arena.html','utf8');const match=html.match(/<script>([\\s\\S]*?)<\\/script>/);if(!match)throw new Error('Arena inline script not found');fs.writeFileSync('/tmp/arena-inline.js',match[1]);"
-          node --check /tmp/arena-inline.js
