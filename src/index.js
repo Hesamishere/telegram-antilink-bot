@@ -1,3 +1,4 @@
+export { ArenaRoom } from "./arena-room.js";
 import { loadCustomEmoji } from "./emoji.js";
 import { telegramRequest } from "./telegram.js";
 import { handleEmojiPanelCallback, handleEmojiPanelMessage } from "./emojipanel.js";
