@@ -814,7 +814,7 @@ async function mediaSizeReport(env,chatId,replyMsg,commandMessageId=null) {
 }
 
 const PANEL_CATEGORIES = {
-  security:{title:"🛡️ محافظت و امنیت",description:"قوانین تشخیص تخلف و واکنش خودکار",items:[["🔗 ضدلینک","antilink"],["🤬 ضد فحش","antiswear"],["📨 ضداسپم","antispam"],["🎣 ضد فیشینگ","antiphishing"],["🤖 ضدربات","antibot"],["👥 ضدریل","antiraid"],["↪️ ضد فوروارد","antiforward"]]},
+  security:{title:"🛡️ محافظت و امنیت",description:"قوانین تشخیص تخلف و واکنش خودکار",items:[["🔗 ضدلینک","antilink"],["🤬 ضد فحش","antiswear"],["📨 ضداسپم","antispam"],["🎣 ضد فیشینگ","antiphishing"],["🤖 ضدربات","antibot"],["👥 ضدریل","antiraid"],["↪️ ضد فوروارد","antiforward"],["✏️ ضد ادیت","antiedit"]]},
   messages:{title:"💬 مدیریت پیام‌ها",description:"کنترل محتوا و رفتار پیام‌ها",items:[["🧹 حذف خودکار","autodelete"],["👋 خوش‌آمدگویی","welcome"],["🔐 قفل کپچا","captcha"]]},
   members:{title:"👤 مدیریت اعضا",description:"رسیدگی به اعضا و سوابق مدیریتی",items:[["⚖️ سیستم اخطار","warn_policy"],["⭐ اعضای ویژه","vip_manager"],["📋 سوابق مجازات","moderation_history"]]},
   join:{title:"🚪 عضویت اجباری",description:"تنظیم کانال الزامی برای اعضای گروه",items:[["📢 تنظیم عضویت اجباری","required_join"]]},
@@ -832,6 +832,7 @@ const PANEL_FEATURES = {
   antibot:"ورود ربات‌ها به گروه کنترل می‌شه.",
   antiraid:"ورود ناگهانی تعداد زیادی عضو شناسایی می‌شه.",
   antiforward:"پیام‌های فورواردشده حذف می‌شن.",
+  antiedit:"هر پیامی که یکی از اعضای عادی ویرایش کند، حذف می‌شود. پیام‌های ادمین‌ها و ادمین ربات مستثنا هستند.",
   autodelete:"پیام‌های اعضای گروه پس از ۲۴ ساعت به‌صورت خودکار حذف می‌شن.",
   welcome:"به اعضای تازه‌وارد خوش‌آمد گفته می‌شه.",
   captcha:"اعضای تازه‌وارد قبل از ارسال پیام باید تأیید بشن.",
@@ -901,7 +902,7 @@ function panelPunishmentKeyboard(key,cfg) {
   const current=cfg["punish_"+key]||"warn";
   const rows=[];
   for(let i=0;i<PANEL_ACTIONS.length;i+=2) rows.push(PANEL_ACTIONS.slice(i,i+2).map(([value,label])=>({text:label+(current===value?" (فعلی)":""),callback_data:"p:punishset:"+key+":"+value,...(current===value?{style:"success"}:{})})));
-  rows.push([{text:"⬅️ بازگشت به تنظیمات قابلیت",callback_data:"p:feature:"+key+":"+((["antilink","antiswear","antispam","antiphishing","antibot","antiraid","antiforward"].includes(key))?"security":(["autodelete","welcome","captcha"].includes(key)?"messages":"smart"))}]);
+  rows.push([{text:"⬅️ بازگشت به تنظیمات قابلیت",callback_data:"p:feature:"+key+":"+((["antilink","antiswear","antispam","antiphishing","antibot","antiraid","antiforward","antiedit"].includes(key))?"security":(["autodelete","welcome","captcha"].includes(key)?"messages":"smart"))}]);
   return {inline_keyboard:rows};
 }
 function nsfwSettingsKeyboard(cfg) {
@@ -1523,7 +1524,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       if(!PANEL_FEATURES[key]) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"قابلیت نامعتبر است.",show_alert:true}); return true; }
       cfg[key]=!panelFeatureEnabled(cfg,key);
       await saveConfig(env,chatId,cfg);
-      const section=(["antilink","antiswear","antispam","antiphishing","antibot","antiraid","antiforward"].includes(key))?"security":(["autodelete","welcome","captcha"].includes(key)?"messages":"smart");
+      const section=(["antilink","antiswear","antispam","antiphishing","antibot","antiraid","antiforward","antiedit"].includes(key))?"security":(["autodelete","welcome","captcha"].includes(key)?"messages":"smart");
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:panelFeatureText(cfg,key),parse_mode:"HTML",reply_markup:panelKeyboard(cfg,section,key)});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:cfg[key]?"قابلیت فعال شد.":"قابلیت خاموش شد."});
       await audit(env,chatId,"وضعیت "+key+" از پنل به "+(cfg[key]?"فعال":"خاموش")+" تغییر کرد."); return true;
@@ -3942,7 +3943,7 @@ async function ensureChannelPostUpdates(env, webhookUrl) {
   await tg(env, "setWebhook", {
     url: webhookUrl,
     secret_token: env.WEBHOOK_SECRET,
-    allowed_updates: ["message", "channel_post", "callback_query", "my_chat_member", "chat_member"]
+    allowed_updates: ["message", "edited_message", "channel_post", "callback_query", "my_chat_member", "chat_member"]
   });
   channelPostUpdatesConfigured = true;
 }
@@ -4114,6 +4115,22 @@ async function processUpdate(env,ctx,update,webhookUrl) {
       return;
     }
   }
+  const edited = update.edited_message;
+  if (edited && ["group","supergroup"].includes(edited.chat?.type) && edited.from && !edited.from.is_bot) {
+    try {
+      const editedCfg = await config(env, edited.chat.id);
+      if (editedCfg.antiedit === true) {
+        let exempt = false;
+        try { exempt = await isAdmin(env, edited.chat.id, edited.from.id); }
+        catch (error) { console.log("anti-edit admin check failed", error?.message || String(error)); }
+        if (!exempt) {
+          try { await tg(env, "deleteMessage", { chat_id: edited.chat.id, message_id: edited.message_id }); }
+          catch (error) { console.log("anti-edit delete failed", edited.chat.id, edited.message_id, error?.message || String(error)); }
+        }
+      }
+    } catch (error) { console.log("anti-edit handler error", error?.message || String(error)); }
+    return;
+  }
   if(update.callback_query&&await handleWheelCallback(env,update,new URL(webhookUrl).origin)) return;
   if(update.callback_query&&await handleFeatureCallback(env,update,webhookUrl)) return;
   const msg = update.message;
@@ -4170,7 +4187,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
         await tg(env, "setWebhook", {
           url: webhookUrl,
           secret_token: env.WEBHOOK_SECRET,
-          allowed_updates: ["message", "channel_post", "callback_query", "my_chat_member", "chat_member"]
+          allowed_updates: ["message", "edited_message", "channel_post", "callback_query", "my_chat_member", "chat_member"]
         });
       } catch (error) {
         console.log("enable channel spin updates error", error?.message || String(error));
