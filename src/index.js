@@ -309,7 +309,7 @@ function parseQuietDuration(input) {
   return Number.isSafeInteger(seconds)&&seconds>=60&&seconds<=7*86400?seconds:null;
 }
 function parseDuration(input) {
-  if (!input) return 1800;
+  if (!input) return 0;
   if (/^(forever|permanent|دائمی)$/iu.test(input)) return 0;
   const m = String(input).match(/^(\d+)(m|min|minute|minutes|h|hr|hour|hours|d|day|days)?$/i);
   if (!m) return null;
@@ -4320,7 +4320,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if(msg.from && !msg.from.is_bot && !msg.sender_chat && !msg.new_chat_members && !msg.left_chat_member) {
     const groupCfg=await config(env,msg.chat.id);
     const requiredChannels=requiredJoinChannels(groupCfg);
-    if(requiredChannels.length&&!(await isAdmin(env,msg.chat.id,msg.from.id))){try{const missing=[];for(const c of requiredChannels){const m=await tg(env,"getChatMember",{chat_id:c.id,user_id:msg.from.id});const joined=["member","administrator","creator"].includes(m.status)||(m.status==="restricted"&&m.is_member===true);if(!joined)missing.push(c);}if(missing.length){try{await tg(env,"deleteMessage",{chat_id:msg.chat.id,message_id:msg.message_id});}catch{}await send(env,msg.chat.id,"📢 برای ارسال پیام، ابتدا عضو همهٔ کانال‌های زیر شو:\n"+missing.map(c=>"• <b>"+escapeHtml(c.title||"کانال")+"</b>").join("\n"),{parse_mode:"HTML",reply_markup:{inline_keyboard:[...missing.filter(c=>c.link).map(c=>[{text:"عضویت در "+String(c.title||"کانال").slice(0,35),url:c.link}]),[{text:"✅ عضو شدم؛ بررسی کن",callback_data:"rj:"+msg.from.id}]]}});return;}}catch(e){console.log("required join check error",e?.message||String(e));}}
+    if(requiredChannels.length&&!(await isAdmin(env,msg.chat.id,msg.from.id))){try{const missing=[];for(const c of requiredChannels){const m=await tg(env,"getChatMember",{chat_id:c.id,user_id:msg.from.id});const joined=["member","administrator","creator"].includes(m.status)||(m.status==="restricted"&&m.is_member===true);if(!joined)missing.push(c);}if(missing.length){try{await tg(env,"deleteMessage",{chat_id:msg.chat.id,message_id:msg.message_id});}catch{}try{await tg(env,"restrictChatMember",{chat_id:msg.chat.id,user_id:msg.from.id,permissions:{can_send_messages:false}});await trackModeration(env,msg.chat.id,msg.from,"mute",true,"عدم عضویت در کانال اجباری",null);}catch(e){console.log("required join permanent mute failed",e?.message||String(e));}await send(env,msg.chat.id,"📢 برای ارسال پیام، ابتدا عضو همهٔ کانال‌های زیر شو:\\n"+missing.map(c=>"• <b>"+escapeHtml(c.title||"کانال")+"</b>").join("\\n"),{parse_mode:"HTML",reply_markup:{inline_keyboard:[...missing.filter(c=>c.link).map(c=>[{text:"عضویت در "+String(c.title||"کانال").slice(0,35),url:c.link}]),[{text:"✅ عضو شدم؛ بررسی کن",callback_data:"rj:"+msg.from.id}]]}});return;}}catch(e){console.log("required join check error",e?.message||String(e));}}
   }
   if(msg.from && !msg.from.is_bot && commandOf(msg.text||"")?.name!=="settimer") {
     try {
