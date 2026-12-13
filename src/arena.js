@@ -105,16 +105,52 @@ async function notifyArenaWinner(env,row,apiOrigin) {
   }
 }
 function parseJson(s,fallback) { try{return JSON.parse(s||"");}catch{return fallback;} }
+async function signArenaTicket(env, payload) {
+  const data=b64url(JSON.stringify(payload));
+  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(env.BOT_TOKEN),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+  const signature=await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(data));
+  const sig=[...new Uint8Array(signature)].map(b=>b.toString(16).padStart(2,"0")).join("");
+  return data+"."+sig;
+}
+async function verifyArenaTicket(env, ticket) {
+  const [data,sig]=String(ticket||"").split(".");
+  if(!data||!sig)throw new Error("مجوز اتصال زنده نامعتبر است.");
+  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(env.BOT_TOKEN),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+  const signature=await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(data));
+  const expected=[...new Uint8Array(signature)].map(b=>b.toString(16).padStart(2,"0")).join("");
+  if(sig!==expected)throw new Error("مجوز اتصال زنده تأیید نشد.");
+  const normalized=data.replaceAll("-","+").replaceAll("_","/");
+  const payload=JSON.parse(atob(normalized+"=".repeat((4-normalized.length%4)%4)));
+  if(!payload.id||!payload.uid||Number(payload.exp)<Math.floor(Date.now()/1000))throw new Error("مجوز اتصال زنده منقضی شده است.");
+  return payload;
+}
+
 export async function handleArenaApi(request,env) {
-  const origin=request.headers.get("Origin")||"";
+  const origin=request.headers.get("Origin")||"",url=new URL(request.url);
   if(request.method==="OPTIONS")return new Response(null,{status:204,headers:{
     "access-control-allow-origin":"https://hesamishere.github.io","access-control-allow-methods":"GET, POST, OPTIONS",
     "access-control-allow-headers":"content-type, X-Telegram-Init-Data","vary":"Origin"
   }});
   try {
     await ensureTable(env);
+    if(url.pathname==="/api/arena/live"&&request.headers.get("Upgrade")==="websocket") {
+      const ticket=await verifyArenaTicket(env,url.searchParams.get("ticket"));
+      const id=String(ticket.id).replace(/[^a-f0-9]/gi,"").slice(0,40);
+      if(!id||!env.ARENA_ROOMS)return response({error:"سرویس اتصال زنده تنظیم نشده است."},503,origin);
+      const headers=new Headers(request.headers);headers.set("X-Arena-User-Id",String(ticket.uid));
+      const upstream=new Request(request,{headers});
+      const room=env.ARENA_ROOMS.get(env.ARENA_ROOMS.idFromName(id));
+      return room.fetch(upstream);
+    }
     const user=await verifyInitData(request.headers.get("X-Telegram-Init-Data")||"",env.BOT_TOKEN);
-    const url=new URL(request.url);
+    if(request.method==="POST"&&url.pathname==="/api/arena/ticket") {
+      const body=await request.json(),id=String(body.id||"").replace(/[^a-f0-9]/gi,"").slice(0,40);
+      if(!id)return response({error:"شناسه Arena نامعتبر است."},400,origin);
+      const row=await loadRow(env,id);if(!row)return response({error:"Arena پیدا نشد."},404,origin);
+      if(String(row.creator_id)==="0")return response({error:"ابتدا ادمین کانال باید Arena را باز کند."},403,origin);
+      const ticket=await signArenaTicket(env,{id,uid:String(user.id),exp:Math.floor(Date.now()/1000)+300});
+      return response({ticket},200,origin);
+    }
     if(request.method==="GET"&&url.pathname==="/api/arena/session") {
       const id=(url.searchParams.get("id")||"").replace(/[^a-f0-9]/gi,"").slice(0,40);
       if(!id)return response({error:"شناسه Arena نامعتبر است."},400,origin);
