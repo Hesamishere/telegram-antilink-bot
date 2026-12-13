@@ -4120,13 +4120,8 @@ async function processUpdate(env,ctx,update,webhookUrl) {
     try {
       const editedCfg = await config(env, edited.chat.id);
       if (editedCfg.antiedit === true) {
-        let exempt = false;
-        try { exempt = await isAdmin(env, edited.chat.id, edited.from.id); }
-        catch (error) { console.log("anti-edit admin check failed", error?.message || String(error)); }
-        if (!exempt) {
-          try { await tg(env, "deleteMessage", { chat_id: edited.chat.id, message_id: edited.message_id }); }
-          catch (error) { console.log("anti-edit delete failed", edited.chat.id, edited.message_id, error?.message || String(error)); }
-        }
+        try { await tg(env, "deleteMessage", { chat_id: edited.chat.id, message_id: edited.message_id }); }
+        catch (error) { console.log("anti-edit delete failed", edited.chat.id, edited.message_id, error?.message || String(error)); }
       }
     } catch (error) { console.log("anti-edit handler error", error?.message || String(error)); }
     return;
