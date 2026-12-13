@@ -27,6 +27,11 @@ async function ensureTable(env) {
     winner_notified INTEGER NOT NULL DEFAULT 0
   )`).run();
   try { await env.DB.prepare("ALTER TABLE arena_sessions ADD COLUMN winner_notified INTEGER NOT NULL DEFAULT 0").run(); } catch {}
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS arena_history (
+    session_id TEXT PRIMARY KEY, chat_id TEXT NOT NULL, winner_name TEXT NOT NULL,
+    players_json TEXT NOT NULL DEFAULT '[]', total_points INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  )`).run();
 }
 async function createSession(env,chatId,creator,origin,channel=false) {
   await ensureTable(env);
@@ -117,8 +122,10 @@ export async function handleArenaApi(request,env) {
         row=await loadRow(env,id);
       }
       const state=parseJson(row.state_json,{});
+      const history=await env.DB.prepare("SELECT session_id,winner_name,players_json,total_points,created_at FROM arena_history WHERE chat_id=? ORDER BY created_at DESC LIMIT 100").bind(String(row.chat_id)).all();
       return response({arena:{id:row.id,chatId:row.chat_id,creatorId:row.creator_id,creatorName:row.creator_name,
         players:parseJson(row.players_json,[]),status:row.status,winnerName:row.winner_name,state,
+        history:(history.results||[]).map(h=>({sessionId:h.session_id,name:h.winner_name,players:parseJson(h.players_json,[]),total:h.total_points,createdAt:h.created_at})),
         isCreator:String(user.id)===String(row.creator_id)}},200,origin);
     }
     if(request.method==="POST") {
@@ -159,9 +166,12 @@ export async function handleArenaApi(request,env) {
         if(!players.some(p=>p.name===winnerName))return response({error:"برنده جزو پلیرهای این بازی نیست."},400,origin);
         const finalState=body.state||parseJson(row.state_json,{});
         const now=Math.floor(Date.now()/1000);
-        const result=await env.DB.prepare("UPDATE arena_sessions SET status='finished',winner_name=?,players_json='[]',state_json=?,finished_at=?,updated_at=? WHERE id=? AND status='running'")
+        const totalPoints=players.reduce((sum,p)=>sum+(Number(p.points)||0),0);
+        const result=await env.DB.prepare("UPDATE arena_sessions SET status='finished',winner_name=?,state_json=?,finished_at=?,updated_at=? WHERE id=? AND status='running'")
           .bind(winnerName,JSON.stringify({...finalState,updatedAt:Date.now()}),now,now,id).run();
         if(!result.meta||result.meta.changes!==1)return response({error:"نتیجه قبلاً ثبت شده است."},409,origin);
+        await env.DB.prepare("INSERT OR IGNORE INTO arena_history(session_id,chat_id,winner_name,players_json,total_points,created_at) VALUES(?,?,?,?,?,?)")
+          .bind(id,String(row.chat_id),winnerName,JSON.stringify(players),totalPoints,now).run();
         const finishedRow=await loadRow(env,id);
         let notificationPending=false;
         try { await notifyArenaWinner(env,finishedRow,new URL(request.url).origin); }
