@@ -201,7 +201,7 @@ function hasLink(msg) {
     LINK_RE.test(msg.text || msg.caption || "");
 }
 const COMMAND_ALIASES = {
-  start: ["شروع"], help: ["راهنما","کمک"], post: ["ارسال"], publish: ["انتشار"], cancel: ["لغو"], setbotadmin: ["تنظیم_ادمین_ربات"], unsetbotadmin: ["delbotadmin","حذف_ادمین_ربات"],
+  start: ["شروع"], help: ["راهنما","کمک"], commands: ["دستورها","دستورات"], post: ["ارسال"], publish: ["انتشار"], cancel: ["لغو"], setbotadmin: ["تنظیم_ادمین_ربات"], unsetbotadmin: ["delbotadmin","حذف_ادمین_ربات"],
   groups: ["گروه‌ها","گروهها","گپ‌ها","گپها"], groupinfo: ["اطلاعات_گروه","گروه"],
   mute: ["سکوت","میوت"], unmute: ["رفع_سکوت","آنمیوت"],
   lock: ["قفل"], unlock: ["بازکردن_قفل","رفع_قفل"], locksticker: ["قفل_استیکر","قفل_استیکرها"], unlocksticker: ["بازکردن_قفل_استیکر","رفع_قفل_استیکر"], lockgif: ["قفل_گیف"], unlockgif: ["بازکردن_قفل_گیف","رفع_قفل_گیف"], filtersticker: ["فیلتر_پک_استیکر"], unfiltersticker: ["حذف_فیلتر_پک_استیکر"], filtergif: ["فیلتر_گیف"], unfiltergif: ["حذف_فیلتر_گیف"],
@@ -216,7 +216,7 @@ const COMMAND_ALIASES = {
   spin: ["چرخش","اسپین"], arena: ["آرنا","میدان"], panel: ["پنل","تنظیمات"], stats: ["آمار"], antispam: ["ضداسپم"], antiraid: ["ضدریل"], captcha: ["کپچا"], setlog: ["تنظیم_گزارش"], setrules: ["تنظیم_قوانین"], schedule: ["زمانبندی","زمان‌بندی"], locks: ["قفل‌ها"], warnsettings: ["تنظیم_اخطار"], setwelcomephoto: ["تنظیم_عکس_خوشامد"], link: ["لینک","لینک_گروه"], newlink: ["لینک_جدید"], groupinfo: ["اطلاعات_گروه","گروه"], admins: ["ادمین‌ها","مدیران"], members: ["اعضا","تعداد_اعضا"], rules: ["قوانین"], report: ["گزارش"], pin: ["سنجاق"], unpin: ["برداشتن_سنجاق"], purge: ["پاکسازی"], coin: ["سکه","شیر_یا_خط"], dice: ["تاس"], sumdice: ["مجموع_تاس","مجموع تاس"], cancelgame: ["لغو_بازی","لغوبازی"], "8ball": ["هشت_توپ"], leaderboard: ["برترین‌ها","فعال‌ترین‌ها"], quiz: ["سوال","مسابقه"], word: ["کلمه"], events: ["ایونت‌ها","روزشمار"]
 };
 const COMMANDS = new Set([
-  "start","help","post","publish","cancel","setbotadmin","unsetbotadmin","groups","mute","unmute","lock","unlock","locksticker","unlocksticker","lockgif","unlockgif","filtersticker","unfiltersticker","filtergif","unfiltergif","tag","untag","ban","unban","joke","bio","vip","unvip",
+  "start","help","commands","post","publish","cancel","setbotadmin","unsetbotadmin","groups","mute","unmute","lock","unlock","locksticker","unlocksticker","lockgif","unlockgif","filtersticker","unfiltersticker","filtergif","unfiltergif","tag","untag","ban","unban","joke","bio","vip","unvip",
   "viplist","setwelcome","setchannel","setjoin","antilink","antiswear","welcome",
   "ping","price","dollar","market","warn","warnings","resetwarn","id","casino","spin","panel","stats","antispam","antiraid","captcha","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","sumdice","cancelgame","8ball","leaderboard","quiz","word","arena","dump","html","size" ,"events"
 ]);
@@ -1054,7 +1054,79 @@ async function trackModeration(env,chatId,user,kind,active=true,reason=null,expi
 async function moderationListText(env,chatId,kind){const labels={mute:"سکوت‌شده‌ها",restriction:"محدودیت‌ها",ban:"بن‌شده‌ها"},r=await env.DB.prepare("SELECT user_id,username,first_name,last_name,reason,expires_at FROM moderation_records WHERE chat_id=? AND kind=? AND active=1 ORDER BY updated_at DESC LIMIT 50").bind(String(chatId),kind).all(),lines=["📋 <b>"+labels[kind]+"</b>"];if(!r.results?.length)lines.push("فعلاً مورد فعالی در این فهرست ثبت نشده است.");for(const u of r.results||[]){const name=[u.first_name,u.last_name].filter(Boolean).join(" ")||u.username||"عضو گروه";lines.push("• <a href=\"tg://user?id="+escapeHtml(u.user_id)+"\">"+escapeHtml(name)+"</a>"+(u.username?" (@"+escapeHtml(u.username)+")":"")+(u.reason?"\n  دلیل: "+escapeHtml(u.reason):"")+(u.expires_at?"\n  پایان: "+new Date(Number(u.expires_at)*1000).toLocaleString("fa-IR"):""));}return lines.join("\n");}
 async function manageGroupsKeyboard(env,userId){const r=await env.DB.prepare("SELECT chat_id FROM known_groups UNION SELECT chat_id FROM group_users WHERE user_id=? LIMIT 200").bind(String(userId)).all(),k=[];for(const x of r.results||[])try{if(await isAdmin(env,x.chat_id,userId)){const c=await tg(env,"getChat",{chat_id:x.chat_id});k.push([{text:"🛠 "+String(c.title||c.username||x.chat_id).slice(0,55),callback_data:"mg:"+x.chat_id}]);}}catch{}k.push([{text:"⬅️ بازگشت",callback_data:"menu:home"}]);return k;}
 async function groupManagementKeyboard(env,id,userId){if(!(await isAdmin(env,id,userId)))return null;let title=String(id);try{const c=await tg(env,"getChat",{chat_id:id});title=c.title||title;}catch{}return{title,keyboard:[[{text:"🔇 لیست سکوت‌شده‌ها",callback_data:"ml:"+id+":mute"}],[{text:"🚧 لیست محدودیت‌ها",callback_data:"ml:"+id+":restriction"}],[{text:"⛔ لیست بن‌ها",callback_data:"ml:"+id+":ban"}],[{text:"ℹ️ اطلاعات گروه",callback_data:"mginfo:"+id}],[{text:"👮 فهرست ادمین‌ها",callback_data:"mgadmins:"+id}],[{text:"⚙️ راهنمای تنظیمات",callback_data:"mgpanel:"+id}],[{text:"📊 آمار گروه",callback_data:"mgstats:"+id}],[{text:"⬅️ بازگشت به گروه‌ها",callback_data:"menu:managegroups"}]]};}
-function fullHelpText(){return "📖 <b>راهنمای کامل آنتی‌لینک</b>\n\n<b>عمومی</b>\n/start /شروع — شروع · /help /راهنما — راهنما · /id /شناسه — اطلاعات کاربر (ریپلای برای دیگران) · /ping /پینگ — پینگ\n/joke /جوک — جوک · /bio /بیو — بیو جنراتور · /spin /چرخش — ساخت گردونه تعاملی · /arena /آرنا — ساخت Arena زنده؛ پلیرها را تنظیم کن و اعضا حرکت توپ را زنده ببینند · /price /قیمت /dollar /دلار — قیمت ارزها به تومان و دلار؛ /price all فهرست دلاری همه ارزها (Gram نام قدیمی TON است) · /coin /سکه — شیر یا خط · /dice /تاس — تاس · /8ball /هشت_توپ — پاسخ شانسی · /quiz — سؤال گروهی · /word — حدس کلمه · /leaderboard — رتبه‌بندی فعالیت\n\n<b>مدیریت اعضا (ادمین)</b>\n/mute /سکوت — سکوت دلخواه (ریپلای؛ 1m، 30m، 2h، 1d، forever) · /unmute /رفع_سکوت — رفع سکوت · /ban /بن — بن (ریپلای) · /unban /آنبن — دکمه آنبن\n/warn /اخطار · /warnings /اخطارها · /resetwarn /پاک_اخطار — همگی با ریپلای · /tag /لقب — تگ عضو · /untag /حذف_لقب · /vip /ویژه · /unvip /حذف_ویژه · /viplist /لیست_ویژه\n\n<b>امنیت و تنظیمات</b>\n/panel /پنل · /locks /قفل‌ها · /lock /قفل · /unlock /بازکردن_قفل · /locksticker /قفل_استیکر · /unlocksticker /بازکردن_قفل_استیکر · /lockgif /قفل_گیف · /unlockgif /بازکردن_قفل_گیف · /set timer 5m یا 2h — بازی سکوت · /antilink /ضدلینک روشن|خاموش · /antiswear /ضدفحش روشن|خاموش · /antispam /ضداسپم · /antiraid /ضدریل · /captcha /کپچا · /antiforward · /antiphishing · /antibot · /autodelete · /dailyreport · /nsfw on|off · /nsfw sensitivity 25|50|75|100 (حساسیت بررسی عکس) · /antiforward · /antiphishing · /antibot · /autodelete · /dailyreport\n/welcome /خوشامد روشن|خاموش · /setwelcome /تنظیم_خوشامد متن · /setwelcomephoto /تنظیم_عکس_خوشامد · /allowdomain example.com · /removedomain example.com · /domains · /setrules /تنظیم_قوانین · /rules /قوانین · /setchannel /تنظیم_کانال @کانال یا off · /setlog /تنظیم_گزارش · /schedule /زمانبندی\n\n<b>ابزارهای گروه</b>\n/groupinfo /اطلاعات_گروه · /admins /ادمین‌ها · /members /اعضا · /link /لینک · /newlink /لینک_جدید · /report /گزارش · /pin /سنجاق · /unpin /برداشتن_سنجاق · /purge /پاکسازی · /stats /آمار · /html — خروجی HTML پیام با ریپلای\n\n<b>انتشار پست</b>\nدر گروه متصل به کانال، روی پیام موردنظر ریپلای کن و /post بزن تا همان پیام با رسانه و قالب‌بندی در کانال منتشر شود؛ یا /post متن را بفرست.\n\nدستورها فارسی و انگلیسی‌اند. برای انتخاب کاربر روی پیام او ریپلای کن یا منشنش کن. بعضی قابلیت‌ها به دسترسی ادمین ربات نیاز دارند.";}
+function fullHelpText(){
+return "📚 <b>راهنمای دستورات ربات</b>\\n"
++"━━━━━━━━━━━━━━━━━━\\n"
++"<b>🌐 عمومی و اطلاعاتی</b>\\n"
++"/start — شروع ربات\\n"
++"/commands ، /help — نمایش همین فهرست\\n"
++"/id — شناسه کاربر یا پیام ریپلای‌شده\\n"
++"/ping — بررسی سرعت پاسخ‌گویی\\n"
++"/joke — جوک\\n"
++"/bio — ساخت بیو\\n"
++"/price ، /dollar — قیمت ارزها؛ /price all برای فهرست\\n"
++"/groups — فهرست گروه‌های شناخته‌شده\\n"
++"\\n<b>🎮 بازی و سرگرمی</b>\\n"
++"/coin — شیر یا خط\\n"
++"/dice — بازی تاس\\n"
++"/sumdice — بازی مجموع تاس\\n"
++"/casino — کازینو\\n"
++"/spin — گردونه شانس\\n"
++"/arena — آرنای زنده\\n"
++"/8ball — پاسخ شانسی\\n"
++"/quiz — مسابقه سؤال\\n"
++"/word — بازی حدس کلمه\\n"
++"/leaderboard — رتبه‌بندی فعالیت\\n"
++"/cancelgame — لغو بازی فعال\\n"
++"\\n<b>👥 مدیریت اعضا</b> <i>(نیازمند دسترسی مدیریت)</i>\\n"
++"/mute — سکوت عضو؛ ریپلای + زمان مثل 30m یا 2h\\n"
++"/unmute — رفع سکوت؛ ریپلای\\n"
++"/ban ، /unban — مسدودکردن و رفع مسدودی؛ ریپلای\\n"
++"/warn — اخطار؛ ریپلای\\n"
++"/warnings — مشاهده اخطارها؛ ریپلای\\n"
++"/resetwarn — پاک‌کردن اخطارها؛ ریپلای\\n"
++"/tag ، /untag — تنظیم یا حذف لقب؛ ریپلای\\n"
++"/vip ، /unvip ، /viplist — مدیریت اعضای ویژه\\n"
++"\\n<b>🛡 امنیت و کنترل گروه</b> <i>(ادمین)</i>\\n"
++"/panel — پنل تنظیمات گروه\\n"
++"/locks — مشاهده قفل‌ها\\n"
++"/lock ، /unlock — قفل یا بازکردن نوع پیام\\n"
++"/locksticker ، /unlocksticker — قفل استیکر\\n"
++"/lockgif ، /unlockgif — قفل گیف\\n"
++"/filtersticker ، /unfiltersticker — افزودن یا حذف فیلتر پک استیکر\\n"
++"/filtergif ، /unfiltergif — افزودن یا حذف فیلتر گیف\\n"
++"/antilink ، /antiswear — ضدلینک و ضد‌فحش\\n"
++"/antispam ، /antiraid ، /captcha — کنترل اسپم و ورود مشکوک\\n"
++"/antiforward ، /antiphishing ، /antibot — کنترل فوروارد، فیشینگ و ربات\\n"
++"/autodelete ، /dailyreport — حذف خودکار و گزارش روزانه\\n"
++"/nsfw on|off — تنظیم بررسی تصاویر\\n"
++"/allowdomain ، /removedomain ، /domains — مدیریت دامنه‌های مجاز\\n"
++"/welcome — روشن/خاموش‌کردن خوشامد\\n"
++"/setwelcome — تنظیم متن خوشامد\\n"
++"/setwelcomephoto — تنظیم عکس خوشامد\\n"
++"/set timer 5m — تنظیم بازی سکوت\\n"
++"\\n<b>⚙️ ابزارهای گروه</b> <i>(بسته به دستور، نیازمند ادمین)</i>\\n"
++"/groupinfo — اطلاعات گروه\\n"
++"/admins ، /members — فهرست مدیران و تعداد اعضا\\n"
++"/link ، /newlink — لینک دعوت گروه\\n"
++"/rules ، /setrules — مشاهده یا تنظیم قوانین\\n"
++"/report — گزارش تخلف\\n"
++"/pin ، /unpin — سنجاق یا برداشتن سنجاق\\n"
++"/purge — پاک‌سازی پیام‌ها\\n"
++"/stats — آمار گروه\\n"
++"/schedule — زمان‌بندی پیام\\n"
++"/setchannel — اتصال کانال\\n"
++"/setlog — تنظیم کانال گزارش\\n"
++"/post — انتشار پیام در کانال متصل؛ ریپلای یا متن\\n"
++"/html — خروجی HTML پیام؛ ریپلای به پیام\\n"
++"\\n<b>🔐 مدیریت داخلی ربات</b> <i>(فقط Owner/Sudo)</i>\\n"
++"/setbotadmin — افزودن ادمین داخلی؛ ریپلای یا شناسه عددی\\n"
++"/delbotadmin — حذف ادمین داخلی؛ ریپلای یا شناسه عددی\\n"
++"/dump — خروجی آرشیو گروه\\n"
++"/size — بررسی حجم رسانه\\n"
++"\\n━━━━━━━━━━━━━━━━━━\\n"
++"💡 برای دستورهای مربوط به یک عضو، روی پیام او ریپلای کن. بعضی دستورها فقط در گروه یا با دسترسی ادمین کار می‌کنند.";
+}
 async function ensureQuizTables(env) {
   await env.DB.batch([
     env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_sessions (id TEXT PRIMARY KEY,chat_id TEXT NOT NULL,host_id TEXT NOT NULL,host_name TEXT NOT NULL,total_questions INTEGER NOT NULL,question_ids TEXT NOT NULL,current_round INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'active',created_at INTEGER NOT NULL)"),
