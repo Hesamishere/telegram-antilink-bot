@@ -902,7 +902,7 @@ function panelPunishmentKeyboard(key,cfg) {
   const current=cfg["punish_"+key]||"warn";
   const rows=[];
   for(let i=0;i<PANEL_ACTIONS.length;i+=2) rows.push(PANEL_ACTIONS.slice(i,i+2).map(([value,label])=>({text:label+(current===value?" (فعلی)":""),callback_data:"p:punishset:"+key+":"+value,...(current===value?{style:"success"}:{})})));
-  rows.push([{text:"⬅️ بازگشت به تنظیمات قابلیت",callback_data:"p:feature:"+key+":"+((["antilink","antiswear","antispam","antiphishing","antibot","antiraid","antiforward","antiedit"].includes(key))?"security":(["autodelete","welcome","captcha"].includes(key)?"messages":"smart"))}]);
+  rows.push([{text:"⬅️ بازگشت به تنظیمات قابلیت",callback_data:"p:feature:"+key+":"+((["antilink","antiswear","antispam","antiphishing","antibot","antiraid","antiforward"].includes(key))?"security":(["autodelete","welcome","captcha"].includes(key)?"messages":"smart"))}]);
   return {inline_keyboard:rows};
 }
 function nsfwSettingsKeyboard(cfg) {
