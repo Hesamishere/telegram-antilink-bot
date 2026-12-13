@@ -2,7 +2,7 @@ const encode = (v) => JSON.stringify(v);
 const decode = (v, fallback) => { try { return JSON.parse(v || ""); } catch { return fallback; } };
 
 export class ArenaRoom {
-  constructor(state, env) { this.state=state; this.env=env; this.sockets=new Map(); this.game=null; this.timer=null; this.lastSave=0; }
+  constructor(state, env) { this.state=state; this.env=env; this.sockets=new Map(); this.game=null; this.timer=null; this.lastSave=0; this.ticking=false; }
 
   async fetch(request) {
     const url=new URL(request.url), id=(url.searchParams.get("id")||"").replace(/[^a-f0-9]/gi,"").slice(0,40);
@@ -66,7 +66,7 @@ export class ArenaRoom {
     const saved=await this.state.storage.get("game");
     if(saved&&saved.id===row.id){this.game=saved;return;}
     const s=this.parse(row),now=Date.now();
-    this.game={id:row.id,x:Number(s.x??500),y:Number(s.y??500),vx:0,vy:0,elapsed:Number(s.elapsed||0),lastTick:now,trail:Array.isArray(s.trail)?s.trail.slice(-24):[],players:decode(row.players_json,[])};
+    this.game={id:row.id,x:Number(s.x??500),y:Number(s.y??500),vx:Number(s.vx)||0,vy:Number(s.vy)||0,elapsed:Number(s.elapsed||0),lastTick:now,trail:Array.isArray(s.trail)?s.trail.slice(-24):[],players:decode(row.players_json,[])};
     await this.state.storage.put("game",this.game);
   }
 
@@ -92,18 +92,22 @@ export class ArenaRoom {
   }
 
   async tick(now){
-    const g=this.game;if(!g)return;
-    let remaining=Math.min(1,Math.max(0,(now-g.lastTick)/1000));g.lastTick=now;
-    while(remaining>0){
-      const dt=Math.min(.05,remaining);remaining-=dt;
-      const damp=Math.exp(-.19*dt);g.vx*=damp;g.vy*=damp;g.x+=g.vx*dt;g.y+=g.vy*dt;
-      if(g.x<27){g.x=27;g.vx=Math.abs(g.vx)*.91;}else if(g.x>973){g.x=973;g.vx=-Math.abs(g.vx)*.91;}
-      if(g.y<27){g.y=27;g.vy=Math.abs(g.vy)*.91;}else if(g.y>973){g.y=973;g.vy=-Math.abs(g.vy)*.91;}
-      g.elapsed+=dt;g.trail.push({x:g.x,y:g.y});if(g.trail.length>24)g.trail.shift();
-    }
-    if(now-this.lastSave>1000){this.lastSave=now;await this.persist();}
-    if((g.elapsed>=7.5&&Math.hypot(g.vx,g.vy)<7)||g.elapsed>=9){await this.finish();return;}
-    await this.broadcast({type:"state",status:"running",state:this.publicState()});
+    if(this.ticking)return;
+    this.ticking=true;
+    try{
+      const g=this.game;if(!g)return;
+      let remaining=Math.min(1,Math.max(0,(now-g.lastTick)/1000));g.lastTick=now;
+      while(remaining>0){
+        const dt=Math.min(.05,remaining);remaining-=dt;
+        const damp=Math.exp(-.19*dt);g.vx*=damp;g.vy*=damp;g.x+=g.vx*dt;g.y+=g.vy*dt;
+        if(g.x<27){g.x=27;g.vx=Math.abs(g.vx)*.91;}else if(g.x>973){g.x=973;g.vx=-Math.abs(g.vx)*.91;}
+        if(g.y<27){g.y=27;g.vy=Math.abs(g.vy)*.91;}else if(g.y>973){g.y=973;g.vy=-Math.abs(g.vy)*.91;}
+        g.elapsed+=dt;g.trail.push({x:g.x,y:g.y});if(g.trail.length>24)g.trail.shift();
+      }
+      if(now-this.lastSave>1000){this.lastSave=now;await this.persist();}
+      if((g.elapsed>=7.5&&Math.hypot(g.vx,g.vy)<7)||g.elapsed>=9){await this.finish();return;}
+      await this.broadcast({type:"state",status:"running",state:this.publicState()});
+    }finally{this.ticking=false;}
   }
   async persist(){
     if(!this.game)return;
