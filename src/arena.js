@@ -138,7 +138,7 @@ export async function handleArenaApi(request,env) {
       const id=String(ticket.id).replace(/[^a-f0-9]/gi,"").slice(0,40);
       if(!id||!env.ARENA_ROOMS)return response({error:"سرویس اتصال زنده تنظیم نشده است."},503,origin);
       const headers=new Headers(request.headers);headers.set("X-Arena-User-Id",String(ticket.uid));
-      const upstream=new Request("https://arena-room/connect?id="+encodeURIComponent(id),{method:"GET",headers});
+      const upstream=new Request(request,{headers});
       const room=env.ARENA_ROOMS.get(env.ARENA_ROOMS.idFromName(id));
       return room.fetch(upstream);
     }
