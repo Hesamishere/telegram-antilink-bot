@@ -1,3 +1,4 @@
+export { ArenaRoom } from "./arena-room.js";
 import { loadCustomEmoji } from "./emoji.js";
 import { telegramRequest } from "./telegram.js";
 import { handleEmojiPanelCallback, handleEmojiPanelMessage } from "./emojipanel.js";
@@ -4510,8 +4511,11 @@ async function processUpdate(env,ctx,update,webhookUrl) {
 export default {
   async scheduled(event,env,ctx) { try { await loadCustomEmoji(env); } catch (e) { console.log("custom emoji refresh error",e?.message||String(e)); } ctx.waitUntil(runScheduled(env).catch(e=>console.log("scheduled task error",e?.message||String(e)))); },
   async fetch(request, env, ctx) {
-    try { await loadCustomEmoji(env); } catch (e) { console.log("custom emoji refresh error",e?.message||String(e)); }
     const url = new URL(request.url);
+    // Arena API traffic does not use custom emoji data; keep live WebSocket handshakes lean.
+    if (!url.pathname.startsWith("/api/arena")) {
+      try { await loadCustomEmoji(env); } catch (e) { console.log("custom emoji refresh error", e?.message||String(e)); }
+    }
     if (url.pathname.startsWith("/api/arena")) {
       return handleArenaApi(request, env);
     }
