@@ -403,7 +403,7 @@ async function createReferralLinks(env,msg,webhookUrl,messageId=null) {
   for(const id of disabled) channels.delete(id);
   if(!channels.size) return output("فعلاً هیچ کانالی برای دریافت لینک رفرال فعال نیست.");
   try {
-    await tg(env,"setWebhook",{url:webhookUrl,secret_token:env.WEBHOOK_SECRET,allowed_updates:["message","channel_post","callback_query","my_chat_member","chat_member"]});
+    await tg(env,"setWebhook",{url:webhookUrl,secret_token:env.WEBHOOK_SECRET,allowed_updates:["message","edited_message","channel_post","callback_query","my_chat_member","chat_member"]});
   } catch(e) {
     console.log("enable chat_member updates error",e?.message||String(e));
     return output("❌ فعال‌سازی دریافت رویداد عضویت ناموفق بود. کمی بعد دوباره تلاش کن.");
@@ -4120,8 +4120,13 @@ async function processUpdate(env,ctx,update,webhookUrl) {
     try {
       const editedCfg = await config(env, edited.chat.id);
       if (editedCfg.antiedit === true) {
-        try { await tg(env, "deleteMessage", { chat_id: edited.chat.id, message_id: edited.message_id }); }
-        catch (error) { console.log("anti-edit delete failed", edited.chat.id, edited.message_id, error?.message || String(error)); }
+        let exempt = false;
+        try { exempt = await isAdmin(env, edited.chat.id, edited.from.id); }
+        catch (error) { console.log("anti-edit admin check failed", error?.message || String(error)); }
+        if (!exempt) {
+          try { await tg(env, "deleteMessage", { chat_id: edited.chat.id, message_id: edited.message_id }); }
+          catch (error) { console.log("anti-edit delete failed", edited.chat.id, edited.message_id, error?.message || String(error)); }
+        }
       }
     } catch (error) { console.log("anti-edit handler error", error?.message || String(error)); }
     return;
