@@ -32,6 +32,12 @@ async function ensureTable(env) {
     players_json TEXT NOT NULL DEFAULT '[]', total_points INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL
   )`).run();
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS arena_player_stats (
+    chat_id TEXT NOT NULL, player_key TEXT NOT NULL, player_name TEXT NOT NULL,
+    games INTEGER NOT NULL DEFAULT 0, wins INTEGER NOT NULL DEFAULT 0,
+    points_total INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL,
+    PRIMARY KEY(chat_id,player_key)
+  )`).run();
 }
 async function createSession(env,chatId,creator,origin,channel=false) {
   await ensureTable(env);
@@ -123,10 +129,11 @@ export async function handleArenaApi(request,env) {
       }
       const state=parseJson(row.state_json,{});
       const history=await env.DB.prepare("SELECT session_id,winner_name,players_json,total_points,created_at FROM arena_history WHERE chat_id=? ORDER BY created_at DESC LIMIT 100").bind(String(row.chat_id)).all();
+      const playerStats=await env.DB.prepare("SELECT player_name,games,wins,points_total FROM arena_player_stats WHERE chat_id=? ORDER BY wins DESC,points_total DESC,player_name COLLATE NOCASE LIMIT 100").bind(String(row.chat_id)).all();
       return response({arena:{id:row.id,chatId:row.chat_id,creatorId:row.creator_id,creatorName:row.creator_name,
         players:parseJson(row.players_json,[]),status:row.status,winnerName:row.winner_name,state,
         history:(history.results||[]).map(h=>({sessionId:h.session_id,name:h.winner_name,players:parseJson(h.players_json,[]),total:h.total_points,createdAt:h.created_at})),
-        isCreator:String(user.id)===String(row.creator_id)}},200,origin);
+        playerStats:playerStats.results||[],isCreator:String(user.id)===String(row.creator_id)}},200,origin);
     }
     if(request.method==="POST") {
       const body=await request.json(),id=String(body.id||"").replace(/[^a-f0-9]/gi,"").slice(0,40);
@@ -172,6 +179,16 @@ export async function handleArenaApi(request,env) {
         if(!result.meta||result.meta.changes!==1)return response({error:"نتیجه قبلاً ثبت شده است."},409,origin);
         await env.DB.prepare("INSERT OR IGNORE INTO arena_history(session_id,chat_id,winner_name,players_json,total_points,created_at) VALUES(?,?,?,?,?,?)")
           .bind(id,String(row.chat_id),winnerName,JSON.stringify(players),totalPoints,now).run();
+        for(const player of players){
+          const playerKey=String(player.name||"").trim().toLocaleLowerCase();
+          if(!playerKey)continue;
+          await env.DB.prepare(`INSERT INTO arena_player_stats(chat_id,player_key,player_name,games,wins,points_total,updated_at)
+            VALUES(?,?,?,?,?,?,?)
+            ON CONFLICT(chat_id,player_key) DO UPDATE SET player_name=excluded.player_name,
+            games=arena_player_stats.games+1,wins=arena_player_stats.wins+excluded.wins,
+            points_total=arena_player_stats.points_total+excluded.points_total,updated_at=excluded.updated_at`)
+            .bind(String(row.chat_id),playerKey,String(player.name).slice(0,24),1,player.name===winnerName?1:0,Number(player.points)||0,now).run();
+        }
         const finishedRow=await loadRow(env,id);
         let notificationPending=false;
         try { await notifyArenaWinner(env,finishedRow,new URL(request.url).origin); }
