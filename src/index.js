@@ -204,7 +204,7 @@ function hasLink(msg) {
 const COMMAND_ALIASES = {
   start: ["شروع"], help: ["راهنما","کمک"], commands: ["دستورها","دستورات"], post: ["ارسال"], publish: ["انتشار"], cancel: ["لغو"], setbotadmin: ["تنظیم_ادمین_ربات"], unsetbotadmin: ["delbotadmin","حذف_ادمین_ربات"],
   groups: ["گروه‌ها","گروهها","گپ‌ها","گپها"], groupinfo: ["اطلاعات_گروه","گروه"],
-  mute: ["سکوت","میوت"], unmute: ["رفع_سکوت","آنمیوت"],
+  mute: ["سکوت","میوت"], unmute: ["رفع_سکوت","آنمیوت"], clearmutes: ["پاکسازی_سکوت","پاکسازی_لیست_سکوت"],
   lock: ["قفل"], unlock: ["بازکردن_قفل","رفع_قفل"], locksticker: ["قفل_استیکر","قفل_استیکرها"], unlocksticker: ["بازکردن_قفل_استیکر","رفع_قفل_استیکر"], lockgif: ["قفل_گیف"], unlockgif: ["بازکردن_قفل_گیف","رفع_قفل_گیف"], filtersticker: ["فیلتر_پک_استیکر"], unfiltersticker: ["حذف_فیلتر_پک_استیکر"], filtergif: ["فیلتر_گیف"], unfiltergif: ["حذف_فیلتر_گیف"],
   tag: ["لقب"], untag: ["حذف_لقب"], ban: ["بن","اخراج"], unban: ["آنبن","رفع_بن"], joke: ["جوک"], bio: ["بیو","بیوجنراتور"],
   vip: ["ویژه"], unvip: ["حذف_ویژه"], viplist: ["لیست_ویژه"],
@@ -217,7 +217,7 @@ const COMMAND_ALIASES = {
   spin: ["چرخش","اسپین"], arena: ["آرنا","میدان"], panel: ["پنل","تنظیمات"], stats: ["آمار"], antispam: ["ضداسپم"], antiraid: ["ضدریل"], captcha: ["کپچا"], setlog: ["تنظیم_گزارش"], setrules: ["تنظیم_قوانین"], schedule: ["زمانبندی","زمان‌بندی"], locks: ["قفل‌ها"], warnsettings: ["تنظیم_اخطار"], setwelcomephoto: ["تنظیم_عکس_خوشامد"], link: ["لینک","لینک_گروه"], newlink: ["لینک_جدید"], groupinfo: ["اطلاعات_گروه","گروه"], admins: ["ادمین‌ها","مدیران"], members: ["اعضا","تعداد_اعضا"], rules: ["قوانین"], report: ["گزارش"], pin: ["سنجاق"], unpin: ["برداشتن_سنجاق"], purge: ["پاکسازی"], coin: ["سکه","شیر_یا_خط"], dice: ["تاس"], sumdice: ["مجموع_تاس","مجموع تاس"], cancelgame: ["لغو_بازی","لغوبازی"], "8ball": ["هشت_توپ"], leaderboard: ["برترین‌ها","فعال‌ترین‌ها"], quiz: ["سوال","مسابقه"], word: ["کلمه"], events: ["ایونت‌ها","روزشمار"]
 };
 const COMMANDS = new Set([
-  "start","help","commands","post","publish","cancel","setbotadmin","unsetbotadmin","groups","mute","unmute","lock","unlock","locksticker","unlocksticker","lockgif","unlockgif","filtersticker","unfiltersticker","filtergif","unfiltergif","tag","untag","ban","unban","joke","bio","vip","unvip",
+  "start","help","commands","post","publish","cancel","setbotadmin","unsetbotadmin","groups","mute","unmute","clearmutes","lock","unlock","locksticker","unlocksticker","lockgif","unlockgif","filtersticker","unfiltersticker","filtergif","unfiltergif","tag","untag","ban","unban","joke","bio","vip","unvip",
   "viplist","setwelcome","setchannel","setjoin","antilink","antiswear","welcome",
   "ping","price","dollar","market","warn","warnings","resetwarn","id","casino","spin","panel","stats","antispam","antiraid","captcha","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","sumdice","cancelgame","8ball","leaderboard","quiz","word","arena","dump","html","size" ,"events"
 ]);
@@ -2350,7 +2350,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
   const args = cleanArgs ? cleanArgs.split(/\s+/) : [];
   const u = await commandTarget(env, msg);
   const adminCommands = new Set([
-    "dump","size","mute","unmute","lock","unlock","locksticker","unlocksticker","lockgif","unlockgif","filtersticker","unfiltersticker","filtergif","unfiltergif","settimer","tag","untag","ban","unban","vip","unvip","viplist",
+    "dump","size","mute","unmute","clearmutes","lock","unlock","locksticker","unlocksticker","lockgif","unlockgif","filtersticker","unfiltersticker","filtergif","unfiltergif","settimer","tag","untag","ban","unban","vip","unvip","viplist",
     "warn","warnings","resetwarn","setwelcome","setchannel","setjoin","antilink","antiswear","welcome","panel","stats","leaderboard","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains", "setwelcomephoto","link","newlink","pin","unpin","purge","dice","post"
   ]);
   if (adminCommands.has(cmd.name) && !(await requireAdmin(env, msg))) return;
@@ -2466,6 +2466,24 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       return reply("سلام! برای مدیریت گروه از /panel استفاده کن.");
     case "help":
       return reply(fullHelpText(),{parse_mode:"HTML"});
+    case "clearmutes": {
+      if (!["group","supergroup"].includes(msg.chat.type)) return reply("این دستور را داخل گروه اجرا کن.");
+      const rows = await env.DB.prepare("SELECT user_id FROM moderation_records WHERE chat_id=? AND kind='mute' AND active=1").bind(String(chatId)).all();
+      let cleared = 0, failed = 0;
+      for (const row of rows.results || []) {
+        try {
+          await tg(env,"restrictChatMember",{chat_id:chatId,user_id:Number(row.user_id),permissions:FULL_PERMISSIONS});
+          await env.DB.prepare("UPDATE moderation_records SET active=0,reason=?,expires_at=NULL,updated_at=? WHERE chat_id=? AND user_id=? AND kind='mute' AND active=1")
+            .bind("پاکسازی فهرست سکوت توسط ادمین",Math.floor(Date.now()/1000),String(chatId),String(row.user_id)).run();
+          cleared++;
+        } catch (error) {
+          failed++;
+          console.log("clear mute failed",chatId,row.user_id,error?.message||String(error));
+        }
+      }
+      await audit(env,chatId,"پاکسازی فهرست سکوت؛ رفع‌شده: "+cleared+"؛ ناموفق: "+failed);
+      return reply("🧹 پاکسازی فهرست سکوت انجام شد.\\n\\nرفع سکوت موفق: "+cleared+"\\nناموفق: "+failed+(failed?"\\nبرای موارد ناموفق، دسترسی ربات و وضعیت عضویت را بررسی کن.":""));
+    }
     case "mute": {
       if (!u) return reply("روی پیام کاربر ریپلای کن. مثال: mute 30m");
       const duration = parseDuration(args[0]);
