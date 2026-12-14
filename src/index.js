@@ -1309,8 +1309,15 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     try {
       const channels=requiredJoinChannels(groupCfg); let joined=channels.length>0;
       for(const c of channels){const m=await tg(env,"getChatMember",{chat_id:c.id,user_id:q.from.id});if(!(["member","administrator","creator"].includes(m.status)||(m.status==="restricted"&&m.is_member===true))){joined=false;break;}}
-      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:joined?"عضویت همهٔ کانال‌ها تأیید شد.":"هنوز عضو همهٔ کانال‌های الزامی نیستی.",show_alert:!joined});
-      if(joined) await tg(env,"deleteMessage",{chat_id:q.message.chat.id,message_id:q.message.message_id});
+      if(joined) {
+        // Remove the mandatory-join mute only after every required channel is confirmed.
+        await tg(env,"restrictChatMember",{chat_id:q.message.chat.id,user_id:q.from.id,permissions:FULL_PERMISSIONS});
+        await trackModeration(env,q.message.chat.id,q.from,"mute",false,"رفع سکوت پس از تأیید عضویت اجباری",null);
+        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"عضویت تأیید شد؛ سکوتت برداشته شد."});
+        await tg(env,"deleteMessage",{chat_id:q.message.chat.id,message_id:q.message.message_id});
+      } else {
+        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"هنوز عضو همهٔ کانال‌های الزامی نیستی.",show_alert:true});
+      }
     } catch { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"بررسی عضویت ناموفق بود.",show_alert:true}); }
     return true;
   }
