@@ -199,9 +199,13 @@ async function handleEchoMessage(env, msg) {
   catch (error) { console.log("echo admin check failed", error?.message || String(error)); }
   if (!allowed) return false;
   const hasMedia = ["photo", "video", "animation", "audio", "document", "voice", "video_note"].some((key) => !!msg[key]);
+  // If the admin invokes echo as a reply, make the bot's anonymous post reply to that same message.
+  const replyParameters = msg.reply_to_message?.message_id
+    ? { message_id: msg.reply_to_message.message_id, allow_sending_without_reply: true }
+    : null;
   try {
     if (hasMedia) {
-      const copy = { chat_id: msg.chat.id, from_chat_id: msg.chat.id, message_id: msg.message_id };
+      const copy = { chat_id: msg.chat.id, from_chat_id: msg.chat.id, message_id: msg.message_id, ...(replyParameters ? { reply_parameters: replyParameters } : {}) };
       if (payload.field === "caption") {
         copy.caption = payload.content;
         if (payload.entities.length) copy.caption_entities = payload.entities;
@@ -209,7 +213,7 @@ async function handleEchoMessage(env, msg) {
       await tg(env, "copyMessage", copy);
     } else {
       if (!payload.content.trim()) return true;
-      const sendPayload = { chat_id: msg.chat.id, text: payload.content };
+      const sendPayload = { chat_id: msg.chat.id, text: payload.content, ...(replyParameters ? { reply_parameters: replyParameters } : {}) };
       if (payload.entities.length) sendPayload.entities = payload.entities;
       await tg(env, "sendMessage", sendPayload);
     }
