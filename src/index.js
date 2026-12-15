@@ -210,7 +210,7 @@ const COMMAND_ALIASES = {
   vip: ["ویژه"], unvip: ["حذف_ویژه"], viplist: ["لیست_ویژه"],
   setwelcome: ["تنظیم_خوشامد"], setchannel: ["تنظیم_کانال"],
   antilink: ["ضدلینک"], antiswear: ["ضدفحش"], welcome: ["خوشامد"], antiforward: ["ضدفوروارد"], antiphishing: ["ضدفیشینگ"], antibot: ["ضدربات"], autodelete: ["حذف_خودکار"], dailyreport: ["گزارش_روزانه"], nsfw: ["بررسی_تصویر","بررسی_عکس"], allowdomain: ["مجاز_کردن_دامنه"], removedomain: ["حذف_دامنه"], domains: ["دامنه‌ها","دامنه_ها"],
-  ping: ["پینگ"], price: ["قیمت"], dollar: ["دلار"],
+  ping: ["پینگ"], price: ["قیمت"], dollar: ["دلار"], currency: ["ارز"],
   warn: ["اخطار"], warnings: ["اخطارها"], resetwarn: ["پاک_اخطار"],
   dump: ["دامپ","خروجی_پیام‌ها"], html: ["خروجی_اچ‌تی‌ام‌ال"], size: ["سایز","حجم"],
   id: ["شناسه","آیدی","ایدی"],
@@ -219,7 +219,7 @@ const COMMAND_ALIASES = {
 const COMMANDS = new Set([
   "start","help","commands","post","publish","cancel","setbotadmin","unsetbotadmin","groups","mute","unmute","clearmutes","lock","unlock","locksticker","unlocksticker","lockgif","unlockgif","filtersticker","unfiltersticker","filtergif","unfiltergif","tag","untag","ban","unban","joke","bio","vip","unvip",
   "viplist","setwelcome","setchannel","setjoin","antilink","antiswear","welcome",
-  "ping","price","dollar","market","warn","warnings","resetwarn","id","casino","spin","panel","stats","antispam","antiraid","captcha","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","sumdice","cancelgame","8ball","leaderboard","quiz","word","arena","dump","html","size" ,"events"
+  "ping","price","dollar","market","currency","warn","warnings","resetwarn","id","casino","spin","panel","stats","antispam","antiraid","captcha","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","sumdice","cancelgame","8ball","leaderboard","quiz","word","arena","dump","html","size" ,"events"
 ]);
 const COMMAND_LOOKUP = new Map();
 for (const name of COMMANDS) COMMAND_LOOKUP.set(name, name);
@@ -3010,6 +3010,15 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       const ms = Date.now() - start;
       return reply(`🏓 پینگ ربات: ${ms} میلی‌ثانیه`);
     }
+    case "currency": {
+      if (!["group","supergroup"].includes(msg.chat.type)) return reply("این دستور فقط داخل گروه قابل استفاده است.");
+      if (!(await adminOnly(env,msg))) return reply("⛔ فقط ادمین‌های گروه می‌توانند وضعیت محاسبه ارز را تغییر دهند.");
+      const mode=String(args[0]||"").toLowerCase();
+      if (!["on","off","روشن","خاموش"].includes(mode)) return reply("روش استفاده:\n/currency on — فعال‌سازی محاسبه ارز\n/currency off — غیرفعال‌سازی محاسبه ارز");
+      cfg.currency_enabled=["on","روشن"].includes(mode);
+      await saveConfig(env,chatId,cfg);
+      return reply(cfg.currency_enabled ? "✅ محاسبه قیمت ارزها در این گروه فعال شد." : "🔕 محاسبه قیمت ارزها در این گروه غیرفعال شد.");
+    }
     case "price":
       return marketPrice(env, chatId, msg.message_id, (cmd.args || "usdt").trim().toLowerCase());
     case "dollar":
@@ -4500,7 +4509,15 @@ async function processUpdate(env,ctx,update,webhookUrl) {
     }
   }
   const cmd = commandOf(msg.text || "");
-  if (cmd) return handleCommand(env, ctx, msg, cmd, new URL(webhookUrl).origin);
+  if (cmd) {
+    if (["group","supergroup"].includes(msg.chat.type) && ["market","price","dollar"].includes(cmd.name)) {
+      const marketCfg=await config(env,msg.chat.id);
+      if (marketCfg.currency_enabled===false) {
+        return send(env,msg.chat.id,"🔕 محاسبه ارزها در این گروه غیرفعال است. ادمین گروه می‌تواند با /currency on آن را فعال کند.",{reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
+      }
+    }
+    return handleCommand(env, ctx, msg, cmd, new URL(webhookUrl).origin);
+  }
   if(msg.from && !msg.from.is_bot && msg.text) {
     const normalized=normalizeAutoTrigger(msg.text);
     const tokens=normalized.split(new RegExp("[^\\p{L}\\p{N}_]+","u")).filter(Boolean);
