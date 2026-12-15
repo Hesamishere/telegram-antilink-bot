@@ -3017,7 +3017,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       if (!["on","off","روشن","خاموش"].includes(mode)) return reply("روش استفاده:\n/currency on — فعال‌سازی محاسبه ارز\n/currency off — غیرفعال‌سازی محاسبه ارز");
       cfg.currency_enabled=["on","روشن"].includes(mode);
       await saveConfig(env,chatId,cfg);
-      return reply(cfg.currency_enabled ? "✅ محاسبه قیمت ارزها در این گروه فعال شد." : "🔕 محاسبه قیمت ارزها در این گروه غیرفعال شد.");
+      return reply(cfg.currency_enabled ? "🎯 محاسبه قیمت ارزها در این گروه فعال شد." : "🎯 محاسبه قیمت ارزها در این گروه غیرفعال شد.");
     }
     case "price":
       return marketPrice(env, chatId, msg.message_id, (cmd.args || "usdt").trim().toLowerCase());
