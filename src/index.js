@@ -167,6 +167,59 @@ async function adminOnly(env, msg) {
   // The configured bot sudo user has admin privileges in every group.
   return isAdmin(env, msg.chat.id, msg.from.id);
 }
+// Anonymous echo: admins can publish text/media as the bot with "اکو " prefix.
+function parseEchoPayload(msg) {
+  const field = typeof msg.text === "string" ? "text" : typeof msg.caption === "string" ? "caption" : null;
+  if (!field) return null;
+  const raw = msg[field];
+  const match = raw.match(/^اکو(?:[ \t]+|$)/u);
+  if (!match) return null;
+  const prefixLength = match[0].length;
+  const remainder = raw.slice(prefixLength);
+  const shift = prefixLength + (remainder.startsWith("\n") ? 1 : 0);
+  const content = remainder.replace(/^\n/u, "");
+  if (!content.trim() && field === "text") return null;
+  // Telegram entity offsets are UTF-16 code units.
+  const entities = (field === "text" ? msg.entities : msg.caption_entities) || [];
+  const adjusted = entities.flatMap((entity) => {
+    const start = Number(entity.offset), end = start + Number(entity.length);
+    const nextStart = Math.max(start, shift), nextEnd = Math.min(end, raw.length);
+    if (nextEnd <= nextStart) return [];
+    return [{ ...entity, offset: nextStart - shift, length: nextEnd - nextStart }];
+  });
+  return { field, content, entities: adjusted };
+}
+
+async function handleEchoMessage(env, msg) {
+  if (!["group", "supergroup"].includes(msg.chat?.type) || !msg.from || msg.from.is_bot) return false;
+  const payload = parseEchoPayload(msg);
+  if (!payload) return false;
+  let allowed = false;
+  try { allowed = await isAdmin(env, msg.chat.id, msg.from.id); }
+  catch (error) { console.log("echo admin check failed", error?.message || String(error)); }
+  if (!allowed) return false;
+  const hasMedia = ["photo", "video", "animation", "audio", "document", "voice", "video_note"].some((key) => !!msg[key]);
+  try {
+    if (hasMedia) {
+      const copy = { chat_id: msg.chat.id, from_chat_id: msg.chat.id, message_id: msg.message_id };
+      if (payload.field === "caption") {
+        copy.caption = payload.content;
+        if (payload.entities.length) copy.caption_entities = payload.entities;
+      }
+      await tg(env, "copyMessage", copy);
+    } else {
+      if (!payload.content.trim()) return true;
+      const sendPayload = { chat_id: msg.chat.id, text: payload.content };
+      if (payload.entities.length) sendPayload.entities = payload.entities;
+      await tg(env, "sendMessage", sendPayload);
+    }
+    await tg(env, "deleteMessage", { chat_id: msg.chat.id, message_id: msg.message_id });
+  } catch (error) {
+    console.log("echo send failed", msg.chat.id, msg.message_id, error?.message || String(error));
+  }
+  return true;
+}
+
 function mention(user) {
   const name = [user.first_name, user.last_name].filter(Boolean).join(" ") || "کاربر";
   return `<a href="tg://user?id=${user.id}">${escapeHtml(name)}</a>`;
@@ -4022,6 +4075,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if(update.callback_query&&await handleFeatureCallback(env,update,webhookUrl)) return;
   const msg = update.message;
   if (!msg) return;
+  if (await handleEchoMessage(env, msg)) return;
   if (msg.dice?.emoji === "🎲" && await handleOddEvenDiceMessage(env, msg)) return;
   if (msg.dice?.emoji === "🎲" && await handleSumDiceMessage(env, msg)) return;
   if (msg.dice?.emoji === "🎲" && await handleDiceMessage(env, msg)) return;
