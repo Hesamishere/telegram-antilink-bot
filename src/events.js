@@ -117,7 +117,7 @@ export async function handleEventCallback(env,q) {
   if(!String(q?.data||"").startsWith("ev:")) return false;
   if(String(q.from?.id)!==SUDO_ID) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط سودو به پنل روزشمار دسترسی دارد.",show_alert:true}); return true; }
   await ensureEventTables(env);
-  const [_,action,id]=q.data.split(":");
+  const [,action,id]=q.data.split(":");
   try {
     if(action==="refresh") { await showPanel(env,q.message.chat.id,q.message.message_id); await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); }
     else if(action==="add") await askReply(env,q,"add_title","➕ ثبت ایونت جدید — مرحله ۱ از ۳\n\nعنوان ایونت را بفرست.\nمثال: تعطیلات تابستون\n\nپاسخ را در Reply همین پیام بفرست.");

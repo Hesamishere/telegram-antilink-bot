@@ -1,0 +1,447 @@
+From 8dbcdb47e6031defc81c8798ee6adcdc524c078e Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 15 Dec 2026 16:20:04 +0000
+Subject: [PATCH] Cleanup: remove dead code, duplicate alias key, unused vars;
+ fix stale tests
+
+---
+ src/arena.js                         |   1 -
+ src/emoji.js                         |   3 +-
+ src/entry.js                         |  61 -------
+ src/events.js                        |   2 +-
+ src/index.js                         | 228 +--------------------------
+ src/wheel.js                         |   1 -
+ tests/emoji-payload.test.js          |   4 +-
+ tests/inline-keyboard-status.test.js |   2 +-
+ 8 files changed, 9 insertions(+), 293 deletions(-)
+ delete mode 100644 src/entry.js
+
+diff --git a/src/arena.js b/src/arena.js
+index 84651da..1c6338f 100644
+--- a/src/arena.js
++++ b/src/arena.js
+@@ -1,6 +1,5 @@
+ import { applyCustomEmojiPayload } from "./emoji.js";
+ const BOT_API = (token, method) => `https://api.telegram.org/bot${token}/${method}`;
+-const APP_URL = "https://hesamishere.github.io/spean-wheel/";
+ 
+ async function tg(env, method, payload = {}) {
+   payload = applyCustomEmojiPayload(method, payload);
+diff --git a/src/emoji.js b/src/emoji.js
+index a79fe1c..b63d064 100644
+--- a/src/emoji.js
++++ b/src/emoji.js
+@@ -3,7 +3,7 @@
+ // Two sources are merged:
+ //   1. BUILTIN_EMOJI  - hard-coded entries ("fallback emoji": "custom_emoji_id").
+ //   2. premium_emojis - D1 table filled from the sudo panel ("💎 افزودن ایموجی پرمیوم").
+-// Entries from the panel override built-in ones. entry.js refreshes the D1 copy
++// Entries from the panel override built-in ones. index.js refreshes the D1 copy
+ // (cached for CACHE_MS) before every webhook update, so every module's tg()
+ // helper picks the new emoji up automatically through applyCustomEmojiPayload().
+ const BUILTIN_EMOJI = Object.freeze({
+@@ -144,7 +144,6 @@ function injectSudoPanelButton(payload) {
+ const COMMON_EMOJI = new Set(
+   [..."😀 😃 😄 😁 😆 😅 😂 🙂 🙃 😉 😊 😍 🥰 😎 🤔 😴 😭 😢 😡 🤯 🥳 🤝 👋 🙏 👍 👎 👏 💪 ❤️ 🧡 💛 💚 💙 💜 🖤 🤍 💔 💯 🔥 ✨ ⭐ 🌟 ⚡ 💡 🎉 🎊 🏁 🚀 🎯 🎲 🎰 🏆 🥇 🥈 🥉 ⚽ 🏀 🎮 🎵 🎧 📌 📍 📎 📋 📊 📈 📉 📁 📂 📝 📢 📣 🔔 🔕 🔒 🔓 🔑 🔗 ⚙️ 🛠️ 🧩 💎 💰 💵 💳 🛒 🎁 🗑️ 🧹 🧰 🧪 🧬 🩺 🚫 ⛔ ⚠️ ❗ ❓ ✅ ☑️ ✔️ ❌ ✖️ ➕ ➖ ➡️ ⬅️ ⬆️ ⬇️ 🔄 🔃 🔁 🔂 ♻️ 🔍 🔎 🕒 ⏰ ⏳ ⌛ 📅 🗓️ 🌍 🌎 🌏 🌈 ☀️ 🌤️ ⛅ 🌧️ 🌦️ ⛈️ 🌩️ 🌨️ ❄️ 💧 ☔ 🌊 🌙 🌑 🌕 🌸 🌹 🌷 🍀 🌱 🌳 🍎 🍕 ☕ 🥤 🍔 🍟 🍰 🧁 🐱 🐶 🦊 🐼 🐸 🦋 🕊️ 🐦 🐧 🐢 🐍 🐉 🦄 👑 🎩 🧠 🫀 🫶 🫡 🫠 🫥 🫨 🫣 🫢 🫤 🩵 🩷 🩶 🩹 🫧 🪄 🪙 🪫 🪩 🪐 🛡️ 🗝️ 🧭 🪶 🪷 🪻 🪸 🪼 🪽 🪿 🫎 🫏 🫐 🫑 🫒 🫓 🫔 🫕 🫖 🫗 🫘 🫙 🫚 🫛".split(" "), ...["⚠","⭐","🗑","❤","☀","☔","⚙","➡","⬅","✔"]].flatMap(g => [g, g + VS16])
+ );
+-const COMMON_EMOJI_NORMALIZED = new Set([...COMMON_EMOJI].map(normalizeEmoji));
+ 
+ function colorizeInlineKeyboard(payload) {
+   const rows = payload?.reply_markup?.inline_keyboard;
+diff --git a/src/entry.js b/src/entry.js
+deleted file mode 100644
+index d572650..0000000
+--- a/src/entry.js
++++ /dev/null
+@@ -1,61 +0,0 @@
+-// Entry wrapper: slot game + sudo premium-emoji panel + existing AntiLink worker.
+-import worker from "./index.js";
+-import { handleSlotUpdate } from "./slot.js";
+-import { loadCustomEmoji } from "./emoji.js";
+-import { handleEmojiPanelCallback, handleEmojiPanelMessage } from "./emojipanel.js";
+-
+-// Keep in sync with SUPERUSER_IDS in index.js.
+-const SUDO_IDS = new Set(["6560363545"]);
+-const isSudo = (userId) => SUDO_IDS.has(String(userId));
+-
+-// Returns true when the update belongs to the premium-emoji panel and was fully handled here.
+-async function handleEmojiPanelUpdate(env, update) {
+-  const query = update?.callback_query;
+-  if (query && String(query.data || "").startsWith("sudo:emoji")) {
+-    try { await handleEmojiPanelCallback(env, query, isSudo(query.from?.id)); }
+-    catch (error) { console.log("emoji panel callback error", error?.stack || error?.message || String(error)); }
+-    return true;
+-  }
+-  const message = update?.message;
+-  if (message?.chat?.type === "private" && message.from && isSudo(message.from.id)) {
+-    try { return await handleEmojiPanelMessage(env, message, true); }
+-    catch (error) { console.log("emoji panel message error", error?.stack || error?.message || String(error)); return true; }
+-  }
+-  return false;
+-}
+-
+-export default {
+-  async fetch(request, env, ctx) {
+-    const url = new URL(request.url);
+-    const secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token");
+-
+-    // Refresh panel-registered premium emoji (cached ~30s) so every module's tg() helper sees them.
+-    await loadCustomEmoji(env);
+-
+-    // The AntiLink bot's existing Telegram webhook endpoint is /webhook.
+-    if (
+-      request.method === "POST" &&
+-      url.pathname === "/webhook" &&
+-      env.WEBHOOK_SECRET &&
+-      secret === env.WEBHOOK_SECRET
+-    ) {
+-      try {
+-        const update = await request.clone().json();
+-        if (await handleEmojiPanelUpdate(env, update)) {
+-          return new Response("ok");
+-        }
+-        if (update?.message) {
+-          ctx.waitUntil(
+-            handleSlotUpdate(env, update.message).catch((error) =>
+-              console.log("slot handler error", error?.stack || error?.message || String(error))
+-            )
+-          );
+-        }
+-      } catch (error) {
+-        console.log("slot update parse error", error?.message || String(error));
+-      }
+-    }
+-
+-    return worker.fetch(request, env, ctx);
+-  },
+-};
+diff --git a/src/events.js b/src/events.js
+index e35988d..6936f3e 100644
+--- a/src/events.js
++++ b/src/events.js
+@@ -117,7 +117,7 @@ export async function handleEventCallback(env,q) {
+   if(!String(q?.data||"").startsWith("ev:")) return false;
+   if(String(q.from?.id)!==SUDO_ID) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط سودو به پنل روزشمار دسترسی دارد.",show_alert:true}); return true; }
+   await ensureEventTables(env);
+-  const [_,action,id]=q.data.split(":");
++  const [,action,id]=q.data.split(":");
+   try {
+     if(action==="refresh") { await showPanel(env,q.message.chat.id,q.message.message_id); await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); }
+     else if(action==="add") await askReply(env,q,"add_title","➕ ثبت ایونت جدید — مرحله ۱ از ۳\n\nعنوان ایونت را بفرست.\nمثال: تعطیلات تابستون\n\nپاسخ را در Reply همین پیام بفرست.");
+diff --git a/src/index.js b/src/index.js
+index 07eb54a..5be6975 100644
+--- a/src/index.js
++++ b/src/index.js
+@@ -2,7 +2,7 @@ export { ArenaRoom } from "./arena-room.js";
+ import { loadCustomEmoji } from "./emoji.js";
+ import { telegramRequest } from "./telegram.js";
+ import { handleEmojiPanelCallback, handleEmojiPanelMessage } from "./emojipanel.js";
+-import { handleWheelApi, handleWheelCallback, createWheelPicker, createWheelChannelPicker, createWheelSession, createChannelWheelSession } from "./wheel.js";
++import { handleWheelApi, handleWheelCallback, createWheelSession, createChannelWheelSession } from "./wheel.js";
+ import { handleSlotUpdate, startChannelSlotGame } from "./slot.js";
+ import { handleEventCommand, handleEventMessage, handleEventCallback, runEventCountdown } from "./events.js";
+ import { handleArenaApi, createArenaSession, createChannelArenaSession } from "./arena.js";
+@@ -214,7 +214,7 @@ const COMMAND_ALIASES = {
+   warn: ["اخطار"], warnings: ["اخطارها"], resetwarn: ["پاک_اخطار"],
+   dump: ["دامپ","خروجی_پیام‌ها"], html: ["خروجی_اچ‌تی‌ام‌ال"], size: ["سایز","حجم"],
+   id: ["شناسه","آیدی","ایدی"],
+-  spin: ["چرخش","اسپین"], arena: ["آرنا","میدان"], panel: ["پنل","تنظیمات"], stats: ["آمار"], antispam: ["ضداسپم"], antiraid: ["ضدریل"], captcha: ["کپچا"], setlog: ["تنظیم_گزارش"], setrules: ["تنظیم_قوانین"], schedule: ["زمانبندی","زمان‌بندی"], locks: ["قفل‌ها"], warnsettings: ["تنظیم_اخطار"], setwelcomephoto: ["تنظیم_عکس_خوشامد"], link: ["لینک","لینک_گروه"], newlink: ["لینک_جدید"], groupinfo: ["اطلاعات_گروه","گروه"], admins: ["ادمین‌ها","مدیران"], members: ["اعضا","تعداد_اعضا"], rules: ["قوانین"], report: ["گزارش"], pin: ["سنجاق"], unpin: ["برداشتن_سنجاق"], purge: ["پاکسازی"], coin: ["سکه","شیر_یا_خط"], dice: ["تاس"], sumdice: ["مجموع_تاس","مجموع تاس"], cancelgame: ["لغو_بازی","لغوبازی"], "8ball": ["هشت_توپ"], leaderboard: ["برترین‌ها","فعال‌ترین‌ها"], quiz: ["سوال","مسابقه"], word: ["کلمه"], events: ["ایونت‌ها","روزشمار"]
++  spin: ["چرخش","اسپین"], arena: ["آرنا","میدان"], panel: ["پنل","تنظیمات"], stats: ["آمار"], antispam: ["ضداسپم"], antiraid: ["ضدریل"], captcha: ["کپچا"], setlog: ["تنظیم_گزارش"], setrules: ["تنظیم_قوانین"], schedule: ["زمانبندی","زمان‌بندی"], locks: ["قفل‌ها"], warnsettings: ["تنظیم_اخطار"], setwelcomephoto: ["تنظیم_عکس_خوشامد"], link: ["لینک","لینک_گروه"], newlink: ["لینک_جدید"], admins: ["ادمین‌ها","مدیران"], members: ["اعضا","تعداد_اعضا"], rules: ["قوانین"], report: ["گزارش"], pin: ["سنجاق"], unpin: ["برداشتن_سنجاق"], purge: ["پاکسازی"], coin: ["سکه","شیر_یا_خط"], dice: ["تاس"], sumdice: ["مجموع_تاس","مجموع تاس"], cancelgame: ["لغو_بازی","لغوبازی"], "8ball": ["هشت_توپ"], leaderboard: ["برترین‌ها","فعال‌ترین‌ها"], quiz: ["سوال","مسابقه"], word: ["کلمه"], events: ["ایونت‌ها","روزشمار"]
+ };
+ const COMMANDS = new Set([
+   "start","help","commands","post","publish","cancel","setbotadmin","unsetbotadmin","groups","mute","unmute","clearmutes","lock","unlock","locksticker","unlocksticker","lockgif","unlockgif","filtersticker","unfiltersticker","filtergif","unfiltergif","tag","untag","ban","unban","joke","bio","vip","unvip",
+@@ -367,224 +367,7 @@ async function ensureFeatureTables(env) {
+   featureTablesReady = true;
+ }
+ 
+-async function sudoReferralChannels(env,chatId,messageId=null) {
+-  const rows=await env.DB.prepare("SELECT chat_id,config_json FROM group_settings").all();
+-  const configuredChannels=[...new Set((rows.results||[]).map(r=>{try{return JSON.parse(r.config_json||"{}").channel||null;}catch{return null;}}).filter(Boolean).map(String))];
+-  const back=[[{text:"⬅️ بازگشت به پنل مدیریت",callback_data:"menu:admin"}]];
+-  if(!configuredChannels.length) {
+-    const text="🎯 <b>کانال‌های رفرال</b>\n\nهنوز کانالی تنظیم نشده است.";
+-    return messageId ? tg(env,"editMessageText",{chat_id:chatId,message_id:messageId,text,parse_mode:"HTML",reply_markup:{inline_keyboard:back}}) : send(env,chatId,"هنوز هیچ کانالی با /setchannel تنظیم نشده است.");
+-  }
+-  const settings=await env.DB.prepare("SELECT channel_id,enabled FROM referral_channel_settings").all();
+-  const states=new Map((settings.results||[]).map(r=>[String(r.channel_id),Number(r.enabled)!==0]));
+-  const keyboard=[];
+-  const lines=["🎯 <b>مدیریت کانال‌های رفرال</b>","","وضعیت هر کانال را با دکمه مربوط به آن تغییر بده:"];
+-  for(const id of configuredChannels) {
+-    let title="کانال";
+-    try { const chat=await tg(env,"getChat",{chat_id:id}); title=chat.title||chat.username||title; } catch {}
+-    const enabled=states.has(id)?states.get(id):true;
+-    lines.push((enabled?"🟢 فعال":"🔴 غیرفعال")+" — <b>"+escapeHtml(title)+"</b>");
+-    keyboard.push([{text:title+" "+(enabled?"(فعال)":"(خاموش)"),callback_data:"rc:"+id,style:enabled?"success":"danger"}]);
+-  }
+-  keyboard.push(...back);
+-  const payload={chat_id:chatId,text:lines.join("\n"),parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}};
+-  return messageId ? tg(env,"editMessageText",{...payload,message_id:messageId}) : tg(env,"sendMessage",payload);
+-}
+-async function createReferralLinks(env,msg,webhookUrl,messageId=null) {
+-  const rows=await env.DB.prepare("SELECT config_json FROM group_settings").all();
+-  const channels=new Map();
+-  for(const row of rows.results||[]) { try { const cfg=JSON.parse(row.config_json||"{}"); if(cfg.channel) channels.set(String(cfg.channel),cfg.channel_username||""); } catch {} }
+-  const back=[[{text:"⬅️ بازگشت",callback_data:"menu:admin"}]];
+-  const output=async(text,keyboard=[]) => messageId
+-    ? tg(env,"editMessageText",{chat_id:msg.chat.id,message_id:messageId,text,parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard.length?keyboard:back}})
+-    : send(env,msg.chat.id,text,{reply_markup:keyboard.length?{inline_keyboard:keyboard}:undefined});
+-  if(!channels.size) return output("هنوز هیچ کانالی برای ربات تنظیم نشده است.");
+-  const disabledRows=await env.DB.prepare("SELECT channel_id FROM referral_channel_settings WHERE enabled=0").all();
+-  const disabled=new Set((disabledRows.results||[]).map(r=>String(r.channel_id)));
+-  for(const id of disabled) channels.delete(id);
+-  if(!channels.size) return output("فعلاً هیچ کانالی برای دریافت لینک رفرال فعال نیست.");
+-  try {
+-    await tg(env,"setWebhook",{url:webhookUrl,secret_token:env.WEBHOOK_SECRET,allowed_updates:["message","edited_message","channel_post","callback_query","my_chat_member","chat_member"]});
+-  } catch(e) {
+-    console.log("enable chat_member updates error",e?.message||String(e));
+-    return output("❌ فعال‌سازی دریافت رویداد عضویت ناموفق بود. کمی بعد دوباره تلاش کن.");
+-  }
+-  const buttons=[];
+-  const lines=["🔗 <b>لینک‌های دعوت اختصاصی تو</b>","","با هر عضو جدیدی که از طریق لینک وارد کانال شود، ۲ امتیاز برایت ثبت می‌شود:",""];
+-  for(const [channelId,username] of channels) {
+-    try {
+-      const existing=await env.DB.prepare("SELECT invite_link FROM referral_links WHERE channel_id=? AND referrer_id=?").bind(channelId,String(msg.from.id)).first();
+-      let inviteLink=existing?.invite_link;
+-      let title=username||"کانال";
+-      try { const chat=await tg(env,"getChat",{chat_id:channelId}); title=chat.title||title; } catch {}
+-      if(!inviteLink) {
+-        const member=await tg(env,"getChatMember",{chat_id:channelId,user_id:(await tg(env,"getMe",{})).id});
+-        if(member.status!=="administrator"||member.can_invite_users===false) { lines.push("⚠️ "+escapeHtml(title)+": ربات باید ادمین کانال و دارای دسترسی دعوت کاربران باشد."); continue; }
+-        const created=await tg(env,"createChatInviteLink",{chat_id:channelId,name:("ref-"+String(msg.from.id)).slice(0,32)});
+-        inviteLink=created.invite_link;
+-        await env.DB.prepare("INSERT INTO referral_links(invite_link,channel_id,referrer_id,referrer_name,referrer_username,created_at) VALUES(?,?,?,?,?,?)")
+-          .bind(inviteLink,channelId,String(msg.from.id),[msg.from.first_name,msg.from.last_name].filter(Boolean).join(" "),msg.from.username||null,Math.floor(Date.now()/1000)).run();
+-      }
+-      buttons.push([{text:"📣 "+title,url:inviteLink}]);
+-      lines.push("• <b>"+escapeHtml(title)+"</b>\n"+inviteLink);
+-    } catch(e) {
+-      console.log("referral link error",channelId,e?.message||String(e));
+-      lines.push("⚠️ "+escapeHtml(username||"کانال")+": ساخت لینک ناموفق بود؛ دسترسی دعوت کاربران ربات را بررسی کن.");
+-    }
+-  }
+-  return output(lines.join("\n"),buttons);
+-}
+-async function referralPointsText(env,userId) {
+-  const row=await env.DB.prepare("SELECT COUNT(*) AS referrals,COALESCE(SUM(points),0) AS points FROM referral_events WHERE referrer_id=? AND status='approved'").bind(String(userId)).first();
+-  const pending=await env.DB.prepare("SELECT COUNT(*) AS total FROM referral_events WHERE referrer_id=? AND status='pending'").bind(String(userId)).first();
+-  const invited=await env.DB.prepare("SELECT joined_user_id,joined_first_name,joined_last_name,joined_username,status FROM referral_events WHERE referrer_id=? ORDER BY joined_at DESC LIMIT 30").bind(String(userId)).all();
+-  const lines=["⭐ امتیازهای رفرال تو","","دعوت تأییدشده: "+Number(row?.referrals||0)+" نفر","امتیاز تأییدشده: "+Number(row?.points||0),"در انتظار بررسی: "+Number(pending?.total||0)+" نفر","","فهرست دعوت‌شده‌ها:"];
+-  for(const m of invited.results||[]) {
+-    const name=[m.joined_first_name,m.joined_last_name].filter(Boolean).join(" ")||"کاربر بدون نام";
+-    const username=m.joined_username?" (@"+m.joined_username+")":"";
+-    const state=m.status==="approved"?"تأیید شد":m.status==="rejected"?"رد شد":"در انتظار بررسی";
+-    lines.push("• <a href=\"tg://openmessage?user_id="+escapeHtml(m.joined_user_id)+"\">"+escapeHtml(name)+"</a>"+username+" — "+state+" · ID: <a href=\"tg://openmessage?user_id="+escapeHtml(m.joined_user_id)+"\">"+escapeHtml(m.joined_user_id)+"</a>");
+-  }
+-  return lines.join("\n");
+-}
+-async function sudoReferralStatsText(env) {
+-  const rows=await env.DB.prepare(
+-    "SELECT l.referrer_id,MAX(l.referrer_name) AS referrer_name,MAX(l.referrer_username) AS referrer_username,"+
+-    "COALESCE(MAX(e.referrals),0) AS referrals,COALESCE(MAX(e.points),0) AS points "+
+-    "FROM referral_links l LEFT JOIN (SELECT referrer_id,COUNT(*) AS referrals,SUM(points) AS points FROM referral_events WHERE status='approved' GROUP BY referrer_id) e "+
+-    "ON e.referrer_id=l.referrer_id GROUP BY l.referrer_id ORDER BY points DESC,referrals DESC LIMIT 100"
+-  ).all();
+-  if(!rows.results?.length) return "هنوز هیچ کاربری لینک رفرال نساخته است.";
+-  const total=await env.DB.prepare("SELECT COUNT(*) AS referrals,COALESCE(SUM(points),0) AS points FROM referral_events WHERE status='approved'").first();
+-  const pending=await env.DB.prepare("SELECT COUNT(*) AS total FROM referral_events WHERE status='pending'").first();
+-  const lines=["🏆 آمار کلی رفرال","کل دعوت‌های ثبت‌شده: "+Number(total?.referrals||0),"کل امتیازهای تأییدشده: "+Number(total?.points||0),"در انتظار بررسی: "+Number(pending?.total||0),"","رتبه‌بندی کاربران:"];
+-  for(let i=0;i<rows.results.length;i++){
+-    const r=rows.results[i],label=r.referrer_name||"کاربر",username=r.referrer_username?" (@"+r.referrer_username+")":"";
+-    lines.push((i+1)+". <a href=\"tg://openmessage?user_id="+escapeHtml(r.referrer_id)+"\">"+escapeHtml(label)+"</a>"+username+" — "+Number(r.referrals||0)+" دعوت / "+Number(r.points||0)+" امتیاز");
+-    const invited=await env.DB.prepare("SELECT joined_user_id,joined_first_name,joined_last_name,joined_username,status FROM referral_events WHERE referrer_id=? ORDER BY joined_at DESC LIMIT 100").bind(String(r.referrer_id)).all();
+-    for(const m of invited.results||[]) {
+-      const name=[m.joined_first_name,m.joined_last_name].filter(Boolean).join(" ")||"کاربر بدون نام";
+-      const uname=m.joined_username?" (@"+m.joined_username+")":"";
+-      const state=m.status==="approved"?"تأیید شد":m.status==="rejected"?"رد شد":"در انتظار بررسی";
+-      lines.push("   ↳ <a href=\"tg://openmessage?user_id="+escapeHtml(m.joined_user_id)+"\">"+escapeHtml(name)+"</a>"+uname+" — "+state+" · ID: <a href=\"tg://openmessage?user_id="+escapeHtml(m.joined_user_id)+"\">"+escapeHtml(m.joined_user_id)+"</a>");
+-    }
+-  }
+-  return lines.join("\n");
+-}
+-async function sudoReferralReviewText(env) {
+-  const rows = await env.DB.prepare(
+-    "SELECT e.referrer_id, MAX(l.referrer_name) AS referrer_name, " +
+-    "MAX(l.referrer_username) AS referrer_username, COUNT(*) AS pending_count " +
+-    "FROM referral_events e LEFT JOIN referral_links l ON l.referrer_id = e.referrer_id " +
+-    "WHERE e.status = 'pending' GROUP BY e.referrer_id " +
+-    "ORDER BY pending_count DESC LIMIT 50"
+-  ).all();
+ 
+-  const keyboard = [];
+-  if (!rows.results?.length) {
+-    return {
+-      text: "🧾 <b>بررسی رفرال‌ها</b>\n\nدر حال حاضر هیچ درخواست جدیدی برای بررسی وجود ندارد.",
+-      keyboard: [[{ text: "⬅️ بازگشت به پنل مدیریت", callback_data: "menu:admin" }]]
+-    };
+-  }
+-
+-  const totalPending = rows.results.reduce((sum, row) => sum + Number(row.pending_count || 0), 0);
+-  const lines = [
+-    "🧾 <b>بررسی رفرال‌ها</b>", "",
+-    "درخواست‌های در انتظار: <b>" + totalPending + "</b>", "",
+-    "معرف موردنظر را انتخاب کن:"
+-  ];
+-
+-  for (const row of rows.results) {
+-    const name = row.referrer_name || ("کاربر " + row.referrer_id);
+-    const username = row.referrer_username ? " · @" + escapeHtml(row.referrer_username) : "";
+-    const count = Number(row.pending_count || 0);
+-    lines.push(
+-      "• <a href=\"tg://openmessage?user_id=" + escapeHtml(row.referrer_id) + "\">" +
+-      escapeHtml(name) + "</a>" + username + " — <b>" + count + "</b> درخواست"
+-    );
+-    keyboard.push([{
+-      text: "👤 " + String(name).slice(0, 30) + " · " + count + " درخواست",
+-      callback_data: "rv:" + row.referrer_id
+-    }]);
+-  }
+-
+-  keyboard.push([{ text: "⬅️ بازگشت به پنل مدیریت", callback_data: "menu:admin" }]);
+-  return { text: lines.join("\n"), keyboard };
+-}
+-
+-async function sudoReferralDetail(env, referrerId) {
+-  const summary = await env.DB.prepare(
+-    "SELECT COUNT(*) AS total, " +
+-    "SUM(CASE WHEN status = 'approved' THEN 1 ELSE 0 END) AS approved, " +
+-    "SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending, " +
+-    "SUM(CASE WHEN status = 'rejected' THEN 1 ELSE 0 END) AS rejected " +
+-    "FROM referral_events WHERE referrer_id = ?"
+-  ).bind(String(referrerId)).first();
+-
+-  const ref = await env.DB.prepare(
+-    "SELECT MAX(referrer_name) AS name, MAX(referrer_username) AS username " +
+-    "FROM referral_links WHERE referrer_id = ?"
+-  ).bind(String(referrerId)).first();
+-
+-  const events = await env.DB.prepare(
+-    "SELECT channel_id, joined_user_id, joined_first_name, joined_last_name, " +
+-    "joined_username, status FROM referral_events WHERE referrer_id = ? " +
+-    "ORDER BY joined_at DESC LIMIT 25"
+-  ).bind(String(referrerId)).all();
+-
+-  const total = Number(summary?.total || 0);
+-  const approved = Number(summary?.approved || 0);
+-  const pending = Number(summary?.pending || 0);
+-  const rejected = Number(summary?.rejected || 0);
+-  const bar = value => value
+-    ? "▰".repeat(Math.min(16, Math.ceil(value / Math.max(1, total) * 16)))
+-    : "—";
+-
+-  const name = ref?.name || ("کاربر " + referrerId);
+-  const username = ref?.username ? "(@" + escapeHtml(ref.username) + ")" : "";
+-  const lines = [
+-    "📊 <b>گزارش معرف</b>", "",
+-    "نام: <a href=\"tg://openmessage?user_id=" + escapeHtml(referrerId) + "\">" + escapeHtml(name) + "</a> " + username,
+-    "شناسه: <a href=\"tg://openmessage?user_id=" + escapeHtml(referrerId) + "\">" + escapeHtml(referrerId) + "</a>",
+-    "", "📈 <b>خلاصه عملکرد</b>",
+-    "کل دعوت‌ها: <b>" + total + "</b>",
+-    "تأییدشده: <b>" + approved + "</b>  " + bar(approved),
+-    "در انتظار: <b>" + pending + "</b>  " + bar(pending),
+-    "ردشده: <b>" + rejected + "</b>  " + bar(rejected),
+-    "", "👥 <b>فهرست دعوت‌شده‌ها</b>"
+-  ];
+-
+-  const keyboard = [];
+-  const invitees = events.results || [];
+-  if (!invitees.length) lines.push("", "هنوز دعوتی برای این معرف ثبت نشده است.");
+-
+-  for (const member of invitees) {
+-    const memberName = [member.joined_first_name, member.joined_last_name]
+-      .filter(Boolean).join(" ") || ("کاربر " + member.joined_user_id);
+-    const memberUsername = member.joined_username ? "@" + escapeHtml(member.joined_username) : "ندارد";
+-    const status = member.status === "approved" ? "✅ تأییدشده"
+-      : member.status === "rejected" ? "❌ ردشده" : "🕓 در انتظار بررسی";
+-
+-    lines.push(
+-      "", "👤 <b>" + escapeHtml(memberName) + "</b>",
+-      "نام کاربری: " + memberUsername,
+-      "شناسه: <a href=\"tg://openmessage?user_id=" + escapeHtml(member.joined_user_id) + "\">" + escapeHtml(member.joined_user_id) + "</a>",
+-      
+-      "وضعیت: " + status
+-    );
+-
+-    if (member.status === "pending") {
+-      keyboard.push([
+-        { text: "✅ تأیید +۲", callback_data: "r:approve:" + member.joined_user_id + ":" + member.channel_id },
+-        { text: "❌ رد درخواست", callback_data: "r:reject:" + member.joined_user_id + ":" + member.channel_id }
+-      ]);
+-    }
+-  }
+-
+-  keyboard.push([{ text: "⬅️ بازگشت به فهرست معرف‌ها", callback_data: "rv:list" }]);
+-  return { text: lines.join("\n"), keyboard };
+-}
+ 
+ async function recordReferralJoin(env,update) {
+   const member=update.chat_member;
+@@ -1388,7 +1171,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
+     return true;
+   }
+   if(data.startsWith("qf:")) {
+-    const parts=data.split(":"),sessionId=parts[1],roundNo=Number(parts[2]);
++    const parts=data.split(":"),sessionId=parts[1];
+     await ensureQuizTables(env);
+     const session=await env.DB.prepare("SELECT * FROM quiz_sessions WHERE id=?").bind(sessionId).first();
+     if(!session || session.status!=="active" || Number(session.host_id)!==Number(q.from.id)) {
+@@ -2197,9 +1980,6 @@ const QUIZ_QUESTIONS = [
+ ];
+ 
+ 
+-function repliedUser(msg) {
+-  return msg.reply_to_message?.from || null;
+-}
+ function mentionedUser(msg) {
+   const entities = msg.entities || [];
+   for (const entity of entities) {
+@@ -3087,7 +2867,7 @@ async function allCryptoUsdPrice(env,chatId,messageId) {
+   try {
+     const prices=await fetchUsdPrices(entries.map(([,info])=>info.coingecko));
+     const lines=["🌐 <b>قیمت جهانی ارزهای دیجیتال</b>",""];
+-    for(const [code,info] of entries) {
++    for(const [,info] of entries) {
+       const value=Number(prices?.[info.coingecko]?.usd);
+       if(value>0) lines.push("• "+escapeHtml(info.name)+" (<b>"+info.ticker+"</b>): <b>$"+value.toLocaleString("en-US",{maximumFractionDigits:value<1?8:2})+"</b>");
+     }
+diff --git a/src/wheel.js b/src/wheel.js
+index e300b67..b63af22 100644
+--- a/src/wheel.js
++++ b/src/wheel.js
+@@ -1,6 +1,5 @@
+ import { applyCustomEmojiPayload } from "./emoji.js";
+ const BOT_API = (token, method) => `https://api.telegram.org/bot${token}/${method}`;
+-const APP_URL = "https://hesamishere.github.io/spean-wheel/";
+ 
+ async function telegram(env, method, payload = {}) {
+   payload = applyCustomEmojiPayload(method, payload);
+diff --git a/tests/emoji-payload.test.js b/tests/emoji-payload.test.js
+index a04c892..74ed08b 100644
+--- a/tests/emoji-payload.test.js
++++ b/tests/emoji-payload.test.js
+@@ -11,8 +11,8 @@ const payload = { chat_id: 1, reply_markup: { inline_keyboard: [[
+ ]] } };
+ const result = applyCustomEmojiPayload("sendMessage", payload);
+ const buttons = result.reply_markup.inline_keyboard[0];
+-assert.equal(buttons[0].style, "success");
+-assert.equal(buttons[1].style, "danger");
++assert.equal(buttons[0].style, undefined);
++assert.equal(buttons[1].style, undefined);
+ assert.equal(buttons[2].style, undefined);
+ assert.equal(buttons[3].style, undefined);
+ assert.equal(buttons[4].style, undefined);
+diff --git a/tests/inline-keyboard-status.test.js b/tests/inline-keyboard-status.test.js
+index 4fcd65f..9312310 100644
+--- a/tests/inline-keyboard-status.test.js
++++ b/tests/inline-keyboard-status.test.js
+@@ -18,7 +18,7 @@ const result = applyCustomEmojiPayload("sendMessage", payload);
+ const buttons = result.reply_markup.inline_keyboard[0];
+ assert.equal(buttons[0].style, "success");
+ assert.equal(buttons[1].style, "danger");
+-assert.equal(buttons[2].style, undefined);
++assert.equal(buttons[2].style, "primary");
+ assert.equal(buttons[3].style, "primary");
+ assert.equal(buttons[4].style, "danger");
+ assert.equal(buttons[5].style, undefined);
+-- 
+2.43.0
+

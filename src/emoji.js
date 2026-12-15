@@ -3,7 +3,7 @@
 // Two sources are merged:
 //   1. BUILTIN_EMOJI  - hard-coded entries ("fallback emoji": "custom_emoji_id").
 //   2. premium_emojis - D1 table filled from the sudo panel ("💎 افزودن ایموجی پرمیوم").
-// Entries from the panel override built-in ones. entry.js refreshes the D1 copy
+// Entries from the panel override built-in ones. index.js refreshes the D1 copy
 // (cached for CACHE_MS) before every webhook update, so every module's tg()
 // helper picks the new emoji up automatically through applyCustomEmojiPayload().
 const BUILTIN_EMOJI = Object.freeze({
@@ -144,7 +144,6 @@ function injectSudoPanelButton(payload) {
 const COMMON_EMOJI = new Set(
   [..."😀 😃 😄 😁 😆 😅 😂 🙂 🙃 😉 😊 😍 🥰 😎 🤔 😴 😭 😢 😡 🤯 🥳 🤝 👋 🙏 👍 👎 👏 💪 ❤️ 🧡 💛 💚 💙 💜 🖤 🤍 💔 💯 🔥 ✨ ⭐ 🌟 ⚡ 💡 🎉 🎊 🏁 🚀 🎯 🎲 🎰 🏆 🥇 🥈 🥉 ⚽ 🏀 🎮 🎵 🎧 📌 📍 📎 📋 📊 📈 📉 📁 📂 📝 📢 📣 🔔 🔕 🔒 🔓 🔑 🔗 ⚙️ 🛠️ 🧩 💎 💰 💵 💳 🛒 🎁 🗑️ 🧹 🧰 🧪 🧬 🩺 🚫 ⛔ ⚠️ ❗ ❓ ✅ ☑️ ✔️ ❌ ✖️ ➕ ➖ ➡️ ⬅️ ⬆️ ⬇️ 🔄 🔃 🔁 🔂 ♻️ 🔍 🔎 🕒 ⏰ ⏳ ⌛ 📅 🗓️ 🌍 🌎 🌏 🌈 ☀️ 🌤️ ⛅ 🌧️ 🌦️ ⛈️ 🌩️ 🌨️ ❄️ 💧 ☔ 🌊 🌙 🌑 🌕 🌸 🌹 🌷 🍀 🌱 🌳 🍎 🍕 ☕ 🥤 🍔 🍟 🍰 🧁 🐱 🐶 🦊 🐼 🐸 🦋 🕊️ 🐦 🐧 🐢 🐍 🐉 🦄 👑 🎩 🧠 🫀 🫶 🫡 🫠 🫥 🫨 🫣 🫢 🫤 🩵 🩷 🩶 🩹 🫧 🪄 🪙 🪫 🪩 🪐 🛡️ 🗝️ 🧭 🪶 🪷 🪻 🪸 🪼 🪽 🪿 🫎 🫏 🫐 🫑 🫒 🫓 🫔 🫕 🫖 🫗 🫘 🫙 🫚 🫛".split(" "), ...["⚠","⭐","🗑","❤","☀","☔","⚙","➡","⬅","✔"]].flatMap(g => [g, g + VS16])
 );
-const COMMON_EMOJI_NORMALIZED = new Set([...COMMON_EMOJI].map(normalizeEmoji));
 
 function colorizeInlineKeyboard(payload) {
   const rows = payload?.reply_markup?.inline_keyboard;
