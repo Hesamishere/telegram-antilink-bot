@@ -278,10 +278,14 @@ const COMMANDS = new Set([
   "viplist","setwelcome","setchannel","setjoin","antilink","antiswear","welcome",
   "ping","price","dollar","market","currency","warn","warnings","resetwarn","id","casino","spin","panel","stats","antispam","antiraid","captcha","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","sumdice","cancelgame","8ball","leaderboard","quiz","word","arena","dump","html","size" ,"events"
 ]);
+// Treat Persian alef variants as equivalent in command names (ا / آ).
+function normalizeCommandToken(value) {
+  return String(value || "").replaceAll("آ", "ا");
+}
 const COMMAND_LOOKUP = new Map();
-for (const name of COMMANDS) COMMAND_LOOKUP.set(name, name);
+for (const name of COMMANDS) COMMAND_LOOKUP.set(normalizeCommandToken(name), name);
 for (const [name, aliases] of Object.entries(COMMAND_ALIASES)) {
-  for (const alias of aliases) COMMAND_LOOKUP.set(alias, name);
+  for (const alias of aliases) COMMAND_LOOKUP.set(normalizeCommandToken(alias), name);
 }
 const MARKET_ALIASES = [
   { re: /^(?:قیمت[ ]+)?(?:دلار|تتر)$/u, currency: "usdt" },
@@ -343,7 +347,7 @@ function commandOf(text = "", entities = []) {
 
   const m = raw.match(/^(?:([/.])?)([\p{L}a-z0-9_]+)(?:@\w+)?(?:\s+([\s\S]*))?$/iu);
   if (!m) return null;
-  const token = m[2].toLowerCase();
+  const token = normalizeCommandToken(m[2].toLowerCase());
   const name = COMMAND_LOOKUP.get(token);
   if (!name) return null;
   const args = (m[3] || "").trim();
