@@ -240,26 +240,57 @@ const ARABIC_SCRIPT_RE = /[\\u0600-\\u06FF\\u0750-\\u077F\\u08A0-\\u08FF]/u;
 // Force Persian/Arabic lines to use RTL paragraph direction. A mark at both
 // edges keeps leading/trailing emoji and punctuation from jumping across text.
 function withRtlDirection(value) {
-  if (typeof value !== "string" || !ARABIC_SCRIPT_RE.test(value)) return value;
-  return value.split("\\n").map((line) => {
-    if (!ARABIC_SCRIPT_RE.test(line)) return line;
+  if (typeof value !== "string" || !ARABIC_SCRIPT_RE.test(value)) {
+    return { text: value, mapOffset: (offset) => offset };
+  }
+  let text = "";
+  const insertions = [];
+  let originalOffset = 0;
+  for (const line of value.split("\\n")) {
+    const rtl = ARABIC_SCRIPT_RE.test(line);
+    if (rtl) {
+      text += RTL_MARK;
+      insertions.push({ offset: originalOffset, before: true });
+    }
     const clean = line.replace(/^\\u200F+|\\u200F+$/gu, "");
-    return RTL_MARK + clean + RTL_MARK;
-  }).join("\\n");
+    text += clean;
+    originalOffset += line.length;
+    if (rtl) {
+      text += RTL_MARK;
+      insertions.push({ offset: originalOffset, before: false });
+    }
+    if (originalOffset < value.length) {
+      text += "\\n";
+      originalOffset += 1;
+    }
+  }
+  const mapOffset = (offset) => offset + insertions.reduce((count, item) =>
+    count + (item.before ? item.offset <= offset : item.offset < offset ? 1 : 0), 0);
+  return { text, mapOffset };
 }
 
 function applyRtlToPayload(payload) {
   const next = { ...payload };
   for (const field of ["text", "caption", "question", "description"]) {
-    if (typeof next[field] === "string") next[field] = withRtlDirection(next[field]);
+    if (typeof next[field] !== "string") continue;
+    const result = withRtlDirection(next[field]);
+    next[field] = result.text;
+    const entitiesField = field === "caption" ? "caption_entities" : field === "text" ? "entities" : null;
+    if (entitiesField && Array.isArray(next[entitiesField])) {
+      next[entitiesField] = next[entitiesField].map((entity) => ({
+        ...entity,
+        offset: result.mapOffset(entity.offset),
+      }));
+    }
   }
   if (next.reply_markup?.inline_keyboard) {
     next.reply_markup = {
       ...next.reply_markup,
       inline_keyboard: next.reply_markup.inline_keyboard.map((row) =>
-        row.map((button) => typeof button.text === "string"
-          ? { ...button, text: withRtlDirection(button.text) }
-          : button)
+        row.map((button) => {
+          if (typeof button.text !== "string") return button;
+          return { ...button, text: withRtlDirection(button.text).text };
+        })
       ),
     };
   }
