@@ -18,7 +18,7 @@ assert.equal(buttons[2].style, undefined);
 assert.equal(buttons[3].style, undefined);
 assert.equal(buttons[4].style, undefined);
 assert.equal(buttons[5].style, "danger");
-assert.equal(buttons[6].style, undefined);
+assert.equal(buttons[6].style, "danger");
 assert.equal(buttons[0].text, "ثبت تنظیم");
 assert.equal(buttons[1].text, "حذف مورد");
 assert.equal(buttons[3].text, "💎 انتخاب");
