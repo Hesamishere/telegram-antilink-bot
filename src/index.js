@@ -2925,10 +2925,22 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       }
     }
     case "ping": {
-      const start = Date.now();
-      await tg(env, "getMe");
-      const ms = Date.now() - start;
-      return reply(`🏓 پینگ ربات: ${ms} میلی‌ثانیه`);
+      // Send the smallest possible message first, then edit it with the measured Telegram API round-trip.
+      const startedAt = Date.now();
+      const sent = await tg(env, "sendMessage", {
+        chat_id: chatId,
+        text: "🏓",
+        reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true },
+      });
+      const latency = Date.now() - startedAt;
+      const quality = latency < 200 ? "عالی" : latency < 500 ? "خوب" : latency < 1000 ? "متوسط" : "بالا";
+      const meter = latency < 200 ? "🟢" : latency < 500 ? "🟡" : latency < 1000 ? "🟠" : "🔴";
+      return tg(env, "editMessageText", {
+        chat_id: chatId,
+        message_id: sent.message_id,
+        text: `🏓 <b>PONG!</b>\n\n${meter} <b>${latency} ms</b>\n⚡ وضعیت اتصال: <b>${quality}</b>`,
+        parse_mode: "HTML",
+      });
     }
     case "currency": {
       if (!["group","supergroup"].includes(msg.chat.type)) return reply("این دستور فقط داخل گروه قابل استفاده است.");
