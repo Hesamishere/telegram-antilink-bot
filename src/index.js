@@ -44,6 +44,27 @@ const FULL_PERMISSIONS = {
   can_add_web_page_previews: true, can_invite_users: true,
 };
 
+const USER_PERMISSION_ITEMS = [["can_send_messages","ارسال پیام متنی"],["can_send_photos","ارسال عکس"],["can_send_videos","ارسال ویدئو"],["can_send_audios","ارسال فایل صوتی"],["can_send_documents","ارسال فایل"],["can_send_voice_notes","ارسال ویس"],["can_send_video_notes","ارسال ویدئوی گرد"],["can_send_polls","ارسال نظرسنجی"],["can_send_other_messages","استیکر و گیف"],["can_add_web_page_previews","پیش‌نمایش لینک"],["can_invite_users","دعوت اعضا"]];
+function userPermissionState(member, chat) {
+  const source = member?.status === "restricted" ? member : (chat?.permissions || {});
+  return Object.fromEntries(USER_PERMISSION_ITEMS.map(([key]) => [key, source[key] !== false]));
+}
+function userPermissionKeyboard(userId, state) {
+  const rows = USER_PERMISSION_ITEMS.map(([key,label]) => [{
+    text: (state[key] ? "🟢 " : "🔴 ") + label + (state[key] ? " · روشن" : " · خاموش"),
+    callback_data: "usr:" + userId + ":" + key,
+    style: state[key] ? "success" : "danger"
+  }]);
+  rows.push([{text:"✖️ بستن پنل",callback_data:"usr:close",style:"danger"}]);
+  return {inline_keyboard:rows};
+}
+function userPermissionPanelText(user, member, state) {
+  const name=[user?.first_name,user?.last_name].filter(Boolean).join(" ") || user?.username || "کاربر";
+  const active=USER_PERMISSION_ITEMS.filter(([key])=>state[key]).length;
+  return "👤 <b>مدیریت دسترسی کاربر</b>\\n\\nعضو: <a href=\"tg://user?id="+escapeHtml(user.id)+"\">"+escapeHtml(name)+"</a>"+(user?.username?" · @"+escapeHtml(user.username):"")+"\\nوضعیت عضویت: <b>"+escapeHtml(member?.status||"نامشخص")+"</b>\\nپرمیشن‌های روشن: <b>"+active+" از "+USER_PERMISSION_ITEMS.length+"</b>\\n\\nبرای روشن یا خاموش‌کردن هر دسترسی، روی دکمه مربوط به آن بزن.";
+}
+
+
 async function config(env, chatId) {
   const row = await env.DB.prepare(
     "SELECT config_json FROM group_settings WHERE chat_id = ?"
@@ -271,13 +292,13 @@ const COMMAND_ALIASES = {
   ping: ["پینگ"], price: ["قیمت"], dollar: ["دلار"], currency: ["ارز"],
   warn: ["اخطار"], warnings: ["اخطارها"], resetwarn: ["پاک_اخطار"],
   dump: ["دامپ","خروجی_پیام‌ها"], html: ["خروجی_اچ‌تی‌ام‌ال"], size: ["سایز","حجم"],
-  id: ["شناسه","آیدی","ایدی"],
+  id: ["شناسه","آیدی","ایدی"], user: ["کاربر"],
   spin: ["چرخش","اسپین"], arena: ["آرنا","میدان"], panel: ["پنل","تنظیمات"], stats: ["آمار"], antispam: ["ضداسپم"], antiraid: ["ضدریل"], captcha: ["کپچا"], setlog: ["تنظیم_گزارش"], setrules: ["تنظیم_قوانین"], schedule: ["زمانبندی","زمان‌بندی"], locks: ["قفل‌ها"], warnsettings: ["تنظیم_اخطار"], setwelcomephoto: ["تنظیم_عکس_خوشامد"], link: ["لینک","لینک_گروه"], newlink: ["لینک_جدید"], admins: ["ادمین‌ها","مدیران"], members: ["اعضا","تعداد_اعضا"], rules: ["قوانین"], report: ["گزارش"], pin: ["سنجاق"], unpin: ["برداشتن_سنجاق"], purge: ["پاکسازی","حذف"], coin: ["سکه","شیر_یا_خط"], dice: ["تاس"], sumdice: ["مجموع_تاس","مجموع تاس"], cancelgame: ["لغو_بازی","لغوبازی"], "8ball": ["هشت_توپ"], leaderboard: ["برترین‌ها","فعال‌ترین‌ها"], quiz: ["سوال","مسابقه"], word: ["کلمه"], events: ["ایونت‌ها","روزشمار"]
 };
 const COMMANDS = new Set([
   "start","help","commands","post","publish","cancel","setbotadmin","unsetbotadmin","groups","mute","unmute","clearmutes","lock","unlock","locksticker","unlocksticker","lockgif","unlockgif","filtersticker","unfiltersticker","filtergif","unfiltergif","tag","untag","ban","unban","joke","bio","vip","unvip",
   "viplist","setwelcome","setchannel","setjoin","antilink","antiswear","welcome",
-  "ping","price","dollar","market","currency","warn","warnings","resetwarn","id","casino","spin","panel","stats","antispam","antiraid","captcha","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","sumdice","cancelgame","8ball","leaderboard","quiz","word","arena","dump","html","size" ,"events"
+  "ping","price","dollar","market","currency","warn","warnings","resetwarn","id","casino","spin","panel","stats","antispam","antiraid","captcha","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","sumdice","cancelgame","8ball","leaderboard","quiz","word","arena","dump","html","size" ,"events","user"
 ]);
 // Treat Persian alef variants as equivalent in command names (ا / آ).
 function normalizeCommandToken(value) {
@@ -997,8 +1018,7 @@ async function ensureQuizTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_rounds (session_id TEXT NOT NULL,round_no INTEGER NOT NULL,question_id INTEGER NOT NULL,answered_by TEXT,answered_name TEXT,PRIMARY KEY(session_id,round_no))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_scores (session_id TEXT NOT NULL,user_id TEXT NOT NULL,first_name TEXT NOT NULL,username TEXT,correct_count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(session_id,user_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_attempts (session_id TEXT NOT NULL,round_no INTEGER NOT NULL,user_id TEXT NOT NULL,attempted_at INTEGER NOT NULL,PRIMARY KEY(session_id,round_no,user_id))"),
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_drafts (id TEXT PRIMARY KEY,chat_id TEXT NOT NULL,host_id TEXT NOT NULL,host_name TEXT NOT NULL,total_questions INTEGER NOT NULL,created_at INTEGER NOT NULL)"),
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_count_prompts (chat_id TEXT NOT NULL,prompt_message_id TEXT NOT NULL,host_id TEXT NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(chat_id,prompt_message_id))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_drafts (id TEXT PRIMARY KEY,chat_id TEXT NOT NULL,host_id TEXT NOT NULL,host_name TEXT NOT NULL,total_questions INTEGER NOT NULL,created_at INTEGER NOT NULL)"),    env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_count_prompts (chat_id TEXT NOT NULL,prompt_message_id TEXT NOT NULL,host_id TEXT NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(chat_id,prompt_message_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_recent_questions (chat_id TEXT NOT NULL,question_id INTEGER NOT NULL,used_at INTEGER NOT NULL,PRIMARY KEY(chat_id,question_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_questions (id INTEGER PRIMARY KEY,question TEXT NOT NULL,choices_json TEXT NOT NULL,correct_index INTEGER NOT NULL,genre TEXT NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_meta (key TEXT PRIMARY KEY,value TEXT NOT NULL)")
@@ -1107,6 +1127,53 @@ async function handleFeatureCallback(env,update,webhookUrl) {
   const q=update.callback_query;
   if (!q?.data) return false;
   const data=q.data;
+  if(data.startsWith("usr:")) {
+    const groupId=q.message?.chat?.id;
+    const parts=data.split(":");
+    if(data==="usr:close") {
+      await tg(env,"editMessageReplyMarkup",{chat_id:groupId,message_id:q.message.message_id,reply_markup:{inline_keyboard:[]}});
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"پنل بسته شد."});
+      return true;
+    }
+    const targetId=parts[1],permission=parts[2];
+    if(!groupId || !["group","supergroup"].includes(q.message?.chat?.type) || !/^\\d{5,20}$/.test(String(targetId||"")) || !["can_send_messages","can_send_photos","can_send_videos","can_send_audios","can_send_documents","can_send_voice_notes","can_send_video_notes","can_send_polls","can_send_other_messages","can_add_web_page_previews","can_invite_users"].includes(permission)) {
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"درخواست نامعتبر است.",show_alert:true}); return true;
+    }
+    if(!(await isAdmin(env,groupId,q.from.id))) {
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط ادمین‌های گروه می‌توانند پرمیشن‌ها را تغییر دهند.",show_alert:true}); return true;
+    }
+    try {
+      const [member,chat]=await Promise.all([
+        tg(env,"getChatMember",{chat_id:groupId,user_id:Number(targetId)}),
+        tg(env,"getChat",{chat_id:groupId})
+      ]);
+      if(["administrator","creator"].includes(member.status)) {
+        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"دسترسی ادمین‌ها قابل تغییر از این پنل نیست.",show_alert:true}); return true;
+      }
+      if(["left","kicked"].includes(member.status)) {
+        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این کاربر دیگر عضو گروه نیست.",show_alert:true}); return true;
+      }
+      const state=userPermissionState(member,chat);
+      state[permission]=!state[permission];
+      const permissions=Object.fromEntries(USER_PERMISSION_ITEMS.map(([key])=>[key,state[key]]));
+      await tg(env,"restrictChatMember",{
+        chat_id:groupId,user_id:Number(targetId),permissions,use_independent_chat_permissions:true
+      });
+      const updated=await tg(env,"getChatMember",{chat_id:groupId,user_id:Number(targetId)});
+      const latest=userPermissionState(updated,chat);
+      await tg(env,"editMessageText",{
+        chat_id:groupId,message_id:q.message.message_id,
+        text:userPermissionPanelText(updated.user||member.user,updated,latest),
+        parse_mode:"HTML",reply_markup:userPermissionKeyboard(targetId,latest)
+      });
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:latest[permission]?"دسترسی روشن شد.":"دسترسی خاموش شد."});
+      await audit(env,groupId,"پرمیشن "+permission+" برای کاربر "+targetId+" به "+(latest[permission]?"روشن":"خاموش")+" تغییر کرد.");
+    } catch(error) {
+      console.log("user permission toggle error",error?.message||String(error));
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"تغییر پرمیشن ناموفق بود؛ دسترسی Restrict Members ربات را بررسی کن.",show_alert:true});
+    }
+    return true;
+  }
   if(data.startsWith("p:") && q.message?.chat?.type && ["group","supergroup"].includes(q.message.chat.type) && !(await isAdmin(env,q.message.chat.id,q.from.id))) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط ادمین‌های گروه می‌توانند پنل را تغییر دهند.",show_alert:true}); return true; }
   if(data.startsWith("oe:")) {
     const choice=data.slice(3);
@@ -1997,8 +2064,7 @@ const QUIZ_BASE_QUESTIONS = [
   ["بزرگ‌ترین اقیانوس جهان کدام است؟",["اطلس","آرام","هند","منجمد شمالی"],1],
   ["کدام گاز بیشترین سهم را در هوای زمین دارد؟",["اکسیژن","کربن‌دی‌اکسید","نیتروژن","هیدروژن"],2],
   ["نماد شیمیایی طلا چیست؟",["Ag","Au","Fe","Go"],1],
-  ["کدام اندام خون را در بدن پمپ می‌کند؟",["ریه","معده","قلب","کبد"],2],
-  ["بزرگ‌ترین سیارهٔ منظومهٔ شمسی کدام است؟",["زحل","مشتری","نپتون","زمین"],1],
+  ["کدام اندام خون را در بدن پمپ می‌کند؟",["ریه","معده","قلب","کبد"],2],  ["بزرگ‌ترین سیارهٔ منظومهٔ شمسی کدام است؟",["زحل","مشتری","نپتون","زمین"],1],
   ["آب در فشار معمولی در چند درجهٔ سانتی‌گراد می‌جوشد؟",["۵۰","۷۵","۱۰۰","۱۲۵"],2],
   ["کدام جانور پستاندار تخم‌گذار است؟",["خفاش","پلاتی‌پوس","دلفین","کانگورو"],1],
   ["واحد اندازه‌گیری شدت جریان الکتریکی چیست؟",["ولت","وات","آمپر","اهم"],2],
@@ -2216,7 +2282,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
   const u = await commandTarget(env, msg);
   const adminCommands = new Set([
     "dump","size","mute","unmute","clearmutes","lock","unlock","locksticker","unlocksticker","lockgif","unlockgif","filtersticker","unfiltersticker","filtergif","unfiltergif","settimer","tag","untag","ban","unban","vip","unvip","viplist",
-    "warn","warnings","resetwarn","setwelcome","setchannel","setjoin","antilink","antiswear","welcome","panel","stats","leaderboard","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains", "setwelcomephoto","link","newlink","pin","unpin","purge","dice","post"
+    "warn","warnings","resetwarn","user","setwelcome","setchannel","setjoin","antilink","antiswear","welcome","panel","stats","leaderboard","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains", "setwelcomephoto","link","newlink","pin","unpin","purge","dice","post"
   ]);
   if (adminCommands.has(cmd.name) && !(await requireAdmin(env, msg))) return;
 
@@ -2235,6 +2301,24 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       }
       const removed = await env.DB.prepare("DELETE FROM bot_admins WHERE user_id=?").bind(target).run();
       return reply(Number(removed.meta?.changes || 0) ? "✅ دسترسی Bot Admin کاربر <code>"+target+"</code> حذف شد." : "این کاربر Bot Admin نبود.",{parse_mode:"HTML"});
+    }
+    case "user": {
+      if (![ "group", "supergroup" ].includes(msg.chat.type)) return reply("این دستور فقط داخل گروه قابل استفاده است.");
+      if (!u?.id || u.is_bot) return reply("روی پیام یک عضو ریپلای کن و دستور /user یا /کاربر را بفرست.");
+      if (String(u.id) === String(msg.from?.id)) return reply("برای مدیریت دسترسی‌ها، روی پیام یکی از اعضای دیگر ریپلای کن.");
+      try {
+        const [member, chat] = await Promise.all([
+          tg(env,"getChatMember",{chat_id:chatId,user_id:u.id}),
+          tg(env,"getChat",{chat_id:chatId})
+        ]);
+        if (["administrator","creator"].includes(member.status)) return reply("پرمیشن‌های ادمین‌ها و مالک گروه از این پنل قابل تغییر نیست.");
+        if (["left","kicked"].includes(member.status)) return reply("این کاربر در حال حاضر عضو گروه نیست.");
+        const state=userPermissionState(member,chat);
+        return reply(userPermissionPanelText(member.user||u,member,state),{parse_mode:"HTML",reply_markup:userPermissionKeyboard(u.id,state)});
+      } catch(error) {
+        console.log("user permission panel error",error?.message||String(error));
+        return reply("دریافت دسترسی‌های این کاربر ناموفق بود. مطمئن شو ربات ادمین گروه و دارای دسترسی محدودکردن اعضاست.");
+      }
     }
     case "cancelgame": {
       if (!["group","supergroup"].includes(msg.chat.type)) return reply("این دستور را داخل گروه اجرا کن.");
@@ -2997,8 +3081,7 @@ const MARKET_INFO = {
 
 async function fetchUsdPrices(ids) {
   const unique=[...new Set(ids.filter(Boolean))];
-  if(!unique.length) return {};
-  const result={};
+  if(!unique.length) return {};  const result={};
   try {
     const response=await fetch("https://api.coingecko.com/api/v3/simple/price?ids="+encodeURIComponent(unique.join(","))+"&vs_currencies=usd",{headers:{"Accept":"application/json"}});
     if(response.ok) Object.assign(result,await response.json());
@@ -3997,8 +4080,7 @@ let channelPostUpdatesConfigured = false;
 async function ensureChannelPostUpdates(env, webhookUrl) {
   if (channelPostUpdatesConfigured) return;
   await tg(env, "setWebhook", {
-    url: webhookUrl,
-    secret_token: env.WEBHOOK_SECRET,
+    url: webhookUrl,    secret_token: env.WEBHOOK_SECRET,
     allowed_updates: ["message", "edited_message", "channel_post", "edited_channel_post", "callback_query", "my_chat_member", "chat_member"]
   });
   channelPostUpdatesConfigured = true;
