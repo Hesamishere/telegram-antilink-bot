@@ -172,9 +172,13 @@ function colorizeInlineKeyboard(payload) {
             /بستن(?:\s|‌)*پنل/u.test(label) || /^بستن$/u.test(label)) {
           return withoutStyle(withBackSign);
         }
-        if (/بازگشت/u.test(label) || callback === "p:home" ||
-            callback.startsWith("p:folder:")) {
+        if (/بازگشت/u.test(label) || callback === "p:home") {
           return { ...withBackSign, style: "primary" };
+        }
+        // Folder/detail-entry buttons are neutral, not action/status buttons.
+        if (callback.startsWith("p:folder:") ||
+            /(?:^|:)(?:details?|settings|manage|open|info)(?:$|:)/i.test(callback)) {
+          return withoutStyle(withBackSign);
         }
         const state = /(?:^|[:_])(on|enable|enabled|active)(?:$|[:_])/i.test(callback) ||
           /(?:فعال|روشن)(?:\s|‌|$)/u.test(label) ? "enabled" :
