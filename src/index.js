@@ -312,13 +312,13 @@ const MARKET_ALIASES = [
   { re: /^(?:قیمت[ ]+)?(?:دلار استرالیا|aud)$/iu, currency: "aud" },
 ];
 function commandOf(text = "", entities = []) {
-  let raw = String(text).trim().replaceAll("ي", "ی").replaceAll("ك", "ک");
-  // Accept either a typed @username or a Telegram text_mention before the command.
+  let raw = String(text).normalize("NFKC").replace(/[\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069\\ufeff]/gu, "").trim().replaceAll("ي", "ی").replaceAll("ك", "ک");
+  // Accept a typed username or a Telegram text_mention before an unprefixed command.
   const leadingTextMention = (entities || []).find(e => e.type === "text_mention" && Number(e.offset) === 0 && raw.slice(Number(e.length)).trim());
-  const leadingUsername = /^@[a-z0-9_]{5,32}\s+/iu.test(raw);
-  const leadingTarget = !!leadingTextMention || leadingUsername;
+  const leadingUsername = raw.match(/^@([a-z0-9_]{5,32})\\s+/iu);
+  const leadingTarget = !!leadingTextMention || !!leadingUsername;
   if (leadingTextMention) raw = raw.slice(Number(leadingTextMention.length)).trimStart();
-  else if (leadingUsername) raw = raw.replace(/^@[a-z0-9_]{5,32}\s+/iu, "").trimStart();
+  else if (leadingUsername) raw = raw.slice(leadingUsername[0].length).trimStart();
   const prefixed = /^[/.]/u.test(raw);
   const setTimer = raw.match(/^(?:[/.])?set\s+timer(?:@\w+)?(?:\s+([\s\S]*))?$/iu);
   if (setTimer) {
@@ -2053,11 +2053,13 @@ function mentionedUser(msg) {
   return null;
 }
 function mentionedUsername(msg) {
-  const text = msg.text || "";
+  const text = String(msg.text || "");
   const entity = (msg.entities || []).find(e => e.type === "mention");
-  if (!entity) return null;
-  const username = text.slice(entity.offset, entity.offset + entity.length);
-  return username.replace(/^@/, "").toLowerCase() || null;
+  // Prefer Telegram's UTF-16 entity offsets; fall back to a leading username
+  // if client-side RTL marks or formatting caused the entity to be absent.
+  const fromEntity = entity ? text.slice(Number(entity.offset), Number(entity.offset) + Number(entity.length)) : "";
+  const candidate = fromEntity || text.replace(/[\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069\\ufeff]/gu, "").match(/^@([a-z0-9_]{5,32})\\b/iu)?.[0] || "";
+  return candidate.replace(/^@/, "").toLowerCase() || null;
 }
 async function rememberGroupUser(env, msg) {
   if (!msg.from || msg.from.is_bot || msg.sender_chat) return;
