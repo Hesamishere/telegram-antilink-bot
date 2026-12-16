@@ -355,7 +355,7 @@ function commandOf(text = "", entities = []) {
 
   // Commands that legitimately accept arguments. All other commands must be the entire message.
   const argumentCommands = new Set([
-    "mute", "ban", "settimer", "tag", "setwelcome", "setchannel", "setjoin", "antilink", "antiswear",
+    "mute", "ban", "unmute", "unban", "settimer", "tag", "setwelcome", "setchannel", "setjoin", "antilink", "antiswear",
     "welcome", "dump", "groupinfo", "sumdice", "quiz", "word", "nsfw", "setlog",
     "setwelcomephoto", "allowdomain", "removedomain", "setrules", "schedule",
     "warnsettings", "spin", "dice", "arena", "price", "market", "currency", "casino"
