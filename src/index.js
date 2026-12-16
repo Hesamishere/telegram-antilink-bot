@@ -2938,7 +2938,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       return tg(env, "editMessageText", {
         chat_id: chatId,
         message_id: sent.message_id,
-        text: `🏓 <b>PONG!</b>\n\n${meter} <b>${latency} ms</b>\n⚡ وضعیت اتصال: <b>${quality}</b>`,
+        text: `🏓 <b>گزارش اتصال ربات</b>\n\n⚡ زمان پاسخ‌گویی: <b>${latency} ms</b>\n${meter} کیفیت اتصال: <b>${quality}</b>`,
         parse_mode: "HTML",
       });
     }
