@@ -312,7 +312,10 @@ const MARKET_ALIASES = [
   { re: /^(?:قیمت[ ]+)?(?:دلار استرالیا|aud)$/iu, currency: "aud" },
 ];
 function commandOf(text = "") {
-  const raw = String(text).trim().replaceAll("ي", "ی").replaceAll("ك", "ک");
+  let raw = String(text).trim().replaceAll("ي", "ی").replaceAll("ك", "ک");
+  // Accept a target @username before the moderation command.
+  const leadingTarget = /^@[a-z0-9_]{5,32}[ \\t]+/iu.test(raw);
+  if (leadingTarget) raw = raw.replace(/^@[a-z0-9_]{5,32}[ \\t]+/iu, "").trimStart();
   const prefixed = /^[/.]/u.test(raw);
   const setTimer = raw.match(/^(?:[/.])?set\s+timer(?:@\w+)?(?:\s+([\s\S]*))?$/iu);
   if (setTimer) {
@@ -349,9 +352,9 @@ function commandOf(text = "") {
   ]);
 
   // A command with arguments must use an explicit / or . prefix.
-  if (args && (!m[1] || !argumentCommands.has(name))) return null;
+  if (args && ((!m[1] && !leadingTarget) || !argumentCommands.has(name))) return null;
 
-  // Persian ban is a standalone reply command only.
+  // Ban remains standalone; its target can be a reply or a leading @mention.
   if (name === "ban" && args) return null;
 
   let normalizedArgs = args;
@@ -367,15 +370,18 @@ function parseQuietDuration(input) {
   return Number.isSafeInteger(seconds)&&seconds>=60&&seconds<=7*86400?seconds:null;
 }
 function parseDuration(input) {
-  if (!input) return 0;
-  if (/^(forever|permanent|دائمی)$/iu.test(input)) return 0;
-  const m = String(input).match(/^(\d+)(m|min|minute|minutes|h|hr|hour|hours|d|day|days)?$/i);
+  const raw = String(input || "").trim().toLowerCase()
+    .replace(/[۰-۹]/g, d => "۰۱۲۳۴۵۶۷۸۹".indexOf(d))
+    .replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d))
+    .replaceAll("ي", "ی").replaceAll("ك", "ک");
+  if (!raw) return 0;
+  if (/^(forever|permanent|دائمی)$/iu.test(raw)) return 0;
+  const m = raw.match(/^(\\d+)\\s*(m|min|mins|minute|minutes|دقیقه|دقیقه‌ای|h|hr|hrs|hour|hours|ساعت|d|day|days|روز)?$/iu);
   if (!m) return null;
   const unit = (m[2] || "m").toLowerCase();
-  const seconds = Number(m[1]) * (unit.startsWith("h") ? 3600 : unit.startsWith("d") ? 86400 : 60);
+  const seconds = Number(m[1]) * (["h","hr","hrs","hour","hours","ساعت"].includes(unit) ? 3600 : ["d","day","days","روز"].includes(unit) ? 86400 : 60);
   return seconds >= 30 && seconds <= 366*86400 ? seconds : null;
 }
-
 let featureTablesReady = false;
 async function ensureFeatureTables(env) {
   if (featureTablesReady) return;
@@ -2336,9 +2342,9 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       return reply("🧹 پاکسازی فهرست سکوت انجام شد.\\n\\nرفع سکوت موفق: "+cleared+"\\nناموفق: "+failed+(failed?"\\nبرای موارد ناموفق، دسترسی ربات و وضعیت عضویت را بررسی کن.":""));
     }
     case "mute": {
-      if (!u) return reply("روی پیام کاربر ریپلای کن. مثال: mute 30m");
-      const duration = parseDuration(args[0]);
-      if (duration === null) return reply("زمان نامعتبر است: 30m، 2h، 1d یا forever");
+      if (!u) return reply("کاربر را منشن کن یا روی پیامش ریپلای بزن. مثال: @username سکوت ۳۰ دقیقه");
+      const duration = parseDuration(args.join(" "));
+      if (duration === null) return reply("زمان نامعتبر است. نمونه: ۳۰ دقیقه، ۲ ساعت، ۱ روز یا دائمی.");
       const until = duration ? Math.floor(Date.now()/1000) + duration : 0;
       await tg(env, "restrictChatMember", {
         chat_id: chatId, user_id: u.id,
@@ -2346,11 +2352,11 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
         ...(until ? { until_date: until } : {}),
       });
       await trackModeration(env,chatId,u,"mute",true,"سکوت دستی",until||null);
-      await audit(env,chatId,"کاربر "+u.id+" میوت شد؛ مدت: "+(args[0]||"۳۰ دقیقه"));
+      await audit(env,chatId,"کاربر "+u.id+" میوت شد؛ مدت: "+(duration ? (args.join(" ") || "۳۰ دقیقه") : "دائمی"));
       return reply(duration ? `${mention(u)} برای ${args[0] || "۳۰ دقیقه"} میوت شد.` : `${mention(u)} دائمی میوت شد.`, { parse_mode: "HTML" });
     }
     case "ban": {
-      if (!u) return reply("روی پیام کاربر ریپلای کن.");
+      if (!u) return reply("کاربر را منشن کن یا روی پیامش ریپلای بزن. مثال: @username بن");
       if (u.is_bot) return reply("ربات را نمی‌توان بن کرد.");
       try {
         const member = await tg(env,"getChatMember",{chat_id:chatId,user_id:u.id});
