@@ -2,6 +2,7 @@ export { ArenaRoom } from "./arena-room.js";
 import { loadCustomEmoji, customEmoji } from "./emoji.js";
 import { telegramRequest } from "./telegram.js";
 import { handleEmojiPanelCallback, handleEmojiPanelMessage } from "./emojipanel.js";
+import { handlePremiumEmojiChannelCommand, processPremiumEmojiChannelPost } from "./channel-emoji.js";
 import { handleWheelApi, handleWheelCallback, createWheelSession, createChannelWheelSession } from "./wheel.js";
 import { handleSlotUpdate, startChannelSlotGame } from "./slot.js";
 import { handleEventCommand, handleEventMessage, handleEventCallback, runEventCountdown } from "./events.js";
@@ -3997,7 +3998,7 @@ async function ensureChannelPostUpdates(env, webhookUrl) {
   await tg(env, "setWebhook", {
     url: webhookUrl,
     secret_token: env.WEBHOOK_SECRET,
-    allowed_updates: ["message", "edited_message", "channel_post", "callback_query", "my_chat_member", "chat_member"]
+    allowed_updates: ["message", "edited_message", "channel_post", "edited_channel_post", "callback_query", "my_chat_member", "chat_member"]
   });
   channelPostUpdatesConfigured = true;
 }
@@ -4017,8 +4018,15 @@ async function processUpdate(env,ctx,update,webhookUrl) {
     catch(e) { console.log("known group update error",e?.message||String(e)); }
     return;
   }
+  if (update.edited_channel_post) {
+    try { await processPremiumEmojiChannelPost(env, update.edited_channel_post); }
+    catch (error) { console.log("edited channel premium emoji handler error", error?.message || String(error)); }
+    return;
+  }
   if (update.channel_post) {
     const post = update.channel_post;
+    try { await processPremiumEmojiChannelPost(env, post); }
+    catch (error) { console.log("channel premium emoji handler error", error?.message || String(error)); }
     const channelText = String(post.text || post.caption || "").trim();
     const casinoMatch = channelText.match(/^\/casino(?:@\w+)?(?:\s+([\s\S]*))?$/i);
     const channelCommand = casinoMatch ? { name: "casino", args: (casinoMatch[1] || "").trim() } : commandOf(channelText);
@@ -4213,6 +4221,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if (msg.chat?.type === "private") {
     if (!msg.from || msg.from.is_bot) return;
     if (isSuperuser(msg.from.id) && await handleEmojiPanelMessage(env, msg, true)) return;
+    if (await handlePremiumEmojiChannelCommand(env, msg, isSuperuser(msg.from.id))) return;
     if(await handleEventMessage(env,msg)) return;
     const privateCommand=commandOf(msg.text||"");
     if(privateCommand && await handleEventCommand(env,msg,privateCommand)) return;
@@ -4242,7 +4251,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
         await tg(env, "setWebhook", {
           url: webhookUrl,
           secret_token: env.WEBHOOK_SECRET,
-          allowed_updates: ["message", "edited_message", "channel_post", "callback_query", "my_chat_member", "chat_member"]
+          allowed_updates: ["message", "edited_message", "channel_post", "edited_channel_post", "callback_query", "my_chat_member", "chat_member"]
         });
       } catch (error) {
         console.log("enable channel spin updates error", error?.message || String(error));
