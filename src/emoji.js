@@ -196,10 +196,10 @@ function colorizeInlineKeyboard(payload) {
           return withoutStyle(withBackSign);
         }
 
-        const state = /(?:^|[:_])(?:on|enable|enabled|active)(?:$|[:_])/i.test(callback) ||
-          /(?:فعال|روشن)(?:\\s|‌|$)/u.test(label) ? "enabled" :
-          /(?:^|[:_])(?:off|disable|disabled|inactive)(?:$|[:_])/i.test(callback) ||
-          /(?:غیرفعال|خاموش)(?:\\s|‌|$)/u.test(label) ? "disabled" : null;
+        const state = /(?:^|[:_])(?:off|disable|disabled|inactive)(?:$|[:_])/i.test(callback) ||
+          /(?:غیرفعال|خاموش)(?:\\s|‌|$)/u.test(label) ? "disabled" :
+          /(?:^|[:_])(?:on|enable|enabled|active)(?:$|[:_])/i.test(callback) ||
+          /(?:فعال|روشن)(?:\\s|‌|$)/u.test(label) ? "enabled" : null;
         if (state === "enabled") return { ...withBackSign, style: "success" };
         if (state === "disabled") return { ...withBackSign, style: "danger" };
 
