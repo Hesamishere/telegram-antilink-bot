@@ -2299,8 +2299,22 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       if(!msg.from || !isSuperuser(msg.from.id)) return reply("⛔ این دستور فقط برای Sudo فعال است.");
       return mediaSizeReport(env,chatId,msg.reply_to_message,msg.message_id);
     }
-    case "start":
-      return reply("سلام! برای مدیریت گروه از /panel استفاده کن.");
+    case "start": {
+      let startOptions = {};
+      try {
+        const bot = await tg(env, "getMe", {});
+        if (bot?.username) {
+          startOptions = { reply_markup: { inline_keyboard: [[{
+            text: "🟣 افزودن ربات به گروه",
+            url: "https://t.me/" + bot.username + "?startgroup=true",
+            style: "primary"
+          }]] } };
+        }
+      } catch (error) {
+        console.log("start group button setup failed", error?.message || String(error));
+      }
+      return reply("سلام! برای مدیریت گروه از /panel استفاده کن.", startOptions);
+    }
     case "help":
       return reply(fullHelpText(),{parse_mode:"HTML"});
     case "clearmutes": {
