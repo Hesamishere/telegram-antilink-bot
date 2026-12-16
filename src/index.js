@@ -2065,7 +2065,8 @@ function mentionedUsername(msg) {
   // Prefer Telegram's UTF-16 entity offsets; fall back to a leading username
   // if client-side RTL marks or formatting caused the entity to be absent.
   const fromEntity = entity ? text.slice(Number(entity.offset), Number(entity.offset) + Number(entity.length)) : "";
-  const candidate = fromEntity || text.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/gu, "").match(/^@([a-z0-9_]{5,32})\b/iu)?.[0] || "";
+  const cleanText = text.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/gu, "");
+  const candidate = fromEntity || cleanText.match(/@([a-z0-9_]{5,32})\b/iu)?.[0] || "";
   return candidate.replace(/^@/, "").toLowerCase() || null;
 }
 async function rememberGroupUser(env, msg) {
@@ -2085,7 +2086,7 @@ async function commandTarget(env, msg) {
   const username = mentionedUsername(msg);
   if (username) {
     const row = await env.DB.prepare(
-      "SELECT user_id, username, first_name, last_name FROM group_users WHERE chat_id=? AND username=? ORDER BY updated_at DESC LIMIT 1"
+      "SELECT user_id, username, first_name, last_name FROM group_users WHERE chat_id=? AND LOWER(username)=LOWER(?) ORDER BY updated_at DESC LIMIT 1"
     ).bind(String(msg.chat.id),username).first();
     if (row) return { id:Number(row.user_id), username:row.username, first_name:row.first_name, last_name:row.last_name };
   }
