@@ -161,20 +161,35 @@ function colorizeInlineKeyboard(payload) {
         const label = String(button.text || "");
         const withBackSign = /بازگشت/u.test(label) && !/^[‹<]/u.test(label.trim())
           ? { ...button, text: "‹ " + label } : button;
-        // Panel-close buttons are destructive-looking actions and stay red.
-        if (callback === "p:close" || /بستن پنل/u.test(label)) {
-          return { ...withBackSign, style: "danger" };
+        // Semantic panel colors: close/details are neutral, navigation is purple,
+        // enabled states are green, disabled states are red, games are purple.
+        const withoutStyle = (value) => {
+          const { style, ...rest } = value;
+          return rest;
+        };
+        if (button.url) return button;
+        if (callback === "p:close" || callback === "menu:close" ||
+            /بستن(?:\s|‌)*پنل/u.test(label) || /^بستن$/u.test(label)) {
+          return withoutStyle(withBackSign);
         }
-        // Other generic close/dismiss actions remain neutral.
-        if (/بستن/u.test(label) || callback === "menu:close") {
-          const { style, ...neutralButton } = withBackSign;
-          return neutralButton;
+        if (/بازگشت/u.test(label) || callback === "p:home" ||
+            callback.startsWith("p:folder:")) {
+          return { ...withBackSign, style: "primary" };
         }
-        if (button.url || button.style) return button;
-        if (callback === "p:home" || callback.startsWith("p:folder:")) return { ...withBackSign, style: "primary" };
+        const state = /(?:^|[:_])(on|enable|enabled|active)(?:$|[:_])/i.test(callback) ||
+          /(?:فعال|روشن)(?:\s|‌|$)/u.test(label) ? "enabled" :
+          /(?:^|[:_])(off|disable|disabled|inactive)(?:$|[:_])/i.test(callback) ||
+          /(?:غیرفعال|خاموش)(?:\s|‌|$)/u.test(label) ? "disabled" : null;
+        if (state === "enabled") return { ...withBackSign, style: "success" };
+        if (state === "disabled") return { ...withBackSign, style: "danger" };
+        if (/^p:game:/i.test(callback) || /^(?:🎡\s*)?(?:Spin|Arena)$/i.test(label)) {
+          return { ...withBackSign, style: "primary" };
+        }
+        // Destructive actions stay red; ordinary detail/open buttons stay unstyled.
         if (destructiveCallback.test(callback) || destructiveLabel.test(label)) {
           return { ...withBackSign, style: "danger" };
         }
+        if (button.style) return button;
         return withBackSign;
       }))
     }
