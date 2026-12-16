@@ -19,7 +19,34 @@ const buttons = result.reply_markup.inline_keyboard[0];
 assert.equal(buttons[0].style, "success");
 assert.equal(buttons[1].style, "danger");
 assert.equal(buttons[2].style, "primary");
-assert.equal(buttons[3].style, "primary");
+assert.equal(buttons[3].style, undefined);
 assert.equal(buttons[4].style, "danger");
 assert.equal(buttons[5].style, undefined);
-console.log("inline keyboard status-color test passed");
+
+const management = applyCustomEmojiPayload("sendMessage", { reply_markup: { inline_keyboard: [[
+  { text: "خوش آمدگویی (فعال)", callback_data: "p:toggle:welcome" },
+  { text: "قفل لینک (خاموش)", callback_data: "p:toggle:links" },
+  { text: "‹ بازگشت به داشبورد", callback_data: "p:home" },
+  { text: "بستن پنل", callback_data: "p:close" }
+]] } });
+const managementButtons = management.reply_markup.inline_keyboard[0];
+assert.equal(managementButtons[0].style, "success");
+assert.equal(managementButtons[1].style, "danger");
+assert.equal(managementButtons[2].style, "primary");
+assert.equal(managementButtons[3].style, "danger");
+
+const games = applyCustomEmojiPayload("sendMessage", { reply_markup: { inline_keyboard: [[
+  { text: "Spin", callback_data: "game:spin" },
+  { text: "Arena", callback_data: "game:arena" },
+  { text: "کوییز", callback_data: "game:quiz" },
+  { text: "‹ بازگشت به داشبورد", callback_data: "p:home" },
+  { text: "بستن پنل", callback_data: "p:close" }
+]] } });
+const gameButtons = games.reply_markup.inline_keyboard[0];
+assert.equal(gameButtons[0].style, "primary");
+assert.equal(gameButtons[1].style, "primary");
+assert.equal(gameButtons[2].style, "primary");
+assert.equal(gameButtons[3].style, "primary");
+assert.equal(gameButtons[4].style, undefined);
+
+console.log("inline keyboard semantic-color tests passed");
