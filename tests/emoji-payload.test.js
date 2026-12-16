@@ -7,7 +7,8 @@ const payload = { chat_id: 1, reply_markup: { inline_keyboard: [[
   { text: "🔄 بازگشت", callback_data: "menu:back" },
   { text: "💎 انتخاب", callback_data: "sudo:emoji:pick:test" },
   { text: "🌐 وب‌سایت", url: "https://example.com" },
-  { text: "دکمه با رنگ قبلی", callback_data: "x", style: "danger" }
+  { text: "دکمه با رنگ قبلی", callback_data: "x", style: "danger" },
+  { text: "بستن پنل", callback_data: "p:close", style: "danger" }
 ]] } };
 const result = applyCustomEmojiPayload("sendMessage", payload);
 const buttons = result.reply_markup.inline_keyboard[0];
@@ -17,6 +18,7 @@ assert.equal(buttons[2].style, undefined);
 assert.equal(buttons[3].style, undefined);
 assert.equal(buttons[4].style, undefined);
 assert.equal(buttons[5].style, "danger");
+assert.equal(buttons[6].style, undefined);
 assert.equal(buttons[0].text, "ثبت تنظیم");
 assert.equal(buttons[1].text, "حذف مورد");
 assert.equal(buttons[3].text, "💎 انتخاب");
