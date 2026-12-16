@@ -61,7 +61,7 @@ function userPermissionKeyboard(userId, state) {
 function userPermissionPanelText(user, member, state) {
   const name=[user?.first_name,user?.last_name].filter(Boolean).join(" ") || user?.username || "کاربر";
   const active=USER_PERMISSION_ITEMS.filter(([key])=>state[key]).length;
-  return "👤 <b>مدیریت دسترسی کاربر</b>\\n\\nعضو: <a href=\"tg://user?id="+escapeHtml(user.id)+"\">"+escapeHtml(name)+"</a>"+(user?.username?" · @"+escapeHtml(user.username):"")+"\\nوضعیت عضویت: <b>"+escapeHtml(member?.status||"نامشخص")+"</b>\\nپرمیشن‌های روشن: <b>"+active+" از "+USER_PERMISSION_ITEMS.length+"</b>\\n\\nبرای روشن یا خاموش‌کردن هر دسترسی، روی دکمه مربوط به آن بزن.";
+  return "👤 <b>مدیریت دسترسی کاربر</b>\n\nعضو: <a href=\"tg://user?id="+escapeHtml(user.id)+"\">"+escapeHtml(name)+"</a>"+(user?.username?" · @"+escapeHtml(user.username):"")+"\nوضعیت عضویت: <b>"+escapeHtml(member?.status||"نامشخص")+"</b>\nپرمیشن‌های روشن: <b>"+active+" از "+USER_PERMISSION_ITEMS.length+"</b>\n\nبرای روشن یا خاموش‌کردن هر دسترسی، روی دکمه مربوط به آن بزن.";
 }
 
 
@@ -969,6 +969,7 @@ return "📚 <b>راهنمای دستورات ربات</b>\n"
 +"/warn — اخطار؛ ریپلای\n"
 +"/warnings — مشاهده اخطارها؛ ریپلای\n"
 +"/resetwarn — پاک‌کردن اخطارها؛ ریپلای\n"
++"/user ، /کاربر — مشاهده و تغییر پرمیشن‌های عضو؛ ریپلای روی پیام او\n"
 +"/tag ، /untag — تنظیم یا حذف لقب؛ ریپلای\n"
 +"/vip ، /unvip ، /viplist — مدیریت اعضای ویژه\n"
 +"\n<b>🛡 امنیت و کنترل گروه</b> <i>(ادمین)</i>\n"
@@ -997,8 +998,7 @@ return "📚 <b>راهنمای دستورات ربات</b>\n"
 +"/report — گزارش تخلف\n"
 +"/pin ، /unpin — سنجاق یا برداشتن سنجاق\n"
 +"/purge — پاک‌سازی پیام‌ها\n"
-+"/stats — آمار گروه\n"
-+"/schedule — زمان‌بندی پیام\n"
++"/stats — آمار گروه\n"+"/schedule — زمان‌بندی پیام\n"
 +"/setchannel — اتصال کانال\n"
 +"/setlog — تنظیم کانال گزارش\n"
 +"/post — انتشار پیام در کانال متصل؛ ریپلای یا متن\n"
@@ -1136,7 +1136,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       return true;
     }
     const targetId=parts[1],permission=parts[2];
-    if(!groupId || !["group","supergroup"].includes(q.message?.chat?.type) || !/^\\d{5,20}$/.test(String(targetId||"")) || !["can_send_messages","can_send_photos","can_send_videos","can_send_audios","can_send_documents","can_send_voice_notes","can_send_video_notes","can_send_polls","can_send_other_messages","can_add_web_page_previews","can_invite_users"].includes(permission)) {
+    if(!groupId || !["group","supergroup"].includes(q.message?.chat?.type) || !/^\d{5,20}$/.test(String(targetId||"")) || !["can_send_messages","can_send_photos","can_send_videos","can_send_audios","can_send_documents","can_send_voice_notes","can_send_video_notes","can_send_polls","can_send_other_messages","can_add_web_page_previews","can_invite_users"].includes(permission)) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"درخواست نامعتبر است.",show_alert:true}); return true;
     }
     if(!(await isAdmin(env,groupId,q.from.id))) {
@@ -1997,8 +1997,7 @@ async function runScheduled(env) {
   for(const item of expired.results||[]) {
     try { await tg(env,"banChatMember",{chat_id:item.chat_id,user_id:item.user_id,until_date:now+60}); await tg(env,"unbanChatMember",{chat_id:item.chat_id,user_id:item.user_id,only_if_banned:true}); } catch {}
     await env.DB.prepare("DELETE FROM captcha_pending WHERE token=?").bind(item.token).run();
-  }
-}
+  }}
 
 
 async function makeGroupInvite(env,chatId,cfg,rotate=false) {
@@ -2997,8 +2996,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       return reply("پیام زمان‌بندی شد و در زمان تعیین‌شده ارسال می‌شود.");
     }
     case "warnsettings": {
-      if(args.length<4||args.slice(0,4).some(x=>!/^[0-9]+$/.test(x))) return reply("استفاده: تنظیم_اخطار 3 10 5 60\n۳ اخطار = ۱۰ دقیقه سکوت، ۵ اخطار = ۶۰ دقیقه سکوت.");
-      const vals=args.slice(0,4).map(Number), muteAt=vals[0],muteMinutes=vals[1],longAt=vals[2],longMinutes=vals[3];
+      if(args.length<4||args.slice(0,4).some(x=>!/^[0-9]+$/.test(x))) return reply("استفاده: تنظیم_اخطار 3 10 5 60\n۳ اخطار = ۱۰ دقیقه سکوت، ۵ اخطار = ۶۰ دقیقه سکوت.");      const vals=args.slice(0,4).map(Number), muteAt=vals[0],muteMinutes=vals[1],longAt=vals[2],longMinutes=vals[3];
       if(muteAt<1||longAt<=muteAt||longAt>20||muteMinutes<1||muteMinutes>1440||longMinutes<1||longMinutes>10080) return reply("مقادیر نامعتبر است.");
       cfg.warnMuteAt=muteAt;cfg.warnMuteMinutes=muteMinutes;cfg.warnLongAt=longAt;cfg.warnLongMinutes=longMinutes;
       await saveConfig(env,chatId,cfg);return reply("قانون اخطارها ذخیره شد.");
@@ -3997,8 +3995,7 @@ async function welcome(env,msg) {
     const welcomeTemplate=String(cfg.welcome_text||DEFAULT_WELCOME);
     let text=escapeHtml(welcomeTemplate);
     text=text.replaceAll("{name}",mention(member)).replaceAll("{group}",escapeHtml(msg.chat.title||""));
-    if(!welcomeTemplate.includes("{name}")) text=mention(member)+"\n"+text;
-    const extra={parse_mode:"HTML"};
+    if(!welcomeTemplate.includes("{name}")) text=mention(member)+"\n"+text;    const extra={parse_mode:"HTML"};
     if(cfg.rules_url) extra.reply_markup={inline_keyboard:[[{text:"📜 قوانین گروه",url:cfg.rules_url}]]};
     if(cfg.welcome_photo) await tg(env,"sendPhoto",{chat_id:msg.chat.id,photo:cfg.welcome_photo,caption:text.slice(0,1024),...extra}); else await send(env,msg.chat.id,text,extra);
   }
