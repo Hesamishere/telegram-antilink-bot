@@ -4321,6 +4321,11 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if(update.callback_query&&await handleFeatureCallback(env,update,webhookUrl)) return;
   const msg = update.message;
   if (!msg) return;
+  // Remember group senders before any command/game handler can return early.
+  if (["group","supergroup"].includes(msg.chat?.type)) {
+    try { await rememberGroupUser(env, msg); }
+    catch (e) { console.log("remember user error", e?.message || String(e)); }
+  }
   if (await handleEchoMessage(env, msg)) return;
   if (msg.dice?.emoji === "🎲" && await handleOddEvenDiceMessage(env, msg)) return;
   if (msg.dice?.emoji === "🎲" && await handleSumDiceMessage(env, msg)) return;
@@ -4427,8 +4432,6 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if (!["group","supergroup"].includes(msg.chat?.type)) return;
   try { await rememberKnownGroup(env,msg.chat); } catch(e) { console.log("known group record error",e?.message||String(e)); }
   try { await archiveGroupMessage(env,msg); } catch(e) { console.log("message archive error",e?.message||String(e)); }
-  try { await rememberGroupUser(env, msg); }
-  catch (e) { console.log("remember user error", e?.message || String(e)); }
   try { await recordGroupMessage(env,msg); } catch(e) { console.log("stats record error",e?.message||String(e)); }
   // Forced-join applies only to messages sent by actual users. Telegram may attach
   // a `from` user to channel/anonymous-chat posts; never delete those messages.
