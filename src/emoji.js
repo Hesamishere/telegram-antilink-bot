@@ -155,15 +155,18 @@ function colorizeInlineKeyboard(payload) {
     reply_markup: {
       ...payload.reply_markup,
       inline_keyboard: rows.map(row => row.map(button => {
-        if (!button || typeof button !== "object" || button.url || button.style ||
+        if (!button || typeof button !== "object" ||
             String(button.callback_data || "").startsWith("sudo:emoji:pick:")) return button;
         const callback = String(button.callback_data || "");
         const label = String(button.text || "");
         const withBackSign = /بازگشت/u.test(label) && !/^[‹<]/u.test(label.trim())
           ? { ...button, text: "‹ " + label } : button;
-        if (/بستن/u.test(label) || callback === "menu:close" || callback === "p:close") {
-          return { ...withBackSign, style: "danger" };
+        // Close/dismiss actions are neutral: remove any explicit color too.
+        if (/بستن/u.test(label) || /^(?:menu|p):close$/u.test(callback)) {
+          const { style, ...neutralButton } = withBackSign;
+          return neutralButton;
         }
+        if (button.url || button.style) return button;
         if (callback === "p:home" || callback.startsWith("p:folder:")) return { ...withBackSign, style: "primary" };
         if (destructiveCallback.test(callback) || destructiveLabel.test(label)) {
           return { ...withBackSign, style: "danger" };
