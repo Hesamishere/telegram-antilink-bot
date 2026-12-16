@@ -271,7 +271,7 @@ const COMMAND_ALIASES = {
   warn: ["اخطار"], warnings: ["اخطارها"], resetwarn: ["پاک_اخطار"],
   dump: ["دامپ","خروجی_پیام‌ها"], html: ["خروجی_اچ‌تی‌ام‌ال"], size: ["سایز","حجم"],
   id: ["شناسه","آیدی","ایدی"],
-  spin: ["چرخش","اسپین"], arena: ["آرنا","میدان"], panel: ["پنل","تنظیمات"], stats: ["آمار"], antispam: ["ضداسپم"], antiraid: ["ضدریل"], captcha: ["کپچا"], setlog: ["تنظیم_گزارش"], setrules: ["تنظیم_قوانین"], schedule: ["زمانبندی","زمان‌بندی"], locks: ["قفل‌ها"], warnsettings: ["تنظیم_اخطار"], setwelcomephoto: ["تنظیم_عکس_خوشامد"], link: ["لینک","لینک_گروه"], newlink: ["لینک_جدید"], admins: ["ادمین‌ها","مدیران"], members: ["اعضا","تعداد_اعضا"], rules: ["قوانین"], report: ["گزارش"], pin: ["سنجاق"], unpin: ["برداشتن_سنجاق"], purge: ["پاکسازی"], coin: ["سکه","شیر_یا_خط"], dice: ["تاس"], sumdice: ["مجموع_تاس","مجموع تاس"], cancelgame: ["لغو_بازی","لغوبازی"], "8ball": ["هشت_توپ"], leaderboard: ["برترین‌ها","فعال‌ترین‌ها"], quiz: ["سوال","مسابقه"], word: ["کلمه"], events: ["ایونت‌ها","روزشمار"]
+  spin: ["چرخش","اسپین"], arena: ["آرنا","میدان"], panel: ["پنل","تنظیمات"], stats: ["آمار"], antispam: ["ضداسپم"], antiraid: ["ضدریل"], captcha: ["کپچا"], setlog: ["تنظیم_گزارش"], setrules: ["تنظیم_قوانین"], schedule: ["زمانبندی","زمان‌بندی"], locks: ["قفل‌ها"], warnsettings: ["تنظیم_اخطار"], setwelcomephoto: ["تنظیم_عکس_خوشامد"], link: ["لینک","لینک_گروه"], newlink: ["لینک_جدید"], admins: ["ادمین‌ها","مدیران"], members: ["اعضا","تعداد_اعضا"], rules: ["قوانین"], report: ["گزارش"], pin: ["سنجاق"], unpin: ["برداشتن_سنجاق"], purge: ["پاکسازی","حذف"], coin: ["سکه","شیر_یا_خط"], dice: ["تاس"], sumdice: ["مجموع_تاس","مجموع تاس"], cancelgame: ["لغو_بازی","لغوبازی"], "8ball": ["هشت_توپ"], leaderboard: ["برترین‌ها","فعال‌ترین‌ها"], quiz: ["سوال","مسابقه"], word: ["کلمه"], events: ["ایونت‌ها","روزشمار"]
 };
 const COMMANDS = new Set([
   "start","help","commands","post","publish","cancel","setbotadmin","unsetbotadmin","groups","mute","unmute","clearmutes","lock","unlock","locksticker","unlocksticker","lockgif","unlockgif","filtersticker","unfiltersticker","filtergif","unfiltergif","tag","untag","ban","unban","joke","bio","vip","unvip",
@@ -2704,8 +2704,16 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       catch(e) { return reply("برداشتن سنجاق ناموفق بود."); }
     }
     case "purge": {
-      if(!msg.reply_to_message) return reply("روی اولین پیام بازه ریپلای کن و /purge یا /purge 20 بزن. حداکثر ۵۰ پیام.");
-      const requested=args[0]?Number(args[0]):50;
+      if(!msg.reply_to_message) return reply("برای حذف یک پیام، روی آن ریپلای کن و «حذف» را بفرست. برای پاکسازی گروهی، روی اولین پیام بازه ریپلای کن و «حذف ۲۰» بزن. حداکثر ۵۰ پیام.");
+      if(!args.length) {
+        let deleted=0;
+        for(const messageId of [msg.reply_to_message.message_id,msg.message_id]) {
+          try { await tg(env,"deleteMessage",{chat_id:chatId,message_id:messageId}); deleted++; } catch {}
+        }
+        await audit(env,chatId,"حذف پیام با ریپلای؛ "+deleted+" پیام حذف شد.");
+        return;
+      }
+      const requested=Number(args[0]);
       if(!Number.isInteger(requested)||requested<1||requested>50) return reply("تعداد باید بین ۱ تا ۵۰ باشد.");
       const first=Math.max(msg.reply_to_message.message_id,msg.message_id-requested+1);
       let deleted=0;
