@@ -311,11 +311,14 @@ const MARKET_ALIASES = [
   { re: /^(?:قیمت[ ]+)?(?:دلار کانادا|cad)$/iu, currency: "cad" },
   { re: /^(?:قیمت[ ]+)?(?:دلار استرالیا|aud)$/iu, currency: "aud" },
 ];
-function commandOf(text = "") {
+function commandOf(text = "", entities = []) {
   let raw = String(text).trim().replaceAll("ي", "ی").replaceAll("ك", "ک");
-  // Accept a target @username before the moderation command.
-  const leadingTarget = /^@[a-z0-9_]{5,32}[ \\t]+/iu.test(raw);
-  if (leadingTarget) raw = raw.replace(/^@[a-z0-9_]{5,32}[ \\t]+/iu, "").trimStart();
+  // Accept either a typed @username or a Telegram text_mention before the command.
+  const leadingTextMention = (entities || []).find(e => e.type === "text_mention" && Number(e.offset) === 0 && raw.slice(Number(e.length)).trim());
+  const leadingUsername = /^@[a-z0-9_]{5,32}[ \\t]+/iu.test(raw);
+  const leadingTarget = !!leadingTextMention || leadingUsername;
+  if (leadingTextMention) raw = raw.slice(Number(leadingTextMention.length)).trimStart();
+  else if (leadingUsername) raw = raw.replace(/^@[a-z0-9_]{5,32}[ \\t]+/iu, "").trimStart();
   const prefixed = /^[/.]/u.test(raw);
   const setTimer = raw.match(/^(?:[/.])?set\s+timer(?:@\w+)?(?:\s+([\s\S]*))?$/iu);
   if (setTimer) {
@@ -4254,7 +4257,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
     const requiredChannels=requiredJoinChannels(groupCfg);
     if(requiredChannels.length&&!(await isAdmin(env,msg.chat.id,msg.from.id))){try{const missing=[];for(const c of requiredChannels){const m=await tg(env,"getChatMember",{chat_id:c.id,user_id:msg.from.id});const joined=["member","administrator","creator"].includes(m.status)||(m.status==="restricted"&&m.is_member===true);if(!joined)missing.push(c);}if(missing.length){try{await tg(env,"deleteMessage",{chat_id:msg.chat.id,message_id:msg.message_id});}catch{}try{await tg(env,"restrictChatMember",{chat_id:msg.chat.id,user_id:msg.from.id,permissions:{can_send_messages:false}});await trackModeration(env,msg.chat.id,msg.from,"mute",true,"عدم عضویت در کانال اجباری",null);}catch(e){console.log("required join permanent mute failed",e?.message||String(e));}await send(env,msg.chat.id,"📢 برای ارسال پیام، ابتدا عضو همهٔ کانال‌های زیر شو:\\n"+missing.map(c=>"• <b>"+escapeHtml(c.title||"کانال")+"</b>").join("\\n"),{parse_mode:"HTML",reply_markup:{inline_keyboard:[...missing.filter(c=>c.link).map(c=>[{text:"عضویت در "+String(c.title||"کانال").slice(0,35),url:c.link}]),[{text:"✅ عضو شدم؛ بررسی کن",callback_data:"rj:"+msg.from.id}]]}});return;}}catch(e){console.log("required join check error",e?.message||String(e));}}
   }
-  if(msg.from && !msg.from.is_bot && commandOf(msg.text||"")?.name!=="settimer") {
+  if(msg.from && !msg.from.is_bot && commandOf(msg.text||"",msg.entities||[])?.name!=="settimer") {
     try {
       const activityAt=Math.floor(Date.now()/1000);
       await env.DB.prepare("UPDATE quiet_timer_games SET last_user_id=?,last_user_name=?,last_username=?,last_message_at=? WHERE chat_id=? AND status='active' AND (last_message_at IS NULL OR last_message_at+duration_seconds>?)").bind(String(msg.from.id),[msg.from.first_name,msg.from.last_name].filter(Boolean).join(" ")||"کاربر",msg.from.username||null,activityAt,String(msg.chat.id),activityAt).run();
@@ -4405,7 +4408,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
       return;
     }
   }
-  const cmd = commandOf(msg.text || "");
+  const cmd = commandOf(msg.text || "", msg.entities || []);
   if (cmd) {
     if (["group","supergroup"].includes(msg.chat.type) && ["market","price","dollar"].includes(cmd.name)) {
       const marketCfg=await config(env,msg.chat.id);
