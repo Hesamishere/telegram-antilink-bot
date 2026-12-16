@@ -47,7 +47,7 @@ const rtlMessage = applyCustomEmojiPayload("sendMessage", {
   text: "🎉 نتیجه بازی عالی شد!\n👤 بازیکن: Hesam"
 });
 assert.equal(rtlMessage.text.split("\n")[0], rtlMark + "🎉 نتیجه بازی عالی شد!" + rtlMark);
-assert.equal(rtlMessage.text.split("\\n")[1], rtlMark + "👤 بازیکن: Hesam" + rtlMark);
+assert.equal(rtlMessage.text.split("\n")[1], rtlMark + "👤 بازیکن: Hesam" + rtlMark);
 
 const rtlButtons = applyCustomEmojiPayload("editMessageText", {
   text: "پنل مدیریت",
