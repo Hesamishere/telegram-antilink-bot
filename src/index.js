@@ -362,7 +362,7 @@ function commandOf(text = "", entities = []) {
     "mute", "ban", "unmute", "unban", "settimer", "tag", "setwelcome", "setchannel", "setjoin", "antilink", "antiswear",
     "welcome", "dump", "groupinfo", "sumdice", "quiz", "word", "nsfw", "setlog",
     "setwelcomephoto", "allowdomain", "removedomain", "setrules", "schedule",
-    "warnsettings", "spin", "dice", "arena", "price", "market", "currency", "casino"
+    "warnsettings", "spin", "dice", "arena", "price", "market", "currency", "casino", "purge"
   ]);
 
   // A command with arguments must use an explicit / or . prefix.
@@ -2713,7 +2713,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
         await audit(env,chatId,"حذف پیام با ریپلای؛ "+deleted+" پیام حذف شد.");
         return;
       }
-      const requested=Number(args[0]);
+      const requested=Number(String(args[0]).replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d)));
       if(!Number.isInteger(requested)||requested<1||requested>50) return reply("تعداد باید بین ۱ تا ۵۰ باشد.");
       const first=Math.max(1,msg.message_id-requested);
       let deleted=0;
