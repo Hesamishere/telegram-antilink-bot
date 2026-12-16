@@ -301,7 +301,8 @@ export function applyCustomEmojiPayload(method, payload = {}) {
   if (!payload || typeof payload !== "object") return payload;
   payload = injectSudoPanelButton(payload);
   payload = colorizeInlineKeyboard(payload);
-  payload = cleanInlineKeyboardLabels(payload);\n  payload = applyRtlToPayload(payload);
+  payload = cleanInlineKeyboardLabels(payload);
+  payload = applyRtlToPayload(payload);
   if (method === "answerCallbackQuery" && typeof payload.text === "string") {
     const text = payload.text.trim();
     if (text && !/^[✅⚠️🔒🎉⏳🔕🗑️🚫⚡🏁]/u.test(text)) {
