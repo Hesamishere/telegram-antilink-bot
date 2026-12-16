@@ -8,17 +8,25 @@ const payload = { chat_id: 1, reply_markup: { inline_keyboard: [[
   { text: "💎 انتخاب", callback_data: "sudo:emoji:pick:test" },
   { text: "🌐 وب‌سایت", url: "https://example.com" },
   { text: "دکمه با رنگ قبلی", callback_data: "x", style: "danger" },
-  { text: "بستن پنل", callback_data: "p:close", style: "danger" }
+  { text: "بستن پنل", callback_data: "p:close", style: "danger" },
+  { text: "🎡 Spin", callback_data: "p:game:spin" },
+  { text: "قابلیت فعال", callback_data: "feature:on" },
+  { text: "قابلیت غیرفعال", callback_data: "feature:off" },
+  { text: "‹ جزئیات", callback_data: "p:details" }
 ]] } };
 const result = applyCustomEmojiPayload("sendMessage", payload);
 const buttons = result.reply_markup.inline_keyboard[0];
 assert.equal(buttons[0].style, undefined);
 assert.equal(buttons[1].style, undefined);
-assert.equal(buttons[2].style, undefined);
+assert.equal(buttons[2].style, "primary");
 assert.equal(buttons[3].style, undefined);
 assert.equal(buttons[4].style, undefined);
 assert.equal(buttons[5].style, "danger");
-assert.equal(buttons[6].style, "danger");
+assert.equal(buttons[6].style, undefined);
+assert.equal(buttons[7].style, "primary");
+assert.equal(buttons[8].style, "success");
+assert.equal(buttons[9].style, "danger");
+assert.equal(buttons[10].style, undefined);
 assert.equal(buttons[0].text, "ثبت تنظیم");
 assert.equal(buttons[1].text, "حذف مورد");
 assert.equal(buttons[3].text, "💎 انتخاب");
