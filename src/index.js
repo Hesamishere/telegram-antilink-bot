@@ -2624,13 +2624,13 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
             chat_id: chatId, photo: photo.file_id, caption: details,
             parse_mode: "HTML",
             ...(banMarkup ? {reply_markup:banMarkup} : {}),
-            reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true }
+            reply_parameters: { message_id: (msg.reply_to_message?.message_id || msg.message_id), allow_sending_without_reply: true }
           });
         }
       } catch (e) {
         console.log("id profile photo error", e?.message || String(e));
       }
-      return reply(details, { parse_mode: "HTML", ...(banMarkup ? {reply_markup:banMarkup} : {}) });
+      return send(env, chatId, details, { parse_mode: "HTML", ...(banMarkup ? {reply_markup:banMarkup} : {}), reply_parameters: { message_id: (msg.reply_to_message?.message_id || msg.message_id), allow_sending_without_reply: true } });
     }
 
     case "link":
