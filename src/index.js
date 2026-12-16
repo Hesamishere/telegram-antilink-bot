@@ -2704,8 +2704,8 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       catch(e) { return reply("برداشتن سنجاق ناموفق بود."); }
     }
     case "purge": {
-      if(!msg.reply_to_message) return reply("برای حذف یک پیام، روی آن ریپلای کن و «حذف» را بفرست. برای پاکسازی گروهی، روی اولین پیام بازه ریپلای کن و «حذف ۲۰» بزن. حداکثر ۵۰ پیام.");
       if(!args.length) {
+        if(!msg.reply_to_message) return reply("برای حذف یک پیام، روی آن ریپلای کن و «حذف» را بفرست. برای پاکسازی گروهی بدون ریپلای، «حذف ۲۰» را بفرست.");
         let deleted=0;
         for(const messageId of [msg.reply_to_message.message_id,msg.message_id]) {
           try { await tg(env,"deleteMessage",{chat_id:chatId,message_id:messageId}); deleted++; } catch {}
@@ -2715,13 +2715,14 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       }
       const requested=Number(args[0]);
       if(!Number.isInteger(requested)||requested<1||requested>50) return reply("تعداد باید بین ۱ تا ۵۰ باشد.");
-      const first=Math.max(msg.reply_to_message.message_id,msg.message_id-requested+1);
+      const first=Math.max(1,msg.message_id-requested);
       let deleted=0;
-      for(let id=first;id<=msg.message_id;id++) {
+      for(let id=first;id<msg.message_id;id++) {
         try { await tg(env,"deleteMessage",{chat_id:chatId,message_id:id}); deleted++; } catch {}
       }
-      await audit(env,chatId,"پاکسازی پیام‌ها؛ "+deleted+" پیام حذف شد.");
-      return reply("🧹 تعداد "+deleted+" پیام حذف شد.");
+      try { await tg(env,"deleteMessage",{chat_id:chatId,message_id:msg.message_id}); } catch {}
+      await audit(env,chatId,"پاکسازی پیام‌های اخیر؛ "+deleted+" پیام حذف شد.");
+      return;
     }
     case "joke": {
       const fa = [
