@@ -59,3 +59,10 @@ const rtlPopup = applyCustomEmojiPayload("answerCallbackQuery", {
   text: "تنظیم ذخیره شد."
 });
 assert.ok(rtlPopup.text.startsWith(rtlMark));
+
+const rtlEntities = applyCustomEmojiPayload("sendMessage", {
+  text: "🎉 سلام",
+  entities: [{ type: "bold", offset: 3, length: 4 }]
+});
+assert.equal(rtlEntities.entities[0].offset, 4);
+assert.ok(rtlEntities.text.startsWith(rtlMark));
