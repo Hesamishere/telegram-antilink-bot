@@ -44,7 +44,7 @@ assert.equal(popup.parse_mode, undefined);
 
 const rtlMessage = applyCustomEmojiPayload("sendMessage", {
   chat_id: 1,
-  text: "🎉 نتیجه بازی عالی شد!\n👤 بازیکن: Hesam"
+  text: "🎉 نتیجه بازی عالی شد!\n📌 بازیکن: Hesam"
 });
 assert.equal(rtlMessage.text.split("\n")[0], rtlMark + "🎉 نتیجه بازی عالی شد!" + rtlMark);
 assert.equal(rtlMessage.text.split("\n")[1], rtlMark + "👤 بازیکن: Hesam" + rtlMark);
