@@ -326,6 +326,8 @@ function commandOf(text = "", entities = []) {
     if (args && !prefixed) return null;
     return { name: "settimer", args, token: "set timer" };
   }
+  const clearMutes = raw.match(/^(?:[/.])?(?:حذف|پاکسازی)[ _]+سکوت(?:@\\w+)?$/iu);
+  if (clearMutes) return { name: "clearmutes", args: "", token: "حذف_سکوت" };
   const cancelGame = raw.match(/^(?:[/.])?لغو[ _]+بازی(?:@\w+)?$/iu);
   if (cancelGame) return { name: "cancelgame", args: "", token: "لغو_بازی" };
   const sumDice = raw.match(/^(?:[/.])?مجموع[ _]+تاس(?:@\w+)?(?:\s+([\s\S]*))?$/iu);
