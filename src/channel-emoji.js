@@ -1,6 +1,7 @@
 import { loadCustomEmoji, getDatabaseCustomEmojiRegistry } from "./emoji.js";
 
 const API = (token, method) => `https://api.telegram.org/bot${token}/${method}`;
+let tableReady = false;
 
 async function tg(env, method, payload = {}) {
   const response = await fetch(API(env.BOT_TOKEN, method), {
@@ -14,9 +15,11 @@ async function tg(env, method, payload = {}) {
 }
 
 async function ensureTable(env) {
+  if (tableReady) return;
   await env.DB.prepare(
     "CREATE TABLE IF NOT EXISTS premium_emoji_channels (channel_id TEXT PRIMARY KEY, title TEXT NOT NULL, username TEXT, added_by TEXT NOT NULL, created_at INTEGER NOT NULL)"
   ).run();
+  tableReady = true;
 }
 
 export async function addPremiumEmojiChannel(env, chat) {
