@@ -226,7 +226,7 @@ export async function handlePremiumEmojiChannelPanelMessage(env, msg, isSudo) {
     .bind(String(msg.from.id)).first();
   if (!pending || String(msg.reply_to_message.message_id) !== String(pending.prompt_message_id)) return false;
   const arg=String(msg.text).trim();
-  if (/^\\/cancel(?:@\\w+)?$/i.test(arg)) {
+  if (/^\/cancel(?:@\w+)?$/i.test(arg)) {
     await env.DB.prepare("DELETE FROM premium_emoji_channel_pending WHERE user_id=?").bind(String(msg.from.id)).run();
     await tg(env,"sendMessage",{chat_id:msg.chat.id,text:"افزودن کانال لغو شد."});
     return true;
@@ -246,7 +246,7 @@ export async function handlePremiumEmojiChannelPanelMessage(env, msg, isSudo) {
     await env.DB.prepare("DELETE FROM premium_emoji_channel_pending WHERE user_id=?").bind(String(msg.from.id)).run();
     await tg(env,"sendMessage",{chat_id:msg.chat.id,text:"✅ کانال «"+String(chat.title||chat.username||chat.id).replace(/[&<>"]/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[ch]))+"» اضافه شد."});
   } catch(error) {
-    await tg(env,"sendMessage",{chat_id:msg.chat.id,text:"❌ "+String(error?.message||error).slice(0,350)+"\\n\\nآیدی درست را دوباره در پاسخ به همان پیام بفرست."});
+    await tg(env,"sendMessage",{chat_id:msg.chat.id,text:"❌ "+String(error?.message||error).slice(0,350)+"\n\nآیدی درست را دوباره در پاسخ به همان پیام بفرست."});
   }
   return true;
 }
