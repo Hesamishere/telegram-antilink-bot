@@ -163,12 +163,6 @@ function colorizeInlineKeyboard(payload) {
       /^(?:🎡\\s*)?(?:Spin|Arena|Casino)$/i.test(label) ||
       /^(?:کوییز|حدس کلمه|مجموع تاس|تاس زوج و فرد|بازی سکوت|اسلات|کازینو)$/u.test(label);
   };
-  const hasGames = allButtons.some(isGame);
-  const hasBack = allButtons.some(isBack);
-  const hasStatus = allButtons.some(button =>
-    /(?:فعال|روشن|غیرفعال|خاموش)(?:\\s|‌|$)/u.test(buttonText(button)) ||
-    /(?:^|[:_])(?:on|off|enable|disable|enabled|disabled|active|inactive)(?:$|[:_])/i.test(callbackOf(button))
-  );
   const destructiveCallback = /(?:^|:)(?:delete|remove|cancel)(?::|$)|(?:^|:)delete$/i;
   const destructiveLabel = /^(?:حذف|پاکسازی|لغو)(?:\\s|‌|$)|حذف لینک قوانین|قطع\\s*اتصال|خاموش‌کردن\\s*عضویت/u;
 
@@ -190,16 +184,12 @@ function colorizeInlineKeyboard(payload) {
           return rest;
         };
 
-        // Close stays neutral on game pages; on status-heavy management pages
-        // it becomes red, contrasting with the purple back-to-dashboard action.
-        if (isClose(button)) {
-          return !hasGames && hasBack && hasStatus
-            ? { ...withoutStyle(withBackSign), style: "danger" }
-            : withoutStyle(withBackSign);
-        }
-        if (isBack(button)) return { ...withBackSign, style: "primary" };
+        // Close and dashboard-back are deliberately contrasting everywhere:
+        // close is red; dashboard-back is neutral (Telegram's default dark button).
+        if (isClose(button)) return { ...withBackSign, style: "danger" };
+        if (isBack(button)) return withoutStyle(withBackSign);
 
-        // Game launch choices are purple, while folders and detail navigation stay neutral.
+        // Games are purple. Detail/folder navigation is neutral.
         if (isGame(button)) return { ...withBackSign, style: "primary" };
         if (callback.startsWith("p:folder:") ||
             /(?:^|:)(?:details?|settings|manage|open|info)(?:$|:)/i.test(callback)) {
