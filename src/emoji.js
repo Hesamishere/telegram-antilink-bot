@@ -148,8 +148,19 @@ const COMMON_EMOJI = new Set(
 function colorizeInlineKeyboard(payload) {
   const rows = payload?.reply_markup?.inline_keyboard;
   if (!Array.isArray(rows)) return payload;
-  const destructiveCallback = /^(?:ar:delete:|nsfw:rule:delete:|p:rules:off$|p:channel:off$|p:log:off$|p:join:off$|p:schedule:cancel:|p:vip:remove:)/i;
-  const destructiveLabel = /حذف لینک قوانین|قطع\s*اتصال|خاموش‌کردن\s*عضویت|لغو(?:\s|$)/u;
+  const destructiveCallback = /(?:^|:)(?:delete|remove|cancel)(?::|$)/i;
+  const destructiveLabel = /^(?:حذف|پاکسازی|لغو)(?:\\s|‌|$)|حذف لینک قوانین|قطع\\s*اتصال|خاموش‌کردن\\s*عضویت/u;
+  const allButtons = rows.flat().filter(button => button && typeof button === "object");
+  const hasGameButtons = allButtons.some(button =>
+    /^p:game:/i.test(String(button.callback_data || "")) ||
+    /^(?:🎡\\s*)?(?:Spin|Arena|Casino)$/i.test(String(button.text || "").trim())
+  );
+  const hasBackButton = allButtons.some(button => /بازگشت/u.test(String(button.text || "")) ||
+    String(button.callback_data || "") === "p:home");
+  const hasStatusButtons = allButtons.some(button =>
+    /(?:فعال|روشن|غیرفعال|خاموش)(?:\\s|‌|$)/u.test(String(button.text || "")) ||
+    /^p:toggle:/i.test(String(button.callback_data || ""))
+  );
   return {
     ...payload,
     reply_markup: {
@@ -169,7 +180,11 @@ function colorizeInlineKeyboard(payload) {
         };
         if (button.url) return button;
         if (callback === "p:close" || callback === "menu:close" ||
-            /بستن(?:\s|‌)*پنل/u.test(label) || /^بستن$/u.test(label)) {
+            /بستن(?:\\s|‌)*پنل/u.test(label) || /^بستن$/u.test(label)) {
+          // Keep close and back visually opposite, with context-specific close colors.
+          if (!hasGameButtons && hasBackButton && hasStatusButtons) {
+            return { ...withoutStyle(withBackSign), style: "danger" };
+          }
           return withoutStyle(withBackSign);
         }
         if (/بازگشت/u.test(label) || callback === "p:home") {
