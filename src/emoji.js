@@ -342,3 +342,8 @@ export function applyCustomEmojiPayload(method, payload = {}) {
 export function getCustomEmojiRegistry() {
   return { ...BUILTIN_EMOJI, ...dynamicEmoji };
 }
+
+// Database-only mappings, excluding the built-in hard-coded game emoji.
+export function getDatabaseCustomEmojiRegistry() {
+  return { ...dynamicEmoji };
+}
