@@ -2572,13 +2572,49 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       const username = target.username ? "@" + target.username : "ندارد";
       const fullName = [target.first_name, target.last_name].filter(Boolean).join(" ") || "بدون نام";
       const groupTag = cfg.tags?.[String(target.id)];
-      const details = "👤 اطلاعات کاربر\n\n" +
-        "نام: " + escapeHtml(fullName) + "\n" +
-        ""
-        "آیدی حروفی: " + escapeHtml(username) + "\n" +
-        (groupTag ? "برچسب گروه: " + escapeHtml(groupTag) + "\n" : "") +
-        "";
-      const banMarkup = ["group","supergroup"].includes(msg.chat.type) && !target.is_bot ? {inline_keyboard:[[{text:"⛔ بن کردن کاربر",callback_data:"b:ask:"+target.id}]]} : undefined;
+      const chat = msg.chat || {};
+      const replied = msg.reply_to_message || null;
+      let memberStatus = "نامشخص";
+      if (["group","supergroup"].includes(chat.type)) {
+        try {
+          const member = await tg(env, "getChatMember", { chat_id: chat.id, user_id: target.id });
+          const statusNames = { creator: "مالک گروه", administrator: "ادمین", member: "عضو", restricted: "محدودشده", left: "خارج‌شده", kicked: "مسدودشده" };
+          memberStatus = statusNames[member.status] || member.status || "نامشخص";
+          if (member.is_anonymous) memberStatus += " · ادمین ناشناس";
+          if (member.until_date) memberStatus += " · تا " + formatTehranDate(member.until_date);
+        } catch {}
+      }
+      const dateText = msg.date ? formatTehranDate(msg.date) : "نامشخص";
+      const chatTypeNames = { private: "خصوصی", group: "گروه", supergroup: "سوپرگروه", channel: "کانال" };
+      const chatTitle = chat.title || [chat.first_name, chat.last_name].filter(Boolean).join(" ") || "بدون عنوان";
+      const userLink = '<a href="tg://user?id=' + escapeHtml(target.id) + '">' + escapeHtml(fullName) + '</a>';
+      const lines = [
+        "🪪 <b>USER INFORMATION</b>",
+        "",
+        "👤 نام: " + userLink,
+        "🔤 نام کاربری: " + escapeHtml(username),
+        "🆔 آیدی عددی: <code>" + escapeHtml(target.id) + "</code>",
+        "🤖 نوع حساب: " + (target.is_bot ? "ربات" : "کاربر"),
+        "💎 تلگرام پریمیوم: " + (target.is_premium ? "دارد" : "ندارد / نامشخص"),
+        "🌐 زبان تلگرام: <code>" + escapeHtml(target.language_code || "نامشخص") + "</code>",
+        "📎 برچسب گروه: " + escapeHtml(groupTag || "ندارد"),
+        "👮 وضعیت در گروه: " + escapeHtml(memberStatus),
+        "",
+        "💬 <b>اطلاعات چت</b>",
+        "🏷 نام چت: " + escapeHtml(chatTitle),
+        "🧩 نوع چت: " + escapeHtml(chatTypeNames[chat.type] || chat.type || "نامشخص"),
+        "🆔 آیدی چت: <code>" + escapeHtml(chat.id || "نامشخص") + "</code>",
+        chat.username ? "🔗 لینک چت: @" + escapeHtml(chat.username) : "🔗 یوزرنیم چت: ندارد",
+        "",
+        "✉️ <b>اطلاعات پیام</b>",
+        "🔢 آیدی پیام: <code>" + escapeHtml(msg.message_id || "نامشخص") + "</code>",
+        "🕒 زمان ارسال: " + escapeHtml(dateText),
+        "↩️ ریپلای: " + (replied ? "پیام شماره <code>" + escapeHtml(replied.message_id || "نامشخص") + "</code>" : "خیر"),
+        replied?.from ? "👥 فرستنده پیام ریپلای‌شده: " + escapeHtml([replied.from.first_name, replied.from.last_name].filter(Boolean).join(" ") || "ناشناس") + " (<code>" + escapeHtml(replied.from.id) + "</code>)" : "",
+        target.is_bot ? "⚙️ پشتیبانی از اینلاین: " + (target.supports_inline_queries ? "بله" : "نامشخص") : ""
+      ].filter(Boolean);
+      const details = lines.join("\n");
+      const banMarkup = ["group","supergroup"].includes(chat.type) && !target.is_bot && String(target.id) !== String(msg.from?.id) ? {inline_keyboard:[[{text:"⛔ بن کردن کاربر",callback_data:"b:ask:"+target.id}]]} : undefined;
       try {
         const photos = await tg(env, "getUserProfilePhotos", { user_id: target.id, limit: 1 });
         const photoSizes = photos?.photos?.[0] || [];
