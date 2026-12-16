@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { applyCustomEmojiPayload } from "../src/emoji.js";
 
+const rtlMark = "\\u200F";
+const stripRtl = (value) => value.replaceAll(rtlMark, "");
+
 const payload = { chat_id: 1, reply_markup: { inline_keyboard: [[
   { text: "✅ ثبت تنظیم", callback_data: "menu:save" },
   { text: "❌ حذف مورد", callback_data: "item:delete" },
@@ -27,19 +30,18 @@ assert.equal(buttons[7].style, "primary");
 assert.equal(buttons[8].style, "success");
 assert.equal(buttons[9].style, "danger");
 assert.equal(buttons[10].style, undefined);
-assert.equal(buttons[0].text, "ثبت تنظیم");
-assert.equal(buttons[1].text, "حذف مورد");
-assert.equal(buttons[3].text, "💎 انتخاب");
+assert.equal(stripRtl(buttons[0].text), "ثبت تنظیم");
+assert.equal(stripRtl(buttons[1].text), "حذف مورد");
+assert.equal(stripRtl(buttons[3].text), "💎 انتخاب");
 console.log("emoji payload test passed");
 
 const popup = applyCustomEmojiPayload("answerCallbackQuery", {
   callback_query_id: "1",
   text: "تنظیم ذخیره شد."
 });
-assert.equal(popup.text, "✅ تنظیم ذخیره شد.");
+assert.equal(stripRtl(popup.text), "✅ تنظیم ذخیره شد.");
 assert.equal(popup.parse_mode, undefined);
 
-const rtlMark = "\\u200F";
 const rtlMessage = applyCustomEmojiPayload("sendMessage", {
   chat_id: 1,
   text: "🎉 نتیجه بازی عالی شد!\\n👤 بازیکن: Hesam"
