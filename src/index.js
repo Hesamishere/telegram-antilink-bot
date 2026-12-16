@@ -3826,7 +3826,7 @@ async function welcome(env,msg) {
   }
 }
 
-function privateMenuKeyboard(userId){const rows=[[{text:"📖 راهنمای کامل ربات",callback_data:"menu:help"}],[{text:"🛠 مدیریت گروه‌ها",callback_data:"menu:managegroups"}]];if(isSuperuser(userId))rows.push([{text:"👥 فهرست گروه‌های شناخته‌شده",callback_data:"menu:groups"},{text:"📢 انتشار پست",callback_data:"menu:post"}],[{text:"📊 داشبورد مصرف و آمار",callback_data:"sudo:stats"}]);return{inline_keyboard:rows};}
+function privateMenuKeyboard(userId,botUsername=null){const rows=[[{text:"📖 راهنمای کامل ربات",callback_data:"menu:help"}],[{text:"🛠 مدیریت گروه‌ها",callback_data:"menu:managegroups"}]];if(botUsername)rows.push([{text:"🟣 افزودن ربات به گروه",url:"https://t.me/"+botUsername+"?startgroup=true",style:"primary"}]);if(isSuperuser(userId))rows.push([{text:"👥 فهرست گروه‌های شناخته‌شده",callback_data:"menu:groups"},{text:"📢 انتشار پست",callback_data:"menu:post"}],[{text:"📊 داشبورد مصرف و آمار",callback_data:"sudo:stats"}]);return{inline_keyboard:rows};}
 const REQUIRED_CHANNEL_ID = "-1003208880881";
 
 async function isRequiredChannelMember(env,userId) {
@@ -3892,7 +3892,10 @@ async function showPrivateMenu(env,chatId,userId,firstName,isFirstStart=false) {
   const text = isFirstStart
     ? "سلام، به آنتی لینک خوش آمدید 👋\n\nاز دکمه‌های زیر برای استفاده از امکانات ربات استفاده کن."
     : "خوش برگشتی "+escapeHtml(firstName||"دوست من")+" 👋\n\nاز منوی زیر یکی از امکانات را انتخاب کن.";
-  return send(env,chatId,text,{reply_markup:privateMenuKeyboard(userId)});
+  let botUsername=null;
+  try { botUsername=(await tg(env,"getMe",{}))?.username||null; }
+  catch(error) { console.log("private menu bot username lookup failed",error?.message||String(error)); }
+  return send(env,chatId,text,{reply_markup:privateMenuKeyboard(userId,botUsername)});
 }
 
 let channelPostUpdatesConfigured = false;
