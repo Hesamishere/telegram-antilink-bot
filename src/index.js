@@ -318,7 +318,7 @@ function commandOf(text = "", entities = []) {
   const leadingUsername = /^@[a-z0-9_]{5,32}\s+/iu.test(raw);
   const leadingTarget = !!leadingTextMention || leadingUsername;
   if (leadingTextMention) raw = raw.slice(Number(leadingTextMention.length)).trimStart();
-  else if (leadingUsername) raw = raw.replace(/^@[a-z0-9_]{5,32}[ \\t]+/iu, "").trimStart();
+  else if (leadingUsername) raw = raw.replace(/^@[a-z0-9_]{5,32}\s+/iu, "").trimStart();
   const prefixed = /^[/.]/u.test(raw);
   const setTimer = raw.match(/^(?:[/.])?set\s+timer(?:@\w+)?(?:\s+([\s\S]*))?$/iu);
   if (setTimer) {
@@ -379,7 +379,7 @@ function parseDuration(input) {
     .replaceAll("ي", "ی").replaceAll("ك", "ک");
   if (!raw) return 0;
   if (/^(forever|permanent|دائمی)$/iu.test(raw)) return 0;
-  const m = raw.match(/^(\\d+)\\s*(m|min|mins|minute|minutes|دقیقه|دقیقه‌ای|h|hr|hrs|hour|hours|ساعت|d|day|days|روز)?$/iu);
+  const m = raw.match(/^(\d+)\s*(m|min|mins|minute|minutes|دقیقه|دقیقه‌ای|h|hr|hrs|hour|hours|ساعت|d|day|days|روز)?$/iu);
   if (!m) return null;
   const unit = (m[2] || "m").toLowerCase();
   const seconds = Number(m[1]) * (["h","hr","hrs","hour","hours","ساعت"].includes(unit) ? 3600 : ["d","day","days","روز"].includes(unit) ? 86400 : 60);
