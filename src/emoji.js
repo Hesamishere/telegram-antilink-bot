@@ -337,3 +337,8 @@ export function applyCustomEmojiPayload(method, payload = {}) {
   const next = { ...payload, ...replaced, parse_mode: "HTML" };
   return next;
 }
+
+// Read-only snapshot for channel-post custom emoji conversion.
+export function getCustomEmojiRegistry() {
+  return { ...BUILTIN_EMOJI, ...dynamicEmoji };
+}
