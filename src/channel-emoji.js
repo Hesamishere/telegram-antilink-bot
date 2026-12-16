@@ -74,11 +74,11 @@ export async function processPremiumEmojiChannelPost(env, post) {
   await loadCustomEmoji(env);
   const registry = getCustomEmojiRegistry();
   const entityField = field === "text" ? "entities" : "caption_entities";
-  const entities = buildReplacementEntities(value, post[entityField], registry);
-  const oldCustomCount = (post[entityField] || []).filter(entity => entity.type === "custom_emoji").length;
-  if (entities.length === (post[entityField] || []).length && oldCustomCount === entities.length) return false;
-  if (entities.length === (post[entityField] || []).length &&
-      entities.every((entity,index) => entity === (post[entityField] || [])[index])) return false;
+  const originalEntities = post[entityField] || [];
+  const entities = buildReplacementEntities(value, originalEntities, registry);
+  const originalCustomCount = originalEntities.filter(entity => entity.type === "custom_emoji").length;
+  const nextCustomCount = entities.filter(entity => entity.type === "custom_emoji").length;
+  if (nextCustomCount <= originalCustomCount) return false;
 
   const method = field === "text" ? "editMessageText" : "editMessageCaption";
   const payload = {
