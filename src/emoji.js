@@ -234,11 +234,12 @@ function cleanInlineKeyboardLabels(payload) {
 }
 // Convert registered fallback glyphs in message text/captions to Telegram HTML.
 // Inline-keyboard labels and sendDice emoji parameters are intentionally untouched.
-const RTL_MARK = "\\u200F";
-const ARABIC_SCRIPT_RE = /[\\u0600-\\u06FF\\u0750-\\u077F\\u08A0-\\u08FF]/u;
+const RTL_MARK = "\u200F";
+const ARABIC_SCRIPT_RE = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/u;
 
-// Force Persian/Arabic lines to use RTL paragraph direction. A mark at both
-// edges keeps leading/trailing emoji and punctuation from jumping across text.
+// Add directional marks around Persian/Arabic lines so emoji and punctuation
+// stay in the correct visual position. Existing Telegram entity offsets are
+// adjusted to account for the inserted Unicode marks.
 function withRtlDirection(value) {
   if (typeof value !== "string" || !ARABIC_SCRIPT_RE.test(value)) {
     return { text: value, mapOffset: (offset) => offset };
@@ -246,26 +247,27 @@ function withRtlDirection(value) {
   let text = "";
   const insertions = [];
   let originalOffset = 0;
-  for (const line of value.split("\\n")) {
+  const lines = value.split("\n");
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
     const rtl = ARABIC_SCRIPT_RE.test(line);
     if (rtl) {
       text += RTL_MARK;
       insertions.push({ offset: originalOffset, before: true });
     }
-    const clean = line.replace(/^\\u200F+|\\u200F+$/gu, "");
-    text += clean;
+    text += line.replace(/^\u200F+|\u200F+$/gu, "");
     originalOffset += line.length;
     if (rtl) {
       text += RTL_MARK;
       insertions.push({ offset: originalOffset, before: false });
     }
-    if (originalOffset < value.length) {
-      text += "\\n";
+    if (index < lines.length - 1) {
+      text += "\n";
       originalOffset += 1;
     }
   }
   const mapOffset = (offset) => offset + insertions.reduce((count, item) =>
-    count + (item.before ? item.offset <= offset : item.offset < offset ? 1 : 0), 0);
+    count + (item.before ? (item.offset <= offset ? 1 : 0) : (item.offset < offset ? 1 : 0)), 0);
   return { text, mapOffset };
 }
 
@@ -288,10 +290,9 @@ function applyRtlToPayload(payload) {
     next.reply_markup = {
       ...next.reply_markup,
       inline_keyboard: next.reply_markup.inline_keyboard.map((row) =>
-        row.map((button) => {
-          if (typeof button.text !== "string") return button;
-          return { ...button, text: withRtlDirection(button.text).text };
-        })
+        row.map((button) => typeof button.text === "string"
+          ? { ...button, text: withRtlDirection(button.text).text }
+          : button)
       ),
     };
   }
