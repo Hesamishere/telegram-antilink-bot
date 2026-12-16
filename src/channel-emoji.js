@@ -74,7 +74,9 @@ export async function processPremiumEmojiChannelPost(env, post) {
   const value = post[field];
   if (!value) return false;
 
-  await loadCustomEmoji(env);
+  // Channel posts may arrive in a different Worker isolate with a stale emoji cache.
+  // Force a fresh D1 read so newly registered premium emoji mappings are available.
+  await loadCustomEmoji(env, { force: true });
   const registry = getDatabaseCustomEmojiRegistry();
   const entityField = field === "text" ? "entities" : "caption_entities";
   const originalEntities = post[entityField] || [];
