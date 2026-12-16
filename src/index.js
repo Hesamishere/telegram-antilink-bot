@@ -2,7 +2,7 @@ export { ArenaRoom } from "./arena-room.js";
 import { loadCustomEmoji, customEmoji } from "./emoji.js";
 import { telegramRequest } from "./telegram.js";
 import { handleEmojiPanelCallback, handleEmojiPanelMessage } from "./emojipanel.js";
-import { handlePremiumEmojiChannelCommand, processPremiumEmojiChannelPost } from "./channel-emoji.js";
+import { handlePremiumEmojiChannelCommand, handlePremiumEmojiChannelCallback, handlePremiumEmojiChannelPanelMessage, processPremiumEmojiChannelPost } from "./channel-emoji.js";
 import { handleWheelApi, handleWheelCallback, createWheelSession, createChannelWheelSession } from "./wheel.js";
 import { handleSlotUpdate, startChannelSlotGame } from "./slot.js";
 import { handleEventCommand, handleEventMessage, handleEventCallback, runEventCountdown } from "./events.js";
@@ -1397,6 +1397,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
       return true;
     }
+    if (data.startsWith("sudo:emoji-channel:")) { await handlePremiumEmojiChannelCallback(env, q, isSuperuser(q.from.id)); return true; }
     if (data.startsWith("sudo:emoji")) { await handleEmojiPanelCallback(env, q, isSuperuser(q.from.id)); return true; }
     if(data.startsWith("sudo:")) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"دسترسی فقط برای Sudo است.",show_alert:true});
@@ -3920,7 +3921,7 @@ async function welcome(env,msg) {
   }
 }
 
-function privateMenuKeyboard(userId,botUsername=null){const rows=[[{text:"📖 راهنمای کامل ربات",callback_data:"menu:help"}],[{text:"🛠 مدیریت گروه‌ها",callback_data:"menu:managegroups"}]];if(botUsername)rows.push([{text:"🟣 افزودن ربات به گروه",url:"https://t.me/"+botUsername+"?startgroup=true",style:"primary"}]);if(isSuperuser(userId))rows.push([{text:"👥 فهرست گروه‌های شناخته‌شده",callback_data:"menu:groups"},{text:"📢 انتشار پست",callback_data:"menu:post"}],[{text:"📊 داشبورد مصرف و آمار",callback_data:"sudo:stats"}]);return{inline_keyboard:rows};}
+function privateMenuKeyboard(userId,botUsername=null){const rows=[[{text:"📖 راهنمای کامل ربات",callback_data:"menu:help"}],[{text:"🛠 مدیریت گروه‌ها",callback_data:"menu:managegroups"}]];if(botUsername)rows.push([{text:"🟣 افزودن ربات به گروه",url:"https://t.me/"+botUsername+"?startgroup=true",style:"primary"}]);if(isSuperuser(userId))rows.push([{text:"👥 فهرست گروه‌های شناخته‌شده",callback_data:"menu:groups"},{text:"📢 انتشار پست",callback_data:"menu:post"}],[{text:"📊 داشبورد مصرف و آمار",callback_data:"sudo:stats"}],[{text:"💎 جایگزینی ایموجی کانال‌ها",callback_data:"sudo:emoji-channel:panel"}]);return{inline_keyboard:rows};}
 const REQUIRED_CHANNEL_ID = "-1003208880881";
 
 async function isRequiredChannelMember(env,userId) {
@@ -4221,6 +4222,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if (msg.chat?.type === "private") {
     if (!msg.from || msg.from.is_bot) return;
     if (isSuperuser(msg.from.id) && await handleEmojiPanelMessage(env, msg, true)) return;
+    if (await handlePremiumEmojiChannelPanelMessage(env, msg, isSuperuser(msg.from.id))) return;
     if (await handlePremiumEmojiChannelCommand(env, msg, isSuperuser(msg.from.id))) return;
     if(await handleEventMessage(env,msg)) return;
     const privateCommand=commandOf(msg.text||"");
