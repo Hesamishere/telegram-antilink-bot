@@ -1,4 +1,4 @@
-import { loadCustomEmoji, getCustomEmojiRegistry } from "./emoji.js";
+import { loadCustomEmoji, getDatabaseCustomEmojiRegistry } from "./emoji.js";
 
 const API = (token, method) => `https://api.telegram.org/bot${token}/${method}`;
 
@@ -72,7 +72,7 @@ export async function processPremiumEmojiChannelPost(env, post) {
   if (!value) return false;
 
   await loadCustomEmoji(env);
-  const registry = getCustomEmojiRegistry();
+  const registry = getDatabaseCustomEmojiRegistry();
   const entityField = field === "text" ? "entities" : "caption_entities";
   const originalEntities = post[entityField] || [];
   const entities = buildReplacementEntities(value, originalEntities, registry);
