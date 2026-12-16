@@ -1,5 +1,5 @@
 export { ArenaRoom } from "./arena-room.js";
-import { loadCustomEmoji } from "./emoji.js";
+import { loadCustomEmoji, customEmoji } from "./emoji.js";
 import { telegramRequest } from "./telegram.js";
 import { handleEmojiPanelCallback, handleEmojiPanelMessage } from "./emojipanel.js";
 import { handleWheelApi, handleWheelCallback, createWheelSession, createChannelWheelSession } from "./wheel.js";
@@ -2938,7 +2938,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       return tg(env, "editMessageText", {
         chat_id: chatId,
         message_id: sent.message_id,
-        text: `🏓 <b>گزارش اتصال ربات</b>\n\n⚡ زمان پاسخ‌گویی: <b>${latency} ms</b>\n${meter} کیفیت اتصال: <b>${quality}</b>`,
+        text: `🏓 <b>گزارش اتصال ربات</b>\n\n⚡ زمان پاسخ‌گویی: <b>${latency} ms</b>\n${customEmoji("🔥")} کیفیت اتصال: <b>${quality}</b>`,
         parse_mode: "HTML",
       });
     }
