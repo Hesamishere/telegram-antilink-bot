@@ -261,7 +261,7 @@ function hasLink(msg) {
 const COMMAND_ALIASES = {
   start: ["شروع"], help: ["راهنما","کمک"], commands: ["دستورها","دستورات"], post: ["ارسال"], publish: ["انتشار"], cancel: ["لغو"], setbotadmin: ["تنظیم_ادمین_ربات"], unsetbotadmin: ["delbotadmin","حذف_ادمین_ربات"],
   groups: ["گروه‌ها","گروهها","گپ‌ها","گپها"], groupinfo: ["اطلاعات_گروه","گروه"],
-  mute: ["سکوت","میوت"], unmute: ["رفع_سکوت","آنمیوت"], clearmutes: ["پاکسازی_سکوت","پاکسازی_لیست_سکوت"],
+  mute: ["سکوت","میوت"], unmute: ["رفع_سکوت","آنمیوت"], clearmutes: ["پاکسازی_سکوت","پاکسازی_لیست_سکوت","حذف_سکوت"],
   lock: ["قفل"], unlock: ["بازکردن_قفل","رفع_قفل"], locksticker: ["قفل_استیکر","قفل_استیکرها"], unlocksticker: ["بازکردن_قفل_استیکر","رفع_قفل_استیکر"], lockgif: ["قفل_گیف"], unlockgif: ["بازکردن_قفل_گیف","رفع_قفل_گیف"], filtersticker: ["فیلتر_پک_استیکر"], unfiltersticker: ["حذف_فیلتر_پک_استیکر"], filtergif: ["فیلتر_گیف"], unfiltergif: ["حذف_فیلتر_گیف"],
   tag: ["لقب"], untag: ["حذف_لقب"], ban: ["بن","اخراج"], unban: ["آنبن","رفع_بن"], joke: ["جوک"], bio: ["بیو","بیوجنراتور"],
   vip: ["ویژه"], unvip: ["حذف_ویژه"], viplist: ["لیست_ویژه"],
@@ -360,7 +360,7 @@ function commandOf(text = "", entities = []) {
   ]);
 
   // A command with arguments must use an explicit / or . prefix.
-  if (args && ((!m[1] && !leadingTarget && !(trailingTarget && ["mute", "ban"].includes(name))) || !argumentCommands.has(name))) return null;
+  if (args && ((!m[1] && !leadingTarget && !(trailingTarget && ["mute", "ban", "unmute", "unban"].includes(name))) || !argumentCommands.has(name))) return null;
 
   // Ban also accepts a target mention after the command, e.g. /بن @username.
 
@@ -2377,6 +2377,15 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
         await audit(env,chatId,"کاربر "+u.id+" بن شد.");
         return reply("⛔ "+mention(u)+" بن شد.",{parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"↩️ آنبن",callback_data:"b:unban:"+u.id}]]}});
       } catch(e) { return reply("بن ناموفق بود؛ دسترسی Ban Users را بررسی کن. "+String(e?.message||"").slice(0,140)); }
+    }
+    case "unban": {
+      if (!u) return reply("کاربر را منشن کن یا روی پیامش ریپلای بزن. مثال: آنبن @username");
+      try {
+        await tg(env,"unbanChatMember",{chat_id:chatId,user_id:u.id,only_if_banned:true});
+        await trackModeration(env,chatId,u,"ban",false,"رفع بن دستی",null);
+        await audit(env,chatId,"بن کاربر "+u.id+" برداشته شد.");
+        return reply("↩️ بن "+mention(u)+" برداشته شد.",{parse_mode:"HTML"});
+      } catch(e) { return reply("رفع بن ناموفق بود؛ دسترسی Ban Users را بررسی کن. "+String(e?.message||"").slice(0,140)); }
     }
         case "unmute": {
       if (!u) return reply( "روی پیام کاربر ریپلای کن.");
