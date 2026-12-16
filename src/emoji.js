@@ -282,7 +282,8 @@ export function applyCustomEmojiPayload(method, payload = {}) {
     }
   }
   // Callback popups are plain Bot API text: never convert them to HTML/custom emoji.
-  if (method === "answerCallbackQuery") return payload;
+  if (method === "answerCallbackQuery") return applyRtlToPayload(payload);
+  payload = applyRtlToPayload(payload);
   if (payload.entities || payload.caption_entities) return payload;
   if (payload.parse_mode && payload.parse_mode !== "HTML") return payload;
   const map = registry();
