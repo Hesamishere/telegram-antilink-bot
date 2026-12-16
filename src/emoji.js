@@ -148,68 +148,75 @@ const COMMON_EMOJI = new Set(
 function colorizeInlineKeyboard(payload) {
   const rows = payload?.reply_markup?.inline_keyboard;
   if (!Array.isArray(rows)) return payload;
-  const destructiveCallback = /(?:^|:)(?:delete|remove|cancel)(?::|$)/i;
-  const destructiveLabel = /^(?:حذف|پاکسازی|لغو)(?:\\s|‌|$)|حذف لینک قوانین|قطع\\s*اتصال|خاموش‌کردن\\s*عضویت/u;
+
   const allButtons = rows.flat().filter(button => button && typeof button === "object");
-  const hasGameButtons = allButtons.some(button =>
-    /^p:game:/i.test(String(button.callback_data || "")) ||
-    /^(?:🎡\\s*)?(?:Spin|Arena|Casino)$/i.test(String(button.text || "").trim())
+  const buttonText = button => String(button.text || "").replace(/^‹\\s*/, "").trim();
+  const callbackOf = button => String(button.callback_data || "");
+  const isBack = button => /بازگشت/u.test(buttonText(button)) || callbackOf(button) === "p:home";
+  const isClose = button => callbackOf(button) === "p:close" ||
+    callbackOf(button) === "menu:close" ||
+    /بستن(?:\\s|‌)*پنل/u.test(buttonText(button)) || /^بستن$/u.test(buttonText(button));
+  const isGame = button => {
+    const callback = callbackOf(button);
+    const label = buttonText(button);
+    return /^p:game:/i.test(callback) ||
+      /^(?:🎡\\s*)?(?:Spin|Arena|Casino)$/i.test(label) ||
+      /^(?:کوییز|حدس کلمه|مجموع تاس|تاس زوج و فرد|بازی سکوت|اسلات|کازینو)$/u.test(label);
+  };
+  const hasGames = allButtons.some(isGame);
+  const hasBack = allButtons.some(isBack);
+  const hasStatus = allButtons.some(button =>
+    /(?:فعال|روشن|غیرفعال|خاموش)(?:\\s|‌|$)/u.test(buttonText(button)) ||
+    /(?:^|[:_])(?:on|off|enable|disable|enabled|disabled|active|inactive)(?:$|[:_])/i.test(callbackOf(button))
   );
-  const hasBackButton = allButtons.some(button => /بازگشت/u.test(String(button.text || "")) ||
-    String(button.callback_data || "") === "p:home");
-  const hasStatusButtons = allButtons.some(button =>
-    /(?:فعال|روشن|غیرفعال|خاموش)(?:\\s|‌|$)/u.test(String(button.text || "")) ||
-    /^p:toggle:/i.test(String(button.callback_data || ""))
-  );
+  const destructiveCallback = /(?:^|:)(?:delete|remove|cancel)(?::|$)|(?:^|:)delete$/i;
+  const destructiveLabel = /^(?:حذف|پاکسازی|لغو)(?:\\s|‌|$)|حذف لینک قوانین|قطع\\s*اتصال|خاموش‌کردن\\s*عضویت/u;
+
   return {
     ...payload,
     reply_markup: {
       ...payload.reply_markup,
       inline_keyboard: rows.map(row => row.map(button => {
         if (!button || typeof button !== "object" ||
-            String(button.callback_data || "").startsWith("sudo:emoji:pick:")) return button;
-        const callback = String(button.callback_data || "");
-        const label = String(button.text || "");
-        const withBackSign = /بازگشت/u.test(label) && !/^[‹<]/u.test(label.trim())
-          ? { ...button, text: "‹ " + label } : button;
-        // Semantic panel colors: close/details are neutral, navigation is purple,
-        // enabled states are green, disabled states are red, games are purple.
-        const withoutStyle = (value) => {
+            callbackOf(button).startsWith("sudo:emoji:pick:")) return button;
+        if (button.url) return button;
+
+        const callback = callbackOf(button);
+        const label = buttonText(button);
+        const withBackSign = isBack(button) && !/^[‹<]/u.test(String(button.text || "").trim())
+          ? { ...button, text: "‹ " + button.text } : button;
+        const withoutStyle = value => {
           const { style, ...rest } = value;
           return rest;
         };
-        if (button.url) return button;
-        if (callback === "p:close" || callback === "menu:close" ||
-            /بستن(?:\\s|‌)*پنل/u.test(label) || /^بستن$/u.test(label)) {
-          // Keep close and back visually opposite, with context-specific close colors.
-          if (!hasGameButtons && hasBackButton && hasStatusButtons) {
-            return { ...withoutStyle(withBackSign), style: "danger" };
-          }
-          return withoutStyle(withBackSign);
+
+        // Close stays neutral on game pages; on status-heavy management pages
+        // it becomes red, contrasting with the purple back-to-dashboard action.
+        if (isClose(button)) {
+          return !hasGames && hasBack && hasStatus
+            ? { ...withoutStyle(withBackSign), style: "danger" }
+            : withoutStyle(withBackSign);
         }
-        if (/بازگشت/u.test(label) || callback === "p:home") {
-          return { ...withBackSign, style: "primary" };
-        }
-        // Folder/detail-entry buttons are neutral, not action/status buttons.
+        if (isBack(button)) return { ...withBackSign, style: "primary" };
+
+        // Game launch choices are purple, while folders and detail navigation stay neutral.
+        if (isGame(button)) return { ...withBackSign, style: "primary" };
         if (callback.startsWith("p:folder:") ||
             /(?:^|:)(?:details?|settings|manage|open|info)(?:$|:)/i.test(callback)) {
           return withoutStyle(withBackSign);
         }
-        const state = /(?:^|[:_])(on|enable|enabled|active)(?:$|[:_])/i.test(callback) ||
-          /(?:فعال|روشن)(?:\s|‌|$)/u.test(label) ? "enabled" :
-          /(?:^|[:_])(off|disable|disabled|inactive)(?:$|[:_])/i.test(callback) ||
-          /(?:غیرفعال|خاموش)(?:\s|‌|$)/u.test(label) ? "disabled" : null;
+
+        const state = /(?:^|[:_])(?:on|enable|enabled|active)(?:$|[:_])/i.test(callback) ||
+          /(?:فعال|روشن)(?:\\s|‌|$)/u.test(label) ? "enabled" :
+          /(?:^|[:_])(?:off|disable|disabled|inactive)(?:$|[:_])/i.test(callback) ||
+          /(?:غیرفعال|خاموش)(?:\\s|‌|$)/u.test(label) ? "disabled" : null;
         if (state === "enabled") return { ...withBackSign, style: "success" };
         if (state === "disabled") return { ...withBackSign, style: "danger" };
-        if (/^p:game:/i.test(callback) || /^(?:🎡\s*)?(?:Spin|Arena)$/i.test(label)) {
-          return { ...withBackSign, style: "primary" };
-        }
-        // Destructive actions stay red; ordinary detail/open buttons stay unstyled.
+
         if (destructiveCallback.test(callback) || destructiveLabel.test(label)) {
           return { ...withBackSign, style: "danger" };
         }
-        if (button.style) return button;
-        return withBackSign;
+        return withoutStyle(withBackSign);
       }))
     }
   };
