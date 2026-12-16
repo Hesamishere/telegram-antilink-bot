@@ -277,10 +277,11 @@ function applyRtlToPayload(payload) {
     next[field] = result.text;
     const entitiesField = field === "caption" ? "caption_entities" : field === "text" ? "entities" : null;
     if (entitiesField && Array.isArray(next[entitiesField])) {
-      next[entitiesField] = next[entitiesField].map((entity) => ({
-        ...entity,
-        offset: result.mapOffset(entity.offset),
-      }));
+      next[entitiesField] = next[entitiesField].map((entity) => {
+        const start = result.mapOffset(entity.offset);
+        const end = result.mapOffset(entity.offset + entity.length);
+        return { ...entity, offset: start, length: end - start };
+      });
     }
   }
   if (next.reply_markup?.inline_keyboard) {
