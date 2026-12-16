@@ -234,11 +234,43 @@ function cleanInlineKeyboardLabels(payload) {
 }
 // Convert registered fallback glyphs in message text/captions to Telegram HTML.
 // Inline-keyboard labels and sendDice emoji parameters are intentionally untouched.
+const RTL_MARK = "\\u200F";
+const ARABIC_SCRIPT_RE = /[\\u0600-\\u06FF\\u0750-\\u077F\\u08A0-\\u08FF]/u;
+
+// Force Persian/Arabic lines to use RTL paragraph direction. A mark at both
+// edges keeps leading/trailing emoji and punctuation from jumping across text.
+function withRtlDirection(value) {
+  if (typeof value !== "string" || !ARABIC_SCRIPT_RE.test(value)) return value;
+  return value.split("\\n").map((line) => {
+    if (!ARABIC_SCRIPT_RE.test(line)) return line;
+    const clean = line.replace(/^\\u200F+|\\u200F+$/gu, "");
+    return RTL_MARK + clean + RTL_MARK;
+  }).join("\\n");
+}
+
+function applyRtlToPayload(payload) {
+  const next = { ...payload };
+  for (const field of ["text", "caption", "question", "description"]) {
+    if (typeof next[field] === "string") next[field] = withRtlDirection(next[field]);
+  }
+  if (next.reply_markup?.inline_keyboard) {
+    next.reply_markup = {
+      ...next.reply_markup,
+      inline_keyboard: next.reply_markup.inline_keyboard.map((row) =>
+        row.map((button) => typeof button.text === "string"
+          ? { ...button, text: withRtlDirection(button.text) }
+          : button)
+      ),
+    };
+  }
+  return next;
+}
+
 export function applyCustomEmojiPayload(method, payload = {}) {
   if (!payload || typeof payload !== "object") return payload;
   payload = injectSudoPanelButton(payload);
   payload = colorizeInlineKeyboard(payload);
-  payload = cleanInlineKeyboardLabels(payload);
+  payload = cleanInlineKeyboardLabels(payload);\n  payload = applyRtlToPayload(payload);
   if (method === "answerCallbackQuery" && typeof payload.text === "string") {
     const text = payload.text.trim();
     if (text && !/^[✅⚠️🔒🎉⏳🔕🗑️🚫⚡🏁]/u.test(text)) {
