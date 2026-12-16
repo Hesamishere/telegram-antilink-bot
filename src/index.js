@@ -2934,7 +2934,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       });
       const latency = Date.now() - startedAt;
       const quality = latency < 200 ? "عالی" : latency < 500 ? "خوب" : latency < 1000 ? "متوسط" : "بالا";
-      const meter = latency < 200 ? "🟢" : latency < 500 ? "🟡" : latency < 1000 ? "🟠" : "🔴";
+      const meter = "🔥";
       return tg(env, "editMessageText", {
         chat_id: chatId,
         message_id: sent.message_id,
