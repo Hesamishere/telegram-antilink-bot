@@ -38,3 +38,24 @@ const popup = applyCustomEmojiPayload("answerCallbackQuery", {
 });
 assert.equal(popup.text, "✅ تنظیم ذخیره شد.");
 assert.equal(popup.parse_mode, undefined);
+
+const rtlMark = "\\u200F";
+const rtlMessage = applyCustomEmojiPayload("sendMessage", {
+  chat_id: 1,
+  text: "🎉 نتیجه بازی عالی شد!\\n👤 بازیکن: Hesam"
+});
+assert.equal(rtlMessage.text.split("\\n")[0], rtlMark + "🎉 نتیجه بازی عالی شد!" + rtlMark);
+assert.equal(rtlMessage.text.split("\\n")[1], rtlMark + "👤 بازیکن: Hesam" + rtlMark);
+
+const rtlButtons = applyCustomEmojiPayload("editMessageText", {
+  text: "پنل مدیریت",
+  reply_markup: { inline_keyboard: [[{ text: "⚙️ تنظیمات گروه", callback_data: "settings" }]] }
+});
+assert.ok(rtlButtons.text.startsWith(rtlMark));
+assert.ok(rtlButtons.reply_markup.inline_keyboard[0][0].text.startsWith(rtlMark));
+
+const rtlPopup = applyCustomEmojiPayload("answerCallbackQuery", {
+  callback_query_id: "2",
+  text: "تنظیم ذخیره شد."
+});
+assert.ok(rtlPopup.text.startsWith(rtlMark));
