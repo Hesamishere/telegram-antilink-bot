@@ -2722,7 +2722,8 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       }
       try { await tg(env,"deleteMessage",{chat_id:chatId,message_id:msg.message_id}); } catch {}
       await audit(env,chatId,"پاکسازی پیام‌های اخیر؛ "+deleted+" پیام حذف شد.");
-      return;
+      if (deleted > 0) return reply("🧹 با موفقیت <b>"+faNumber(deleted)+"</b> پیام حذف شد.");
+      return reply("⚠️ هیچ پیامی حذف نشد. ممکن است پیام‌ها قدیمی باشند یا ربات دسترسی حذف نداشته باشد.");
     }
     case "joke": {
       const fa = [
