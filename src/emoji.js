@@ -206,7 +206,8 @@ function colorizeInlineKeyboard(payload) {
         if (destructiveCallback.test(callback) || destructiveLabel.test(label)) {
           return { ...withBackSign, style: "danger" };
         }
-        return withoutStyle(withBackSign);
+        // Preserve intentional colors on ordinary options; don't flatten a whole panel.
+        return withBackSign;
       }))
     }
   };
