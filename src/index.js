@@ -345,6 +345,11 @@ function commandOf(text = "", entities = []) {
   const name = COMMAND_LOOKUP.get(token);
   if (!name) return null;
   const args = (m[3] || "").trim();
+  // Also accept a target mention after the command: "میوت @username".
+  const trailingTarget = !!args && (
+    /^@[a-z0-9_]{5,32}(?:\\s|$)/iu.test(args) ||
+    (entities || []).some(e => ["mention", "text_mention"].includes(e.type) && Number(e.offset) > 0)
+  );
 
   // Commands that legitimately accept arguments. All other commands must be the entire message.
   const argumentCommands = new Set([
@@ -355,7 +360,7 @@ function commandOf(text = "", entities = []) {
   ]);
 
   // A command with arguments must use an explicit / or . prefix.
-  if (args && ((!m[1] && !leadingTarget) || !argumentCommands.has(name))) return null;
+  if (args && ((!m[1] && !leadingTarget && !(trailingTarget && ["mute", "ban"].includes(name))) || !argumentCommands.has(name))) return null;
 
   // Ban also accepts a target mention after the command, e.g. /بن @username.
 
@@ -2191,7 +2196,9 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
     const mentionEntity = (msg.entities || []).find(e => e.type === "mention" || e.type === "text_mention");
     if (mentionEntity) {
       const mentionedText = msg.text.slice(mentionEntity.offset, mentionEntity.offset + mentionEntity.length);
-      if (cleanArgs.startsWith(mentionedText)) cleanArgs = cleanArgs.slice(mentionedText.length).trim();
+      if (mentionedText) cleanArgs = cleanArgs.replace(mentionedText, "").trim();
+    } else {
+      cleanArgs = cleanArgs.replace(/@([a-z0-9_]{5,32})/iu, "").trim();
     }
   }
   const args = cleanArgs ? cleanArgs.split(/\s+/) : [];
