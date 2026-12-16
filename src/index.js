@@ -315,7 +315,7 @@ function commandOf(text = "", entities = []) {
   let raw = String(text).trim().replaceAll("ي", "ی").replaceAll("ك", "ک");
   // Accept either a typed @username or a Telegram text_mention before the command.
   const leadingTextMention = (entities || []).find(e => e.type === "text_mention" && Number(e.offset) === 0 && raw.slice(Number(e.length)).trim());
-  const leadingUsername = /^@[a-z0-9_]{5,32}[ \\t]+/iu.test(raw);
+  const leadingUsername = /^@[a-z0-9_]{5,32}\s+/iu.test(raw);
   const leadingTarget = !!leadingTextMention || leadingUsername;
   if (leadingTextMention) raw = raw.slice(Number(leadingTextMention.length)).trimStart();
   else if (leadingUsername) raw = raw.replace(/^@[a-z0-9_]{5,32}[ \\t]+/iu, "").trimStart();
@@ -2356,7 +2356,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       });
       await trackModeration(env,chatId,u,"mute",true,"سکوت دستی",until||null);
       await audit(env,chatId,"کاربر "+u.id+" میوت شد؛ مدت: "+(duration ? (args.join(" ") || "۳۰ دقیقه") : "دائمی"));
-      return reply(duration ? `${mention(u)} برای ${args[0] || "۳۰ دقیقه"} میوت شد.` : `${mention(u)} دائمی میوت شد.`, { parse_mode: "HTML" });
+      return reply(duration ? `${mention(u)} برای ${args.join(" ") || "۳۰ دقیقه"} میوت شد.` : `${mention(u)} دائمی میوت شد.`, { parse_mode: "HTML" });
     }
     case "ban": {
       if (!u) return reply("کاربر را منشن کن یا روی پیامش ریپلای بزن. مثال: @username بن");
