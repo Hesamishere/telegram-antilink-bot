@@ -1144,6 +1144,22 @@ async function handleFeatureCallback(env,update,webhookUrl) {
         users=await tg(env,"getChatAdministrators",{chat_id:chatId});
         users=(users||[]).map(x=>x.user).filter(u=>u&&!u.is_bot);
       } else {
+        // Seed the cache from the member who clicked and the administrators.
+        // Telegram does not expose a full member-list API for groups.
+        const clicker=q.from;
+        if(clicker?.id&&!clicker.is_bot) {
+          await env.DB.prepare("INSERT INTO group_users(chat_id,user_id,username,first_name,last_name,updated_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(chat_id,user_id) DO UPDATE SET username=excluded.username,first_name=excluded.first_name,last_name=excluded.last_name,updated_at=CURRENT_TIMESTAMP")
+            .bind(String(chatId),String(clicker.id),clicker.username||null,clicker.first_name||"",clicker.last_name||"").run();
+        }
+        try {
+          const admins=await tg(env,"getChatAdministrators",{chat_id:chatId});
+          for(const item of admins||[]) {
+            const u=item.user;
+            if(!u?.id||u.is_bot) continue;
+            await env.DB.prepare("INSERT INTO group_users(chat_id,user_id,username,first_name,last_name,updated_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(chat_id,user_id) DO UPDATE SET username=excluded.username,first_name=excluded.first_name,last_name=excluded.last_name,updated_at=CURRENT_TIMESTAMP")
+              .bind(String(chatId),String(u.id),u.username||null,u.first_name||"",u.last_name||"").run();
+          }
+        } catch(e) { console.log("mention admin seed error",e?.message||String(e)); }
         const rows=await env.DB.prepare("SELECT user_id,first_name,last_name,username FROM group_users WHERE chat_id=? ORDER BY updated_at DESC LIMIT 1000").bind(String(chatId)).all();
         users=(rows.results||[]).filter(u=>/^\\d{5,20}$/.test(String(u.user_id))).map(u=>({id:u.user_id,first_name:u.first_name,last_name:u.last_name,username:u.username}));
       }
