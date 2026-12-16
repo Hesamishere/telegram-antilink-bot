@@ -312,10 +312,10 @@ const MARKET_ALIASES = [
   { re: /^(?:قیمت[ ]+)?(?:دلار استرالیا|aud)$/iu, currency: "aud" },
 ];
 function commandOf(text = "", entities = []) {
-  let raw = String(text).normalize("NFKC").replace(/[\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069\\ufeff]/gu, "").trim().replaceAll("ي", "ی").replaceAll("ك", "ک");
+  let raw = String(text).normalize("NFKC").replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/gu, "").trim().replaceAll("ي", "ی").replaceAll("ك", "ک");
   // Accept a typed username or a Telegram text_mention before an unprefixed command.
   const leadingTextMention = (entities || []).find(e => e.type === "text_mention" && Number(e.offset) === 0 && raw.slice(Number(e.length)).trim());
-  const leadingUsername = raw.match(/^@([a-z0-9_]{5,32})\\s+/iu);
+  const leadingUsername = raw.match(/^@([a-z0-9_]{5,32})\s+/iu);
   const leadingTarget = !!leadingTextMention || !!leadingUsername;
   if (leadingTextMention) raw = raw.slice(Number(leadingTextMention.length)).trimStart();
   else if (leadingUsername) raw = raw.slice(leadingUsername[0].length).trimStart();
@@ -326,7 +326,7 @@ function commandOf(text = "", entities = []) {
     if (args && !prefixed) return null;
     return { name: "settimer", args, token: "set timer" };
   }
-  const clearMutes = raw.match(/^(?:[/.])?(?:حذف|پاکسازی)[ _]+سکوت(?:@\\w+)?$/iu);
+  const clearMutes = raw.match(/^(?:[/.])?(?:حذف|پاکسازی)[ _]+سکوت(?:@\w+)?$/iu);
   if (clearMutes) return { name: "clearmutes", args: "", token: "حذف_سکوت" };
   const cancelGame = raw.match(/^(?:[/.])?لغو[ _]+بازی(?:@\w+)?$/iu);
   if (cancelGame) return { name: "cancelgame", args: "", token: "لغو_بازی" };
@@ -349,7 +349,7 @@ function commandOf(text = "", entities = []) {
   const args = (m[3] || "").trim();
   // Also accept a target mention after the command: "میوت @username".
   const trailingTarget = !!args && (
-    /^@[a-z0-9_]{5,32}(?:\\s|$)/iu.test(args) ||
+    /^@[a-z0-9_]{5,32}(?:\s|$)/iu.test(args) ||
     (entities || []).some(e => ["mention", "text_mention"].includes(e.type) && Number(e.offset) > 0)
   );
 
@@ -2065,7 +2065,7 @@ function mentionedUsername(msg) {
   // Prefer Telegram's UTF-16 entity offsets; fall back to a leading username
   // if client-side RTL marks or formatting caused the entity to be absent.
   const fromEntity = entity ? text.slice(Number(entity.offset), Number(entity.offset) + Number(entity.length)) : "";
-  const candidate = fromEntity || text.replace(/[\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069\\ufeff]/gu, "").match(/^@([a-z0-9_]{5,32})\\b/iu)?.[0] || "";
+  const candidate = fromEntity || text.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/gu, "").match(/^@([a-z0-9_]{5,32})\b/iu)?.[0] || "";
   return candidate.replace(/^@/, "").toLowerCase() || null;
 }
 async function rememberGroupUser(env, msg) {
@@ -3533,7 +3533,7 @@ async function inspectPhotoWithAI(env,msg,chatId) {
     // Retry both explicit refusals and free-form image descriptions that ignore the required schema.
     // A natural-language description is not a classification and must never be treated as SAFE.
     let formatRetried=false;
-    const hasStructuredOutput=/(?:\\b(?:label|category|confidence|classification)\\s*[:*]|"label"\\s*:|"category"\\s*:)/i.test(raw);
+    const hasStructuredOutput=/(?:\b(?:label|category|confidence|classification)\s*[:*]|"label"\s*:|"category"\s*:)/i.test(raw);
     if(isModelRefusal(raw) || !hasStructuredOutput) {
       formatRetried=true;
       console.log("nsfw model returned refusal or unstructured output on frame "+(index+1)+"; retrying with concise moderation prompt");
