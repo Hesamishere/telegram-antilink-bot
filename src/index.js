@@ -49,11 +49,14 @@ function userPermissionState(member, chat) {
   return Object.fromEntries(USER_PERMISSION_ITEMS.map(([key]) => [key, source[key] !== false]));
 }
 function userPermissionKeyboard(userId, state) {
-  const rows = USER_PERMISSION_ITEMS.map(([key,label]) => [{
-    text: (state[key] ? "🟢 " : "🔴 ") + label + (state[key] ? " · روشن" : " · خاموش"),
-    callback_data: "usr:" + userId + ":" + key,
-    style: state[key] ? "success" : "danger"
-  }]);
+  const rows = [];
+  for (let i=0; i<USER_PERMISSION_ITEMS.length; i+=2) {
+    rows.push(USER_PERMISSION_ITEMS.slice(i,i+2).map(([key,label]) => ({
+      text: (state[key] ? "🟢 " : "🔴 ") + label,
+      callback_data: "usr:" + userId + ":" + key,
+      style: state[key] ? "success" : "danger"
+    })));
+  }
   rows.push([{text:"✖️ بستن پنل",callback_data:"usr:close",style:"danger"}]);
   return {inline_keyboard:rows};
 }
@@ -997,8 +1000,7 @@ return "📚 <b>راهنمای دستورات ربات</b>\n"
 +"/report — گزارش تخلف\n"
 +"/pin ، /unpin — سنجاق یا برداشتن سنجاق\n"
 +"/purge — پاک‌سازی پیام‌ها\n"
-+"/stats — آمار گروه\n"+"/schedule — زمان‌بندی پیام\n"
-+"/setchannel — اتصال کانال\n"
++"/stats — آمار گروه\n"+"/schedule — زمان‌بندی پیام\n"+"/setchannel — اتصال کانال\n"
 +"/setlog — تنظیم کانال گزارش\n"
 +"/post — انتشار پیام در کانال متصل؛ ریپلای یا متن\n"
 +"/html — خروجی HTML پیام؛ ریپلای به پیام\n"
@@ -1996,7 +1998,6 @@ async function runScheduled(env) {
     try { await tg(env,"banChatMember",{chat_id:item.chat_id,user_id:item.user_id,until_date:now+60}); await tg(env,"unbanChatMember",{chat_id:item.chat_id,user_id:item.user_id,only_if_banned:true}); } catch {}
     await env.DB.prepare("DELETE FROM captcha_pending WHERE token=?").bind(item.token).run();
   }}
-
 
 async function makeGroupInvite(env,chatId,cfg,rotate=false) {
   if(cfg.invite_link&&!rotate) return cfg.invite_link;
@@ -2997,8 +2998,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       if(args.length<4||args.slice(0,4).some(x=>!/^[0-9]+$/.test(x))) return reply("استفاده: تنظیم_اخطار 3 10 5 60\n۳ اخطار = ۱۰ دقیقه سکوت، ۵ اخطار = ۶۰ دقیقه سکوت.");      const vals=args.slice(0,4).map(Number), muteAt=vals[0],muteMinutes=vals[1],longAt=vals[2],longMinutes=vals[3];
       if(muteAt<1||longAt<=muteAt||longAt>20||muteMinutes<1||muteMinutes>1440||longMinutes<1||longMinutes>10080) return reply("مقادیر نامعتبر است.");
       cfg.warnMuteAt=muteAt;cfg.warnMuteMinutes=muteMinutes;cfg.warnLongAt=longAt;cfg.warnLongMinutes=longMinutes;
-      await saveConfig(env,chatId,cfg);return reply("قانون اخطارها ذخیره شد.");
-    }
+      await saveConfig(env,chatId,cfg);return reply("قانون اخطارها ذخیره شد.");    }
 
     case "arena": {
       if (!(await adminOnly(env, msg))) return reply("⛔ فقط ادمین‌های همین گروه می‌توانند Arena بسازند.");
@@ -3998,7 +3998,6 @@ async function welcome(env,msg) {
     if(cfg.welcome_photo) await tg(env,"sendPhoto",{chat_id:msg.chat.id,photo:cfg.welcome_photo,caption:text.slice(0,1024),...extra}); else await send(env,msg.chat.id,text,extra);
   }
 }
-
 function privateMenuKeyboard(userId,botUsername=null){const rows=[[{text:"📖 راهنمای کامل ربات",callback_data:"menu:help"}],[{text:"🛠 مدیریت گروه‌ها",callback_data:"menu:managegroups"}]];if(botUsername)rows.push([{text:"🟣 افزودن ربات به گروه",url:"https://t.me/"+botUsername+"?startgroup=true",style:"primary"}]);if(isSuperuser(userId))rows.push([{text:"👥 فهرست گروه‌های شناخته‌شده",callback_data:"menu:groups"},{text:"📢 انتشار پست",callback_data:"menu:post"}],[{text:"📊 داشبورد مصرف و آمار",callback_data:"sudo:stats"}],);return{inline_keyboard:rows};}
 const REQUIRED_CHANNEL_ID = "-1003208880881";
 
