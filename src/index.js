@@ -703,12 +703,12 @@ function panelKeyboard(cfg, section=null, feature=null, isSudo=false) {
   }
   if(section && PANEL_CATEGORIES[section]) {
     if(section==="games") return {inline_keyboard:[
-      [{text:"🎡 Spin",callback_data:"p:game:spin"},{text:"⚔️ Arena",callback_data:"p:game:arena"}],
-      [{text:"🧩 کوییز",callback_data:"p:game:quiz"},{text:"🔤 حدس کلمه",callback_data:"p:game:word"}],
-      [{text:"🎯 مجموع تاس",callback_data:"p:game:sumdice"},{text:"⚖️ تاس زوج و فرد",callback_data:"p:game:oddeven"}],
-      [{text:"⏳ بازی سکوت",callback_data:"p:game:timer"},{text:"🎰 اسلات",callback_data:"p:game:casino"}],
+      [{text:"🎡 Spin",callback_data:"p:game:spin",style:"primary"},{text:"⚔️ Arena",callback_data:"p:game:arena",style:"primary"}],
+      [{text:"🧩 کوییز",callback_data:"p:game:quiz",style:"primary"},{text:"🔤 حدس کلمه",callback_data:"p:game:word",style:"primary"}],
+      [{text:"🎯 مجموع تاس",callback_data:"p:game:sumdice",style:"primary"},{text:"⚖️ تاس زوج و فرد",callback_data:"p:game:oddeven",style:"primary"}],
+      [{text:"⏳ بازی سکوت",callback_data:"p:game:timer",style:"primary"},{text:"🎰 اسلات",callback_data:"p:game:casino",style:"primary"}],
       [{text:"⬅️ بازگشت به داشبورد",callback_data:"p:home"}],
-      [{text:"✖️ بستن پنل",callback_data:"p:close"}]
+      [{text:"✖️ بستن پنل",callback_data:"p:close",style:"danger"}]
     ]};
     const cat=PANEL_CATEGORIES[section], rows=[];
     const visibleItems=section==="tools"&&!isSudo?cat.items.filter(([,key])=>!["dump","size"].includes(key)):cat.items;
@@ -719,7 +719,7 @@ function panelKeyboard(cfg, section=null, feature=null, isSudo=false) {
       }));
     }
     rows.push([{text:"⬅️ بازگشت به داشبورد",callback_data:"p:home"}]);
-    rows.push([{text:"✖️ بستن پنل",callback_data:"p:close"}]);
+    rows.push([{text:"✖️ بستن پنل",callback_data:"p:close",style:"danger"}]);
     return {inline_keyboard:rows};
   }
   const rows=[
@@ -728,7 +728,7 @@ function panelKeyboard(cfg, section=null, feature=null, isSudo=false) {
     [{text:"🧠 بررسی هوشمند مدیا",callback_data:"p:folder:smart"},{text:"📊 گزارش و آمار",callback_data:"p:folder:reports"}],
     [{text:"🧰 ابزارهای مدیریتی",callback_data:"p:folder:tools"}],
     [{text:"🎮 بازی‌ها و سرگرمی",callback_data:"p:folder:games"}],
-    [{text:"✖️ بستن پنل",callback_data:"p:close"}]
+    [{text:"✖️ بستن پنل",callback_data:"p:close",style:"danger"}]
   ];
   return {inline_keyboard:rows};
 }
