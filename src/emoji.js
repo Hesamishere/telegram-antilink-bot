@@ -161,8 +161,12 @@ function colorizeInlineKeyboard(payload) {
         const label = String(button.text || "");
         const withBackSign = /بازگشت/u.test(label) && !/^[‹<]/u.test(label.trim())
           ? { ...button, text: "‹ " + label } : button;
-        // Close/dismiss actions are neutral: remove any explicit color too.
-        if (/بستن/u.test(label) || /^(?:menu|p):close$/u.test(callback)) {
+        // Panel-close buttons are destructive-looking actions and stay red.
+        if (callback === "p:close" || /بستن پنل/u.test(label)) {
+          return { ...withBackSign, style: "danger" };
+        }
+        // Other generic close/dismiss actions remain neutral.
+        if (/بستن/u.test(label) || callback === "menu:close") {
           const { style, ...neutralButton } = withBackSign;
           return neutralButton;
         }
