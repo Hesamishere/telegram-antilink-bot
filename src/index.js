@@ -348,7 +348,7 @@ function commandOf(text = "", entities = []) {
 
   // Commands that legitimately accept arguments. All other commands must be the entire message.
   const argumentCommands = new Set([
-    "mute", "settimer", "tag", "setwelcome", "setchannel", "setjoin", "antilink", "antiswear",
+    "mute", "ban", "settimer", "tag", "setwelcome", "setchannel", "setjoin", "antilink", "antiswear",
     "welcome", "dump", "groupinfo", "sumdice", "quiz", "word", "nsfw", "setlog",
     "setwelcomephoto", "allowdomain", "removedomain", "setrules", "schedule",
     "warnsettings", "spin", "dice", "arena", "price", "market", "currency", "casino"
@@ -357,8 +357,7 @@ function commandOf(text = "", entities = []) {
   // A command with arguments must use an explicit / or . prefix.
   if (args && ((!m[1] && !leadingTarget) || !argumentCommands.has(name))) return null;
 
-  // Ban remains standalone; its target can be a reply or a leading @mention.
-  if (name === "ban" && args) return null;
+  // Ban also accepts a target mention after the command, e.g. /بن @username.
 
   let normalizedArgs = args;
   normalizedArgs = normalizedArgs.replace(/^روشن\b/u, "on").replace(/^خاموش\b/u, "off");
