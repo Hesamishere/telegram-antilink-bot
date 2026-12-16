@@ -2078,7 +2078,7 @@ async function requireAdmin(env, msg) {
   if (msg.from && isSuperuser(msg.from.id)) return true;
   try {
     if (await adminOnly(env, msg)) return true;
-    await send(env, msg.chat.id, "فقط ادمین‌ها.");
+    await send(env, msg.chat.id, "فقط ادمین‌ها.", { reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true } });
   } catch {
     await send(env, msg.chat.id, "نتونستم دسترسی ادمین رو بررسی کنم. دسترسی ربات رو چک کن.");
   }
@@ -2624,13 +2624,13 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
             chat_id: chatId, photo: photo.file_id, caption: details,
             parse_mode: "HTML",
             ...(banMarkup ? {reply_markup:banMarkup} : {}),
-            reply_parameters: { message_id: (msg.reply_to_message?.message_id || msg.message_id), allow_sending_without_reply: true }
+            reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true }
           });
         }
       } catch (e) {
         console.log("id profile photo error", e?.message || String(e));
       }
-      return send(env, chatId, details, { parse_mode: "HTML", ...(banMarkup ? {reply_markup:banMarkup} : {}), reply_parameters: { message_id: (msg.reply_to_message?.message_id || msg.message_id), allow_sending_without_reply: true } });
+      return send(env, chatId, details, { parse_mode: "HTML", ...(banMarkup ? {reply_markup:banMarkup} : {}), reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true } });
     }
 
     case "link":
