@@ -294,13 +294,13 @@ const COMMAND_ALIASES = {
   ping: ["پینگ"], price: ["قیمت"], dollar: ["دلار"], currency: ["ارز"],
   warn: ["اخطار"], warnings: ["اخطارها"], resetwarn: ["پاک_اخطار"],
   dump: ["دامپ","خروجی_پیام‌ها"], html: ["خروجی_اچ‌تی‌ام‌ال"], size: ["سایز","حجم"],
-  id: ["شناسه","آیدی","ایدی"], user: ["کاربر"],
+  id: ["شناسه","آیدی","ایدی"], user: ["کاربر"], mention: ["منشن"],
   spin: ["چرخش","اسپین"], arena: ["آرنا","میدان"], panel: ["پنل","تنظیمات"], stats: ["آمار"], antispam: ["ضداسپم"], antiraid: ["ضدریل"], captcha: ["کپچا"], setlog: ["تنظیم_گزارش"], setrules: ["تنظیم_قوانین"], schedule: ["زمانبندی","زمان‌بندی"], locks: ["قفل‌ها"], warnsettings: ["تنظیم_اخطار"], setwelcomephoto: ["تنظیم_عکس_خوشامد"], link: ["لینک","لینک_گروه"], newlink: ["لینک_جدید"], admins: ["ادمین‌ها","مدیران"], members: ["اعضا","تعداد_اعضا"], rules: ["قوانین"], report: ["گزارش"], pin: ["سنجاق"], unpin: ["برداشتن_سنجاق"], purge: ["پاکسازی","حذف"], coin: ["سکه","شیر_یا_خط"], dice: ["تاس"], sumdice: ["مجموع_تاس","مجموع تاس"], cancelgame: ["لغو_بازی","لغوبازی"], "8ball": ["هشت_توپ"], leaderboard: ["برترین‌ها","فعال‌ترین‌ها"], quiz: ["سوال","مسابقه"], word: ["کلمه"], events: ["ایونت‌ها","روزشمار"]
 };
 const COMMANDS = new Set([
   "start","help","commands","post","publish","cancel","setbotadmin","unsetbotadmin","groups","mute","unmute","clearmutes","lock","unlock","locksticker","unlocksticker","lockgif","unlockgif","filtersticker","unfiltersticker","filtergif","unfiltergif","tag","untag","ban","unban","joke","bio","vip","unvip",
   "viplist","setwelcome","setchannel","setjoin","antilink","antiswear","welcome",
-  "ping","price","dollar","market","currency","warn","warnings","resetwarn","id","casino","spin","panel","stats","antispam","antiraid","captcha","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","sumdice","cancelgame","8ball","leaderboard","quiz","word","arena","dump","html","size" ,"events","user"
+  "ping","price","dollar","market","currency","warn","warnings","resetwarn","id","casino","spin","panel","stats","antispam","antiraid","captcha","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","sumdice","cancelgame","8ball","leaderboard","quiz","word","arena","dump","html","size" ,"events","user","mention"
 ]);
 // Treat Persian alef variants as equivalent in command names (ا / آ).
 function normalizeCommandToken(value) {
@@ -1128,6 +1128,50 @@ async function handleFeatureCallback(env,update,webhookUrl) {
   const q=update.callback_query;
   if (!q?.data) return false;
   const data=q.data;
+  if(data.startsWith("mention:")) {
+    const chatId=q.message?.chat?.id;
+    const mode=data.slice("mention:".length);
+    if(!chatId || !["group","supergroup"].includes(q.message?.chat?.type) || !["all","admins"].includes(mode)) {
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"درخواست نامعتبر است.",show_alert:true}); return true;
+    }
+    if(!(await isAdmin(env,chatId,q.from.id))) {
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط مدیران گروه می‌توانند از منشن گروهی استفاده کنند.",show_alert:true}); return true;
+    }
+    await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"در حال آماده‌سازی منشن…"});
+    try {
+      let users=[];
+      if(mode==="admins") {
+        users=await tg(env,"getChatAdministrators",{chat_id:chatId});
+        users=(users||[]).map(x=>x.user).filter(u=>u&&!u.is_bot);
+      } else {
+        const rows=await env.DB.prepare("SELECT user_id,first_name,last_name,username FROM group_users WHERE chat_id=? ORDER BY updated_at DESC LIMIT 1000").bind(String(chatId)).all();
+        users=(rows.results||[]).filter(u=>/^\\d{5,20}$/.test(String(u.user_id))).map(u=>({id:u.user_id,first_name:u.first_name,last_name:u.last_name,username:u.username}));
+      }
+      const unique=new Map();
+      for(const user of users) if(user?.id&&!user.is_bot) unique.set(String(user.id),user);
+      users=[...unique.values()];
+      if(!users.length) {
+        await tg(env,"sendMessage",{chat_id:chatId,text:mode==="all"?"هنوز عضوی از این گروه توسط ربات شناسایی نشده. با فعالیت اعضا، فهرست به‌مرور تکمیل می‌شود.":"مدیری برای منشن پیدا نشد."});
+        return true;
+      }
+      let chunk="",sent=0;
+      const heading=mode==="all"?"📣 <b>منشن اعضای شناخته‌شده</b>":"🛡 <b>منشن مدیران گروه</b>";
+      for(const user of users) {
+        const item=mention({id:user.id,first_name:user.first_name||user.username||"عضو",last_name:user.last_name});
+        if((chunk+"\n"+item).length>3500 && chunk) {
+          await tg(env,"sendMessage",{chat_id:chatId,text:(sent===0?heading+"\n\n":"")+chunk,parse_mode:"HTML"});
+          sent++; chunk="";
+        }
+        chunk+=(chunk?"\n":"")+item;
+      }
+      if(chunk) await tg(env,"sendMessage",{chat_id:chatId,text:(sent===0?heading+"\n\n":"")+chunk,parse_mode:"HTML"});
+      await tg(env,"editMessageReplyMarkup",{chat_id:chatId,message_id:q.message.message_id,reply_markup:{inline_keyboard:[]}});
+    } catch(error) {
+      console.log("group mention command failed",error?.message||String(error));
+      await tg(env,"sendMessage",{chat_id:chatId,text:mode==="admins"?"دریافت فهرست مدیران ناموفق بود.":"منشن اعضای شناخته‌شده ناموفق بود."});
+    }
+    return true;
+  }
   if(data.startsWith("usr:")) {
     const groupId=q.message?.chat?.id;
     const parts=data.split(":");
@@ -2280,7 +2324,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
   const u = await commandTarget(env, msg);
   const adminCommands = new Set([
     "dump","size","mute","unmute","clearmutes","lock","unlock","locksticker","unlocksticker","lockgif","unlockgif","filtersticker","unfiltersticker","filtergif","unfiltergif","settimer","tag","untag","ban","unban","vip","unvip","viplist",
-    "warn","warnings","resetwarn","user","setwelcome","setchannel","setjoin","antilink","antiswear","welcome","panel","stats","leaderboard","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains", "setwelcomephoto","link","newlink","pin","unpin","purge","dice","post"
+    "warn","warnings","resetwarn","user","mention","setwelcome","setchannel","setjoin","antilink","antiswear","welcome","panel","stats","leaderboard","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains", "setwelcomephoto","link","newlink","pin","unpin","purge","dice","post"
   ]);
   if (adminCommands.has(cmd.name) && !(await requireAdmin(env, msg))) return;
 
@@ -2299,6 +2343,16 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       }
       const removed = await env.DB.prepare("DELETE FROM bot_admins WHERE user_id=?").bind(target).run();
       return reply(Number(removed.meta?.changes || 0) ? "✅ دسترسی Bot Admin کاربر <code>"+target+"</code> حذف شد." : "این کاربر Bot Admin نبود.",{parse_mode:"HTML"});
+    }
+    case "mention": {
+      if (!["group","supergroup"].includes(msg.chat.type)) return reply("این دستور فقط داخل گروه قابل استفاده است.");
+      return reply("📣 <b>منشن اعضای گروه</b>\n\nکدام گروه را می‌خواهی منشن کنی؟",{
+        parse_mode:"HTML",
+        reply_markup:{inline_keyboard:[
+          [{text:"👥 همه اعضای شناخته‌شده",callback_data:"mention:all",style:"primary"}],
+          [{text:"🛡 فقط مدیران",callback_data:"mention:admins",style:"success"}]
+        ]}
+      });
     }
     case "user": {
       if (![ "group", "supergroup" ].includes(msg.chat.type)) return reply("این دستور فقط داخل گروه قابل استفاده است.");
