@@ -47,19 +47,26 @@ function buildReplacementEntities(text, existingEntities, registry) {
   const occupied = entities.filter(entity => entity.type === "custom_emoji")
     .map(entity => [Number(entity.offset), Number(entity.offset) + Number(entity.length)]);
   const keys = Object.keys(registry).sort((a,b) => b.length-a.length);
-  if (!keys.length || !text) return entities;
+  const matches = [];
+  if (!keys.length || !text) return { entities, matches, keyCount: keys.length };
   const pattern = new RegExp(keys.map(glyph =>
     [...glyph].map(char => char.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\uFE0F?").join("")
   ).join("|"), "gu");
   for (const match of text.matchAll(pattern)) {
     const offset = match.index;
     const length = match[0].length;
-    if (occupied.some(([start,end]) => offset < end && offset + length > start)) continue;
     const normalized = match[0].replaceAll("\uFE0F", "");
     const emojiId = registry[normalized];
+    const overlaps = occupied.some(([start,end]) => offset < end && offset + length > start);
+    matches.push({ glyph: normalized, foundId: !!emojiId, overlaps });
+    if (overlaps) continue;
     if (emojiId) entities.push({ type: "custom_emoji", offset, length, custom_emoji_id: String(emojiId) });
   }
-  return entities.sort((a,b) => Number(a.offset)-Number(b.offset) || Number(a.length)-Number(b.length));
+  return {
+    entities: entities.sort((a,b) => Number(a.offset)-Number(b.offset) || Number(a.length)-Number(b.length)),
+    matches,
+    keyCount: keys.length,
+  };
 }
 
 export async function processPremiumEmojiChannelPost(env, post) {
@@ -67,10 +74,16 @@ export async function processPremiumEmojiChannelPost(env, post) {
   await ensureTable(env);
   const selected = await env.DB.prepare("SELECT 1 AS enabled FROM premium_emoji_channels WHERE channel_id=?")
     .bind(String(post.chat.id)).first();
-  if (!selected) return false;
+  if (!selected) {
+    console.log("premium emoji channel skipped: channel not selected", String(post.chat.id));
+    return false;
+  }
 
   const field = typeof post.text === "string" ? "text" : typeof post.caption === "string" ? "caption" : null;
-  if (!field) return false;
+  if (!field) {
+    console.log("premium emoji channel skipped: no text or caption", String(post.chat.id), post.message_id);
+    return false;
+  }
   const value = post[field];
   if (!value) return false;
 
@@ -80,9 +93,19 @@ export async function processPremiumEmojiChannelPost(env, post) {
   const registry = getDatabaseCustomEmojiRegistry();
   const entityField = field === "text" ? "entities" : "caption_entities";
   const originalEntities = post[entityField] || [];
-  const entities = buildReplacementEntities(value, originalEntities, registry);
+  const result = buildReplacementEntities(value, originalEntities, registry);
+  const entities = result.entities;
   const originalCustomCount = originalEntities.filter(entity => entity.type === "custom_emoji").length;
   const nextCustomCount = entities.filter(entity => entity.type === "custom_emoji").length;
+  console.log("premium emoji channel match check", {
+    chat_id: String(post.chat.id),
+    message_id: post.message_id,
+    field,
+    registry_count: result.keyCount,
+    matches: result.matches,
+    original_custom_entities: originalCustomCount,
+    resulting_custom_entities: nextCustomCount,
+  });
   if (nextCustomCount <= originalCustomCount) return false;
 
   const method = field === "text" ? "editMessageText" : "editMessageCaption";
@@ -95,6 +118,10 @@ export async function processPremiumEmojiChannelPost(env, post) {
   if (field === "caption") payload.show_caption_above_media = !!post.show_caption_above_media;
   try {
     await tg(env, method, payload);
+    console.log("premium emoji channel edit succeeded", String(post.chat.id), post.message_id, {
+      method,
+      custom_entities: nextCustomCount - originalCustomCount,
+    });
     return true;
   } catch (error) {
     // Telegram may report "message is not modified" for a post already processed.
