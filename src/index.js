@@ -365,8 +365,10 @@ function commandOf(text = "", entities = []) {
     "warnsettings", "spin", "dice", "arena", "price", "market", "currency", "casino", "purge"
   ]);
 
-  // A command with arguments must use an explicit / or . prefix.
-  if (args && ((!m[1] && !leadingTarget && !(trailingTarget && ["mute", "ban", "unmute", "unban"].includes(name))) || !argumentCommands.has(name))) return null;
+  // Bulk deletion is intentionally available as the plain Persian command "حذف ۲۰".
+  // Other argument-taking commands still require an explicit prefix or target mention.
+  const unprefixedPurgeCount = name === "purge" && /^[0-9۰-۹٠-٩]+$/u.test(args);
+  if (args && ((!m[1] && !leadingTarget && !unprefixedPurgeCount && !(trailingTarget && ["mute", "ban", "unmute", "unban"].includes(name))) || !argumentCommands.has(name))) return null;
 
   // Ban also accepts a target mention after the command, e.g. /بن @username.
 
