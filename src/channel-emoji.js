@@ -154,3 +154,84 @@ export async function handlePremiumEmojiChannelCommand(env, msg, isSudo) {
   }
   return true;
 }
+
+
+async function renderPremiumEmojiChannelPanel(env, chatId, messageId) {
+  const rows = await listPremiumEmojiChannels(env);
+  const keyboard = rows.map(row => [{
+    text: "🗑 " + String(row.title).slice(0, 30),
+    callback_data: "sudo:emoji-channel:remove:" + row.channel_id,
+    style: "danger"
+  }]);
+  keyboard.unshift([{ text: "➕ افزودن کانال", callback_data: "sudo:emoji-channel:add" }]);
+  keyboard.push([{ text: "🔄 بروزرسانی", callback_data: "sudo:emoji-channel:panel" }]);
+  keyboard.push([{ text: "⬅️ بازگشت به پنل مدیریت", callback_data: "menu:admin" }]);
+  const body = "💎 <b>جایگزینی ایموجی پرمیوم در کانال‌ها</b>\\n\\n" +
+    "فقط کانال‌های این فهرست پردازش می‌شوند. ایموجی‌های معمولیِ دارای معادل ثبت‌شده در دیتابیس، در پست‌ها ویرایش و به نسخه پرمیوم تبدیل می‌شوند.\\n\\n" +
+    (rows.length ? "<b>کانال‌های فعال:</b>\\n" + rows.map((row,i) =>
+      (i+1) + ". " + String(row.title).replace(/[&<>"]/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[ch])) +
+      " · <code>" + row.channel_id + "</code>"
+    ).join("\\n") : "هنوز کانالی انتخاب نشده است.") +
+    "\\n\\nبرای حذف، روی دکمه همان کانال بزن.";
+  return tg(env,"editMessageText",{chat_id:chatId,message_id:messageId,text:body,parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});
+}
+
+async function ensureChannelInputTable(env) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS premium_emoji_channel_pending (user_id TEXT PRIMARY KEY, created_at INTEGER NOT NULL)").run();
+}
+
+export async function handlePremiumEmojiChannelCallback(env, q, isSudo) {
+  const data = String(q.data || "");
+  if (!data.startsWith("sudo:emoji-channel:")) return false;
+  if (!isSudo) {
+    await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این بخش فقط برای Sudo است.",show_alert:true});
+    return true;
+  }
+  const chatId=q.message?.chat?.id, messageId=q.message?.message_id;
+  if (!chatId || !messageId) return true;
+  try {
+    if (data === "sudo:emoji-channel:add") {
+      await ensureChannelInputTable(env);
+      await env.DB.prepare("INSERT OR REPLACE INTO premium_emoji_channel_pending(user_id,created_at) VALUES(?,?)").bind(String(q.from.id),Math.floor(Date.now()/1000)).run();
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:messageId,text:"➕ <b>افزودن کانال</b>\\n\\nآیدی عمومی کانال یا شناسه عددی آن را در همین پیوی بفرست.\\nمثال: <code>@mychannel</code>\\n\\nربات باید در کانال ادمین و دارای دسترسی ویرایش پیام‌ها باشد.",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"❌ لغو",callback_data:"sudo:emoji-channel:cancel"}],[{text:"⬅️ بازگشت",callback_data:"sudo:emoji-channel:panel"}]]}});
+    } else if (data === "sudo:emoji-channel:cancel") {
+      await env.DB.prepare("DELETE FROM premium_emoji_channel_pending WHERE user_id=?").bind(String(q.from.id)).run();
+      await renderPremiumEmojiChannelPanel(env,chatId,messageId);
+    } else if (data === "sudo:emoji-channel:panel") {
+      await renderPremiumEmojiChannelPanel(env,chatId,messageId);
+    } else if (data.startsWith("sudo:emoji-channel:remove:")) {
+      const id=data.slice("sudo:emoji-channel:remove:".length);
+      const removed=await removePremiumEmojiChannel(env,id);
+      await renderPremiumEmojiChannelPanel(env,chatId,messageId);
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:removed?"کانال حذف شد.":"کانال در فهرست نبود."});
+      return true;
+    }
+    await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
+  } catch(error) {
+    await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"خطا: "+String(error?.message||error).slice(0,180),show_alert:true});
+  }
+  return true;
+}
+
+export async function handlePremiumEmojiChannelPanelMessage(env, msg, isSudo) {
+  if (!isSudo || msg?.chat?.type !== "private" || !msg.from || !msg.text) return false;
+  await ensureChannelInputTable(env);
+  const pending=await env.DB.prepare("SELECT user_id FROM premium_emoji_channel_pending WHERE user_id=?").bind(String(msg.from.id)).first();
+  if (!pending) return false;
+  const arg=String(msg.text).trim();
+  if (!arg || arg.startsWith("/")) return false;
+  try {
+    const chat=await tg(env,"getChat",{chat_id:arg});
+    if (chat.type !== "channel") throw new Error("این شناسه مربوط به کانال نیست.");
+    const me=await tg(env,"getMe");
+    const member=await tg(env,"getChatMember",{chat_id:chat.id,user_id:me.id});
+    if (member.status !== "administrator" && member.status !== "creator") throw new Error("ربات هنوز در این کانال ادمین نیست.");
+    if (member.can_edit_messages === false) throw new Error("ربات دسترسی ویرایش پیام‌های کانال را ندارد.");
+    await addPremiumEmojiChannel(env,chat);
+    await env.DB.prepare("DELETE FROM premium_emoji_channel_pending WHERE user_id=?").bind(String(msg.from.id)).run();
+    await tg(env,"sendMessage",{chat_id:msg.chat.id,text:"✅ کانال «"+String(chat.title||chat.username||chat.id).replace(/[&<>"]/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[ch]))+"» اضافه شد."});
+  } catch(error) {
+    await tg(env,"sendMessage",{chat_id:msg.chat.id,text:"❌ "+String(error?.message||error).slice(0,350)+"\\n\\nدوباره آیدی کانال را بفرست یا از دکمه لغو استفاده کن."});
+  }
+  return true;
+}
