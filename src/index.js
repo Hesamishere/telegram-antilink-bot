@@ -149,7 +149,6 @@ function responseEmoji(text) {
   if (/اخطار|تخلف|فحش|اسپم|تبلیغ/.test(value)) return "⚠️";
   if (/رفع\s*سکوت|آنمیوت|unmute/.test(value)) return "🔊";
   if (/سکوت|میوت|mute/.test(value)) return "🔇";
-  if (/قیمت|ارز|دلار|تومان|بازار|بیت.?کوین/.test(value)) return "💰";
   if (/لینک|دامنه|آدرس/.test(value)) return "🔗";
   if (/بازی|مسابقه|گردونه|اسلات|تاس|آرنا|برنده|امتیاز/.test(value)) return "🎮";
   if (/سؤال|سوال|پاسخ|جواب|کوییز/.test(value)) return "❓";
@@ -302,7 +301,6 @@ const COMMAND_ALIASES = {
   vip: ["ویژه"], unvip: ["حذف_ویژه"], viplist: ["لیست_ویژه"],
   setwelcome: ["تنظیم_خوشامد"], setchannel: ["تنظیم_کانال"],
   antilink: ["ضدلینک"], antiswear: ["ضدفحش"], welcome: ["خوشامد"], antiforward: ["ضدفوروارد"], antiphishing: ["ضدفیشینگ"], antibot: ["ضدربات"], autodelete: ["حذف_خودکار"], dailyreport: ["گزارش_روزانه"], nsfw: ["بررسی_تصویر","بررسی_عکس"], allowdomain: ["مجاز_کردن_دامنه"], removedomain: ["حذف_دامنه"], domains: ["دامنه‌ها","دامنه_ها"],
-  ping: ["پینگ"], price: ["قیمت"], dollar: ["دلار"], currency: ["ارز"],
   warn: ["اخطار"], warnings: ["اخطارها"], resetwarn: ["پاک_اخطار"],
   dump: ["دامپ","خروجی_پیام‌ها"], html: ["خروجی_اچ‌تی‌ام‌ال"], size: ["سایز","حجم"],
   id: ["شناسه","آیدی","ایدی"], user: ["کاربر","یوزر"], mention: ["منشن"],
@@ -311,7 +309,6 @@ const COMMAND_ALIASES = {
 const COMMANDS = new Set([
   "start","help","commands","post","publish","cancel","setbotadmin","unsetbotadmin","groups","mute","unmute","clearmutes","lock","unlock","locksticker","unlocksticker","lockgif","unlockgif","filtersticker","unfiltersticker","filtergif","unfiltergif","tag","untag","ban","unban","joke","bio","vip","unvip",
   "viplist","setwelcome","setchannel","setjoin","antilink","antiswear","welcome",
-  "ping","price","dollar","market","currency","warn","warnings","resetwarn","id","casino","spin","panel","stats","antispam","antiraid","captcha","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","sumdice","cancelgame","8ball","leaderboard","quiz","word","arena","dump","html","size" ,"events","user","mention"
 ]);
 // Treat Persian alef variants as equivalent in command names (ا / آ).
 function normalizeCommandText(value) {
@@ -333,34 +330,6 @@ for (const name of COMMANDS) COMMAND_LOOKUP.set(normalizeCommandToken(name), nam
 for (const [name, aliases] of Object.entries(COMMAND_ALIASES)) {
   for (const alias of aliases) COMMAND_LOOKUP.set(normalizeCommandToken(alias), name);
 }
-const MARKET_ALIASES = [
-  { re: /^(?:قیمت[ ]+)?(?:دلار|تتر)$/u, currency: "usdt" },
-  { re: /^(?:قیمت[ ]+)?(?:بیت[ ]*کوین|بیتکوین)$/u, currency: "btc" },
-  { re: /^(?:قیمت[ ]+)?(?:اتریوم|اتر)$/u, currency: "eth" },
-  { re: /^(?:قیمت[ ]+)?(?:بایننس[ ]*کوین|بی[ ]*ان[ ]*بی)$/u, currency: "bnb" },
-  { re: /^(?:قیمت[ ]+)?(?:ریپل|ایکس[ ]*آر[ ]*پی)$/u, currency: "xrp" },
-  { re: /^(?:قیمت[ ]+)?سولانا$/u, currency: "sol" },
-  { re: /^(?:قیمت[ ]+)?ترون$/u, currency: "trx" },
-  { re: /^(?:قیمت[ ]+)?(?:دوج[ ]*کوین|دوج)$/u, currency: "doge" },
-  { re: /^(?:قیمت[ ]+)?(?:تون|تون[ ]*کوین|گرام|gram)$/iu, currency: "ton" },
-  { re: /^(?:قیمت[ ]+)?(?:کاردانو|آدا|ادا)$/u, currency: "ada" },
-  { re: /^(?:قیمت[ ]+)?(?:لایت[ ]*کوین|لایتکوین)$/u, currency: "ltc" },
-  { re: /^(?:قیمت[ ]+)?(?:پولکادات|dot)$/iu, currency: "dot" },
-  { re: /^(?:قیمت[ ]+)?(?:آوالانچ|avax)$/iu, currency: "avax" },
-  { re: /^(?:قیمت[ ]+)?(?:چین لینک|link)$/iu, currency: "link" },
-  { re: /^(?:قیمت[ ]+)?(?:شیبا|shib)$/iu, currency: "shib" },
-  { re: /^(?:قیمت[ ]+)?(?:بیت کوین کش|bch)$/iu, currency: "bch" },
-  { re: /^(?:قیمت[ ]+)?(?:استلار|xlm)$/iu, currency: "xlm" },
-  { re: /^(?:قیمت[ ]+)?(?:مونرو|xmr)$/iu, currency: "xmr" },
-  { re: /^(?:قیمت[ ]+)?(?:یورو|eur)$/iu, currency: "eur" },
-  { re: /^(?:قیمت[ ]+)?(?:پوند|gbp)$/iu, currency: "gbp" },
-  { re: /^(?:قیمت[ ]+)?(?:لیر|لیر ترکیه|try)$/iu, currency: "try" },
-  { re: /^(?:قیمت[ ]+)?(?:درهم|aed)$/iu, currency: "aed" },
-  { re: /^(?:قیمت[ ]+)?(?:یوان|cny)$/iu, currency: "cny" },
-  { re: /^(?:قیمت[ ]+)?(?:روبل|rub)$/iu, currency: "rub" },
-  { re: /^(?:قیمت[ ]+)?(?:دلار کانادا|cad)$/iu, currency: "cad" },
-  { re: /^(?:قیمت[ ]+)?(?:دلار استرالیا|aud)$/iu, currency: "aud" },
-];
 function commandOf(text = "", entities = [], hasReply = false) {
   const raw = String(text || "");
   const normalized = normalizeCommandText(raw);
@@ -428,7 +397,6 @@ function commandOf(text = "", entities = [], hasReply = false) {
     "settimer", "setwelcome", "setchannel", "setjoin", "antilink", "antiswear",
     "welcome", "dump", "groupinfo", "sumdice", "quiz", "word", "nsfw", "setlog",
     "setwelcomephoto", "allowdomain", "removedomain", "setrules", "schedule",
-    "warnsettings", "spin", "dice", "arena", "price", "market", "currency", "casino", "purge"
   ]);
   const unprefixedPurgeCount = name === "purge" && /^\d+$/u.test(args);
   if (args && ((!m[1] && !unprefixedPurgeCount) || !argumentCommands.has(name))) return null;
@@ -985,7 +953,6 @@ return "📚 <b>راهنمای دستورات ربات</b>\n"
 +"/ping — بررسی سرعت پاسخ‌گویی\n"
 +"/joke — جوک\n"
 +"/bio — ساخت بیو\n"
-+"/price ، /dollar — قیمت ارزها؛ /price all برای فهرست\n"
 +"/groups — فهرست گروه‌های شناخته‌شده\n"
 +"\n<b>🎮 بازی و سرگرمی</b>\n"
 +"/coin — شیر یا خط\n"
@@ -3216,364 +3183,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
         parse_mode: "HTML",
       });
     }
-    case "currency": {
-      if (!["group","supergroup"].includes(msg.chat.type)) return reply("این دستور فقط داخل گروه قابل استفاده است.");
-      if (!(await adminOnly(env,msg))) return reply("⛔ فقط ادمین‌های گروه می‌توانند وضعیت محاسبه ارز را تغییر دهند.");
-      const mode=String(args[0]||"").toLowerCase();
-      if (!["on","off","روشن","خاموش"].includes(mode)) return reply("روش استفاده:\n/currency on — فعال‌سازی محاسبه ارز\n/currency off — غیرفعال‌سازی محاسبه ارز");
-      cfg.currency_enabled=["on","روشن"].includes(mode);
-      await saveConfig(env,chatId,cfg);
-      if (!cfg.currency_enabled) return;
-      return reply("🎯 محاسبه قیمت ارزها در این گروه فعال شد.");
-    }
-    case "price":
-      return marketPrice(env, chatId, msg.message_id, (cmd.args || "usdt").trim().toLowerCase());
-    case "dollar":
-      return marketPrice(env, chatId, msg.message_id, "usdt");
-    case "market":
-      return marketPrice(env, chatId, msg.message_id, cmd.args);
-  }
-}
 
-const MARKET_INFO = {
-  usdt: { symbol: "USDTIRT", key: "usdt-rls", name: "تتر (دلار)", ticker: "USDT", coingecko: "tether" },
-  btc: { symbol: "BTCIRT", key: "btc-rls", name: "بیت‌کوین", ticker: "BTC", coingecko: "bitcoin" },
-  eth: { symbol: "ETHIRT", key: "eth-rls", name: "اتریوم", ticker: "ETH", coingecko: "ethereum" },
-  bnb: { symbol: "BNBIRT", key: "bnb-rls", name: "بایننس کوین", ticker: "BNB", coingecko: "binancecoin" },
-  xrp: { symbol: "XRPIRT", key: "xrp-rls", name: "ریپل", ticker: "XRP", coingecko: "ripple" },
-  sol: { symbol: "SOLIRT", key: "sol-rls", name: "سولانا", ticker: "SOL", coingecko: "solana" },
-  trx: { symbol: "TRXIRT", key: "trx-rls", name: "ترون", ticker: "TRX", coingecko: "tron" },
-  doge: { symbol: "DOGEIRT", key: "doge-rls", name: "دوج‌کوین", ticker: "DOGE", coingecko: "dogecoin" },
-  ton: { symbol: "TONIRT", key: "ton-rls", name: "تون‌کوین (نام قدیمی: Gram)", ticker: "TON", coingecko: "the-open-network" },
-  ada: { symbol: "ADAIRT", key: "ada-rls", name: "کاردانو", ticker: "ADA", coingecko: "cardano" },
-  ltc: { symbol: "LTCIRT", key: "ltc-rls", name: "لایت‌کوین", ticker: "LTC", coingecko: "litecoin" },
-  dot: { symbol: "DOTIRT", key: "dot-rls", name: "پولکادات", ticker: "DOT", coingecko: "polkadot" },
-  avax: { symbol: "AVAXIRT", key: "avax-rls", name: "آوالانچ", ticker: "AVAX", coingecko: "avalanche-2" },
-  link: { symbol: "LINKIRT", key: "link-rls", name: "چین‌لینک", ticker: "LINK", coingecko: "chainlink" },
-  shib: { symbol: "SHIBIRT", key: "shib-rls", name: "شیبا اینو", ticker: "SHIB", coingecko: "shiba-inu" },
-  bch: { symbol: "BCHIRT", key: "bch-rls", name: "بیت‌کوین کش", ticker: "BCH", coingecko: "bitcoin-cash" },
-  xlm: { symbol: "XLMIRT", key: "xlm-rls", name: "استلار", ticker: "XLM", coingecko: "stellar" },
-  xmr: { symbol: "XMRIRT", key: "xmr-rls", name: "مونرو", ticker: "XMR", coingecko: "monero" },
-};
-
-async function fetchUsdPrices(ids) {
-  const unique=[...new Set(ids.filter(Boolean))];
-  if(!unique.length) return {};  const result={};
-  try {
-    const response=await fetch("https://api.coingecko.com/api/v3/simple/price?ids="+encodeURIComponent(unique.join(","))+"&vs_currencies=usd",{headers:{"Accept":"application/json"}});
-    if(response.ok) Object.assign(result,await response.json());
-    else console.log("CoinGecko HTTP",response.status);
-  } catch(error) { console.log("CoinGecko request failed",error?.message||String(error)); }
-
-  // Backup source: Binance public ticker endpoint. It returns all tickers in one request.
-  const binanceIds={
-    tether:"USDTUSDT",bitcoin:"BTCUSDT",ethereum:"ETHUSDT",binancecoin:"BNBUSDT",
-    ripple:"XRPUSDT",solana:"SOLUSDT",tron:"TRXUSDT",dogecoin:"DOGEUSDT",
-    "the-open-network":"TONUSDT",cardano:"ADAUSDT",litecoin:"LTCUSDT",
-    polkadot:"DOTUSDT","avalanche-2":"AVAXUSDT",chainlink:"LINKUSDT",
-    "shiba-inu":"SHIBUSDT","bitcoin-cash":"BCHUSDT",stellar:"XLMUSDT",monero:"XMRUSDT"
-  };
-  const missing=unique.filter(id=>!(Number(result?.[id]?.usd)>0)&&binanceIds[id]);
-  if(missing.length) {
-    try {
-      const response=await fetch("https://api.binance.com/api/v3/ticker/price",{headers:{"Accept":"application/json"}});
-      if(!response.ok) throw new Error("Binance HTTP "+response.status);
-      const tickers=await response.json();
-      const bySymbol=new Map((Array.isArray(tickers)?tickers:[]).map(item=>[item.symbol,Number(item.price)]));
-      for(const id of missing) {
-        const value=bySymbol.get(binanceIds[id]);
-        if(value>0) result[id]={...(result[id]||{}),usd:value};
-      }
-    } catch(error) { console.log("Binance USD fallback failed",error?.message||String(error)); }
-  }
-  return result;
-}
-async function allCryptoUsdPrice(env,chatId,messageId) {
-  const entries=Object.entries(MARKET_INFO).filter(([,info])=>info.coingecko);
-  try {
-    const prices=await fetchUsdPrices(entries.map(([,info])=>info.coingecko));
-    const lines=["🌐 <b>قیمت جهانی ارزهای دیجیتال</b>",""];
-    for(const [,info] of entries) {
-      const value=Number(prices?.[info.coingecko]?.usd);
-      if(value>0) lines.push("• "+escapeHtml(info.name)+" (<b>"+info.ticker+"</b>): <b>$"+value.toLocaleString("en-US",{maximumFractionDigits:value<1?8:2})+"</b>");
-    }
-    if(lines.length===2) throw new Error("No USD prices returned");
-    lines.push("","منبع: CoinGecko","<i>قیمت‌ها تقریبی و مربوط به زمان درخواست هستند.</i>");
-    return send(env,chatId,lines.join("\n"),{parse_mode:"HTML",reply_parameters:{message_id:messageId,allow_sending_without_reply:true}});
-  } catch(error) {
-    console.log("all crypto USD prices failed",error?.message||String(error));
-    return send(env,chatId,"❌ دریافت فهرست قیمت‌های دلاری فعلاً ممکن نشد. کمی بعد دوباره امتحان کن.",{reply_parameters:{message_id:messageId,allow_sending_without_reply:true}});
-  }
-}
-async function sendChartPhoto(env, chatId, imageBytes, caption, messageId) {
-  const form = new FormData();
-  form.set("chat_id", String(chatId));
-  form.set("photo", new Blob([imageBytes], { type: "image/png" }), "market-chart.png");
-  form.set("caption", caption);
-  form.set("reply_parameters", JSON.stringify({
-    message_id: messageId,
-    allow_sending_without_reply: true
-  }));
-  const response = await fetch(API(env.BOT_TOKEN, "sendPhoto"), {
-    method: "POST",
-    body: form
-  });
-  const result = await response.json();
-  if (!result.ok) throw new Error(result.description || "Telegram sendPhoto failed");
-  return result.result;
-}
-
-const FIAT_INFO = {
-  eur: { name: "یورو", code: "EUR" }, gbp: { name: "پوند انگلیس", code: "GBP" },
-  try: { name: "لیر ترکیه", code: "TRY" }, aed: { name: "درهم امارات", code: "AED" },
-  cny: { name: "یوان چین", code: "CNY" }, rub: { name: "روبل روسیه", code: "RUB" },
-  cad: { name: "دلار کانادا", code: "CAD" }, aud: { name: "دلار استرالیا", code: "AUD" },
-};
-async function fiatPrice(env, chatId, messageId, currency) {
-  const info = FIAT_INFO[currency];
-  try {
-    const [fxResponse, usdtResponse] = await Promise.all([
-      fetch("https://open.er-api.com/v6/latest/USD"),
-      fetch("https://apiv2.nobitex.ir/market/stats?srcCurrency=usdt&dstCurrency=rls")
-    ]);
-    if (!fxResponse.ok || !usdtResponse.ok) throw new Error("FX source unavailable");
-    const fx = await fxResponse.json(), market = await usdtResponse.json();
-    const usdToFiat = Number(fx?.rates?.[info.code]), usdtRial = Number(market?.stats?.["usdt-rls"]?.latest);
-    if (!(usdToFiat > 0) || !(usdtRial > 0)) throw new Error("Invalid exchange rate");
-    const toman = Math.round((usdtRial / 10) / usdToFiat);
-    return send(env, chatId, "💱 <b>" + info.name + " (" + info.code + ")</b>\n\nقیمت تقریبی: <b>" + toman.toLocaleString("en-US") + " تومان</b>\nمبنای محاسبه: نرخ جهانی ارز و قیمت تتر نوبیتکس\n\n⚠️ نرخ تقریبی است و ممکن است با بازار نقدی تفاوت داشته باشد.", {
-      parse_mode: "HTML", reply_parameters: { message_id: messageId, allow_sending_without_reply: true }
-    });
-  } catch (e) {
-    console.log("fiat price error", currency, e?.message || String(e));
-    return send(env, chatId, "❌ دریافت قیمت " + info.name + " فعلاً ممکن نشد.", {
-      reply_parameters: { message_id: messageId, allow_sending_without_reply: true }
-    });
-  }
-}
-
-async function marketPrice(env, chatId, messageId, currency) {
-  let code = String(currency || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-  if(code==="gram") code="ton";
-  if(code==="all"||code==="coins"||code==="crypto") return allCryptoUsdPrice(env,chatId,messageId);
-  if (!/^[a-z0-9]{2,12}$/.test(code)) return send(env, chatId, "نماد ارز معتبر نیست. نمونه: /price ton یا /price btc — فهرست همه قیمت‌های دلاری: /price all");
-  if (FIAT_INFO[code]) return fiatPrice(env, chatId, messageId, code);
-  const info = MARKET_INFO[code] || { symbol: code.toUpperCase() + "IRT", key: code + "-rls", name: code.toUpperCase(), ticker: code.toUpperCase() };
-  const hosts = ["https://apiv2.nobitex.ir", "https://api.nobitex.ir"];
-  try {
-    let stats = null;
-    let history = null;
-    let lastHistoryError = "No candle data";
-
-    for (const host of hosts) {
-      try {
-        const response = await fetch(
-          host + "/market/stats?srcCurrency=" + code + "&dstCurrency=rls",
-          { headers: { "Accept": "application/json" } }
-        );
-        if (!response.ok) continue;
-        const body = await response.json();
-        if (body?.status === "ok" && body?.stats?.[info.key]) {
-          stats = body.stats[info.key];
-          break;
-        }
-      } catch (e) {
-        console.log("market stats error", code, e?.message || String(e));
-      }
-    }
-    let usdPrice=null;
-    try {
-      const usd=await fetchUsdPrices([info.coingecko]);
-      usdPrice=Number(usd?.[info.coingecko]?.usd);
-      if(!(usdPrice>0)) usdPrice=null;
-    } catch(error) { console.log("USD quote unavailable",code,error?.message||String(error)); }
-
-    // Some assets (including TON) may not have a supported Nobitex market pair.
-    // Keep the command useful by falling back to CoinGecko USD and an optional
-    // Toman estimate derived from the USDT/IRR market.
-    if (!stats) {
-      if (usdPrice===null) throw new Error("Market and USD prices unavailable for " + code);
-      let fallbackToman=null;
-      try {
-        for (const host of hosts) {
-          const response=await fetch(host+"/market/stats?srcCurrency=usdt&dstCurrency=rls",{headers:{"Accept":"application/json"}});
-          if(!response.ok) continue;
-          const body=await response.json();
-          const usdtRial=Number(body?.stats?.["usdt-rls"]?.latest);
-          if(body?.status==="ok"&&usdtRial>0) { fallbackToman=usdPrice*(usdtRial/10); break; }
-        }
-      } catch(error) { console.log("USDT conversion fallback failed",error?.message||String(error)); }
-      let fallbackText="📊 <b>"+escapeHtml(info.name)+" ("+info.ticker+")</b>\n\nقیمت جهانی: <b>$"+usdPrice.toLocaleString("en-US",{maximumFractionDigits:usdPrice<1?8:2})+"</b>";
-      if(fallbackToman!==null&&Number.isFinite(fallbackToman)) fallbackText+="\nمعادل تقریبی: <b>"+Math.round(fallbackToman).toLocaleString("en-US")+" تومان</b>";
-      fallbackText+="\n\nمنبع قیمت جهانی: CoinGecko"+(fallbackToman!==null?"\nتبدیل تومان بر اساس نرخ تتر نوبیتکس":"")+"\n<i>به‌دلیل در دسترس نبودن جفت‌ارز مستقیم، نمودار بازار ایران نمایش داده نمی‌شود.</i>";
-      return send(env,chatId,fallbackText,{parse_mode:"HTML",reply_parameters:{message_id:messageId,allow_sending_without_reply:true}});
-    }
-
-    const currentToman = Number(stats.latest) / 10;
-    if (!Number.isFinite(currentToman) || currentToman <= 0) throw new Error("Invalid market price");
-
-    const now = Math.floor(Date.now() / 1000);
-    for (const host of hosts) {
-      for (const params of [
-        "resolution=60&countback=24&to=" + now,
-        "resolution=60&from=" + (now - 48 * 3600) + "&to=" + now,
-        "resolution=15&countback=96&to=" + now
-      ]) {
-        try {
-          const url = host + "/market/udf/history?symbol=" + info.symbol + "&" + params;
-          const response = await fetch(url, { headers: { "Accept": "application/json" } });
-          if (!response.ok) {
-            lastHistoryError = "OHLC HTTP " + response.status;
-            continue;
-          }
-          const body = await response.json();
-          if (body?.s === "ok" && Array.isArray(body.t) && Array.isArray(body.c) && body.t.length) {
-            history = body;
-            break;
-          }
-          lastHistoryError = body?.errmsg || body?.s || "OHLC returned no candles";
-        } catch (e) {
-          lastHistoryError = e?.message || "OHLC request failed";
-        }
-      }
-      if (history) break;
-    }
-
-    const priceText = Math.round(currentToman).toLocaleString("en-US");
-    const change = Number(stats.dayChange);
-    let caption = "📊 " + info.name + " (" + info.ticker + ")\n\n" +
-      "قیمت بازار ایران: " + priceText + " تومان";
-    if(usdPrice!==null) caption += "\nقیمت جهانی: $" + usdPrice.toLocaleString("en-US",{maximumFractionDigits:usdPrice<1?8:2});
-    else caption += "\nقیمت جهانی دلار: فعلاً در دسترس نیست";
-    if (Number.isFinite(change)) {
-      caption += "\nتغییر ۲۴ ساعت: " + (change > 0 ? "+" : "") + change.toFixed(2) + "%";
-    }
-    caption += "\n\nمنبع: بازار نوبیتکس";
-
-    if (!history) {
-      console.log("market chart history unavailable", currency, lastHistoryError);
-      return send(env, chatId, caption + "\n\nفعلاً داده‌ی نمودار از منبع بازار دریافت نشد.", {
-        reply_parameters: { message_id: messageId, allow_sending_without_reply: true }
-      });
-    }
-
-    const points = history.t.map((t, i) => ({
-      t: Number(t),
-      p: Number(history.c[i]) / 10
-    })).filter(x => Number.isFinite(x.t) && Number.isFinite(x.p) && x.p > 0).slice(-24);
-    if (points.length < 2) {
-      return send(env, chatId, caption + "\n\nداده‌ی کافی برای رسم نمودار وجود ندارد.", {
-        reply_parameters: { message_id: messageId, allow_sending_without_reply: true }
-      });
-    }
-
-    const candles = history.t.map((t, i) => ({
-      x: Number(t) * 1000,
-      o: Number(history.o?.[i]) / 10,
-      h: Number(history.h?.[i]) / 10,
-      l: Number(history.l?.[i]) / 10,
-      c: Number(history.c?.[i]) / 10
-    })).filter(x =>
-      Number.isFinite(x.x) &&
-      [x.o, x.h, x.l, x.c].every(v => Number.isFinite(v) && v > 0)
-    ).slice(-24);
-
-    if (candles.length < 2) {
-      return send(env, chatId, caption + "\n\nداده‌ی کافی برای رسم کندل‌ها وجود ندارد.", {
-        reply_parameters: { message_id: messageId, allow_sending_without_reply: true }
-      });
-    }
-
-    const isUp = Number.isFinite(change) && change >= 0;
-    const chart = {
-      type: "candlestick",
-      data: {
-        datasets: [{
-          label: info.ticker + " / Toman",
-          data: candles,
-          color: {
-            up: "#16b86a",
-            down: "#ed5757",
-            unchanged: "#9aa0a6"
-          },
-          borderColor: {
-            up: "#16b86a",
-            down: "#ed5757",
-            unchanged: "#9aa0a6"
-          },
-          backgroundColor: {
-            up: "#16b86a",
-            down: "#ed5757",
-            unchanged: "#9aa0a6"
-          }
-        }]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        layout: { padding: { top: 18, right: 24, bottom: 12, left: 18 } },
-        plugins: {
-          legend: { display: false },
-          title: {
-            display: true,
-            text: info.ticker + "   " + priceText + " Toman",
-            color: "#171717",
-            font: { size: 31, weight: "bold" },
-            padding: { top: 12, bottom: 5 }
-          },
-          subtitle: {
-            display: true,
-            text: (change > 0 ? "+" : "") + (Number.isFinite(change) ? change.toFixed(2) : "0.00") + "%   |   " + info.name + "   |   24H",
-            color: isUp ? "#16a765" : "#df5555",
-            font: { size: 17, weight: "bold" },
-            padding: { bottom: 22 }
-          }
-        },
-        scales: {
-          x: {
-            type: "timeseries",
-            time: { displayFormats: { hour: "HH:mm" } },
-            ticks: { maxTicksLimit: 8, color: "#8a8a8a" },
-            grid: { display: false }
-          },
-          y: {
-            position: "right",
-            ticks: {
-              color: "#888888",
-              callback: function(value) {
-                return Number(value).toLocaleString("en-US");
-              }
-            },
-            grid: { color: "rgba(0,0,0,0.10)" }
-          }
-        }
-      }
-    };
-
-    const chartResponse = await fetch("https://quickchart.io/chart", {
-      method: "POST",
-      headers: { "content-type": "application/json", "accept": "image/png" },
-      body: JSON.stringify({
-        chart,
-        width: 1000,
-        height: 620,
-        format: "png",
-        version: "4",
-        backgroundColor: "#fffaf1",
-        chartjsVersion: "4"
-      })
-    });
-    if (!chartResponse.ok) throw new Error("Chart image service HTTP " + chartResponse.status);
-    const contentType = chartResponse.headers.get("content-type") || "";
-    if (!contentType.includes("image")) throw new Error("Chart service did not return an image");
-    const imageBytes = await chartResponse.arrayBuffer();
-    if (!imageBytes.byteLength) throw new Error("Empty chart image");
-    return await sendChartPhoto(env, chatId, imageBytes, caption, messageId);
-  } catch (e) {
-    console.log("market price error", currency, e?.message || String(e));
-    return send(env, chatId, "دریافت اطلاعات " + info.name + " فعلاً ناموفق بود. کمی بعد دوباره امتحان کن.", {
-      reply_parameters: { message_id: messageId, allow_sending_without_reply: true }
-    });
   }
 }
 
@@ -4752,10 +4362,6 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   }
   const cmd = commandOf(msg.text || "", msg.entities || [], !!msg.reply_to_message);
   if (cmd) {
-    if (["group","supergroup"].includes(msg.chat.type) && ["market","price","dollar"].includes(cmd.name)) {
-      const marketCfg=await config(env,msg.chat.id);
-      if (marketCfg.currency_enabled===false) return;
-    }
     return handleCommand(env, ctx, msg, cmd, new URL(webhookUrl).origin);
   }
   if(msg.from && !msg.from.is_bot && msg.text) {
