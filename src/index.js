@@ -2423,7 +2423,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
     }
     case "user": {
       if (![ "group", "supergroup" ].includes(msg.chat.type)) return reply("این دستور فقط داخل گروه قابل استفاده است.");
-      if (!u?.id || u.is_bot) return reply("روی پیام یک عضو ریپلای کن و دستور /user یا /کاربر را بفرست.");
+      if (!u?.id || u.is_bot) return reply("کاربر را با منشن یا ریپلای مشخص کن. مثال: کاربر @username یا @username کاربر");
       if (String(u.id) === String(msg.from?.id)) return reply("برای مدیریت دسترسی‌ها، روی پیام یکی از اعضای دیگر ریپلای کن.");
       try {
         const [member, chat] = await Promise.all([
