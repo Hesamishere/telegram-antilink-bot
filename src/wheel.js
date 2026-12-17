@@ -1,3 +1,4 @@
+import { cancelPreviousGames } from "./game-manager.js";
 import { applyCustomEmojiPayload } from "./emoji.js";
 const BOT_API = (token, method) => `https://api.telegram.org/bot${token}/${method}`;
 
@@ -77,6 +78,7 @@ export async function createChannelWheelSession(env, chatId, apiOrigin) {
 }
 
 export async function createWheelSession(env, chatId, creator, apiOrigin, privateChatId = null) {
+  await cancelPreviousGames(env,chatId,"گردونه");
   await ensureWheelTable(env);
   if (!creator?.id) throw new Error("⚠️ شناسهٔ سازندهٔ گردونه مشخص نیست.");
   const id = crypto.randomUUID().replaceAll("-", "");
