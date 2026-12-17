@@ -2246,6 +2246,16 @@ async function commandTarget(env, msg) {
   if (direct) return direct;
   const username = mentionedUsername(msg);
   if (username) {
+    // Resolve usernames even if this bot has not seen the target in this group yet.
+    // Telegram getChat accepts @username and returns the user's numeric ID for known public usernames.
+    try {
+      const chat = await tg(env, "getChat", { chat_id: "@" + username });
+      if (chat?.id && chat.type === "private") {
+        return { id:Number(chat.id), username:chat.username || username, first_name:chat.first_name || "کاربر", last_name:chat.last_name || "" };
+      }
+    } catch (error) {
+      console.log("mention username resolution fallback", username, error?.message || String(error));
+    }
     const row = await env.DB.prepare(
       "SELECT user_id, username, first_name, last_name FROM group_users WHERE chat_id=? AND LOWER(username)=LOWER(?) ORDER BY updated_at DESC LIMIT 1"
     ).bind(String(msg.chat.id),username).first();
