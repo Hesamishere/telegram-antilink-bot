@@ -1273,7 +1273,17 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     }
     return true;
   }
-  if(data.startsWith("p:") && q.message?.chat?.type && ["group","supergroup"].includes(q.message.chat.type) && !(await isAdmin(env,q.message.chat.id,q.from.id))) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط ادمین‌های گروه می‌توانند پنل را تغییر دهند.",show_alert:true}); return true; }
+  if(["p:","l:","nsfw:","media:","ar:"].some(prefix=>data.startsWith(prefix)) && q.message?.chat?.type && ["group","supergroup"].includes(q.message.chat.type)) {
+    if(!(await isAdmin(env,q.message.chat.id,q.from.id))) {
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط ادمین‌های گروه می‌توانند پنل را تغییر دهند.",show_alert:true}); return true;
+    }
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS panel_owners (chat_id TEXT NOT NULL,message_id TEXT NOT NULL,owner_id TEXT NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(chat_id,message_id))").run();
+    const owner=await env.DB.prepare("SELECT owner_id FROM panel_owners WHERE chat_id=? AND message_id=?")
+      .bind(String(q.message.chat.id),String(q.message.message_id)).first();
+    if(!owner || String(owner.owner_id)!==String(q.from.id)) {
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:owner?"این پنل متعلق به ادمین دیگری است. پنل خودت را با /panel باز کن.":"این پنل قدیمی است؛ برای دسترسی امن، پنل جدیدی با /panel باز کن.",show_alert:true}); return true;
+    }
+  }
   if(data.startsWith("oe:")) {
     const choice=data.slice(3);
     if(!["even","odd"].includes(choice) || !q.message?.chat?.id || !q.from?.id) {
@@ -3025,8 +3035,15 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       return reply(await buildGroupStatsText(env,chatId,"all"),{parse_mode:"HTML",reply_markup:statsKeyboard("all")});
     }
 
-    case "panel":
-      return reply("🛠 مرکز مدیریت گروه\nیکی از بخش‌های زیر را انتخاب کن.",{reply_markup:panelKeyboard(cfg,null,null,isSuperuser(msg.from?.id))});
+    case "panel": {
+      await env.DB.prepare("CREATE TABLE IF NOT EXISTS panel_owners (chat_id TEXT NOT NULL,message_id TEXT NOT NULL,owner_id TEXT NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(chat_id,message_id))").run();
+      const sent=await reply("🛠 مرکز مدیریت گروه\nیکی از بخش‌های زیر را انتخاب کن.",{reply_markup:panelKeyboard(cfg,null,null,isSuperuser(msg.from?.id))});
+      if(sent?.message_id && msg.from?.id) {
+        await env.DB.prepare("INSERT OR REPLACE INTO panel_owners(chat_id,message_id,owner_id,created_at) VALUES(?,?,?,?)")
+          .bind(String(chatId),String(sent.message_id),String(msg.from.id),Math.floor(Date.now()/1000)).run();
+      }
+      return sent;
+    }
     case "stats":
       return showStats(env,chatId,reply);
     case "locks":
