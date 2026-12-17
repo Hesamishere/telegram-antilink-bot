@@ -886,7 +886,7 @@ async function buildGroupStatsText(env,chatId,period="day") {
     const name=[u.first_name,u.last_name].filter(Boolean).join(" ")||(u.username?"@"+u.username:"عضو گروه");
     return (i+1)+". <a href=\"tg://user?id="+escapeHtml(u.user_id)+"\">"+escapeHtml(name)+"</a> — <b>"+faNumber(u.messages)+"</b> پیام";
   });
-  return "📊 <b>آمار و فعالیت گروه</b>\n🗓 بازه: <b>"+labels[period]+"</b>\n💬 مجموع پیام‌ها: <b>"+faNumber(totals?.messages)+"</b>\n👥 اعضای فعال: <b>"+faNumber(totals?.users)+"</b>\n\n🏆 <b>فعال‌ترین اعضا</b>\n"+(lines.length?lines.join("\n"):"هنوز آماری برای این بازه ثبت نشده است.")+(period==="day"?"\n\n<i>زمان محاسبه: تهران</i>":"");
+  return "📊 <b>آمار و فعالیت گروه</b>\n🗓 بازه: <b>"+labels[period]+"</b>\n💬 مجموع پیام‌ها: <b>"+faNumber(totals?.messages)+"</b>\n👥 اعضای فعال: <b>"+faNumber(totals?.users)+"</b>\n\n🏆 <b>فعال‌ترین اعضا</b>\n"+(lines.length?lines.join("\n"):"هنوز آماری برای این بازه ثبت نشده است.")+(period==="day"?"\n\n<i>زمان محاسبه: "+new Date().toLocaleString("fa-IR",{timeZone:"Asia/Tehran",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false})+"</i>":"");
 }
 async function setLinkedChannel(env,chatId,input) {
   const arg=String(input||"").trim();
