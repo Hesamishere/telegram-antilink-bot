@@ -238,7 +238,8 @@ function colorizeInlineKeyboard(payload) {
         } else if (/آمار|گزارش|وضعیت/u.test(label)) {
           iconKind = "stats";
         }
-        return premiumButtonIcon(result, iconKind, map);
+        const casinoRelated = /casino|slot|کازینو|اسلات|قمار|شرط/i.test(callback + " " + label);
+        return casinoRelated ? result : premiumButtonIcon(result, iconKind, map);
       }))
     }
   };
