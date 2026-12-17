@@ -4,6 +4,7 @@ import { telegramRequest } from "./telegram.js";
 import { handleEmojiPanelCallback, handleEmojiPanelMessage } from "./emojipanel.js";
 import { handleWheelApi, handleWheelCallback, createWheelSession, createChannelWheelSession } from "./wheel.js";
 import { handleSlotUpdate, startChannelSlotGame } from "./slot.js";
+import { cancelPreviousGames } from "./game-manager.js";
 import { handleEventCommand, handleEventMessage, handleEventCallback, runEventCountdown } from "./events.js";
 import { handleArenaApi, createArenaSession, createChannelArenaSession } from "./arena.js";
 import { startDiceGame, startDiceChannelGame, handleDiceCallback, handleDiceMessage } from "./dice.js";
@@ -1083,6 +1084,7 @@ async function finishQuiz(env,session) {
 }
 
 async function startQuizFromDraft(env,chatId,draft,genre) {
+  await cancelPreviousGames(env,chatId,"کوییز");
   const rows=genre==="mixed"
     ? await env.DB.prepare("SELECT id FROM quiz_questions ORDER BY id").all()
     : await env.DB.prepare("SELECT id FROM quiz_questions WHERE genre=? ORDER BY id").bind(genre).all();
@@ -1707,8 +1709,10 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       const parts=data.split(":"),game=parts[2],duration=Number(parts[3]||0);
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"در حال آماده‌سازی بازی..."});
       if(game==="spin") {
+        await cancelPreviousGames(env,chatId,"گردونه");
         try { await createWheelSession(env,chatId,q.from,new URL(webhookUrl).origin); } catch(e) { await send(env,chatId,"❌ ساخت گردونه ناموفق بود: "+escapeHtml(e?.message||"خطای نامشخص")); }
       } else if(game==="arena") {
+        await cancelPreviousGames(env,chatId,"Arena");
         try { await createArenaSession(env,chatId,q.from,new URL(webhookUrl).origin); } catch(e) { await send(env,chatId,"❌ ساخت Arena ناموفق بود: "+escapeHtml(e?.message||"خطای نامشخص")); }
       } else if(game==="quiz") {
         await ensureQuizTables(env);
@@ -1738,6 +1742,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
           await promptInPanel(env,q,"casino_winners:"+selected,"تنظیم مسابقه اسلات\n\nنوع ست: <b>"+({all:"هر ست کامل","777":"777",lemon:"لیمو",grape:"انگور",bar:"BAR"}[selected])+"</b>\n\nتعداد برنده‌ها را در Reply همین پیام بفرست. محدودیت ۵۰ نفر وجود ندارد.");
         }
       } else if(game==="word") {
+        await cancelPreviousGames(env,chatId,"حدس کلمه");
         const words=["کهکشان","برنامه","تلگرام","کامپیوتر","آسمان","دریا"],word=words[randomIndex(words.length)],letters=[...word];
         for(let j=letters.length-1;j>0;j--){const k=randomIndex(j+1);[letters[j],letters[k]]=[letters[k],letters[j]];}
         if(letters.join("")===word) letters.push(letters.shift());
@@ -1747,6 +1752,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       } else if(game==="timer" && !duration) {
         await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"⏳ <b>مدت بازی سکوت را انتخاب کن</b>\nبعد از آخرین پیام، اگر تا پایان زمان انتخاب‌شده پیامی ارسال نشود، آخرین فرستنده برنده می‌شود.",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"۵ دقیقه",callback_data:"p:game:timer:300"},{text:"۱۵ دقیقه",callback_data:"p:game:timer:900"}],[{text:"۳۰ دقیقه",callback_data:"p:game:timer:1800"},{text:"۱ ساعت",callback_data:"p:game:timer:3600"}],[{text:"۶ ساعت",callback_data:"p:game:timer:21600"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:games"}]]}});
       } else if(game==="timer" && [300,900,1800,3600,21600].includes(duration)) {
+        await cancelPreviousGames(env,chatId,"بازی سکوت");
         const active=await env.DB.prepare("SELECT chat_id FROM quiet_timer_games WHERE chat_id=? AND status='active'").bind(String(chatId)).first();
         if(active) { await send(env,chatId,"⚠️ در این گروه یک بازی سکوت فعال است. ابتدا آن را تمام کن."); return true; }
         const now=Math.floor(Date.now()/1000),hostName=[q.from.first_name,q.from.last_name].filter(Boolean).join(" ")||"سازنده بازی";
@@ -1758,6 +1764,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       } else if(game==="sumdice") {
         await promptInPanel(env,q,"sumdice_setup","ساخت بازی مجموع تاس\n\nحریف را منشن کن و تعداد تاس را در Reply همین پیام بنویس.\nمثال: <code>@username 3</code>.");
       } else if(game==="oddeven") {
+        await cancelPreviousGames(env,chatId,"تاس زوج و فرد");
         await send(env,chatId,"⚖️ <b>بازی تاس زوج و فرد</b>\n\nاول انتخاب کن که فکر می‌کنی تاس زوج می‌شود یا فرد؛ بعد خودت تاس تلگرام را در پاسخ به پیام راهنما بفرست:",{parse_mode:"HTML",reply_markup:{inline_keyboard:[
           [{text:"🟦 زوج",callback_data:"oe:even"},{text:"🟥 فرد",callback_data:"oe:odd"}]
         ]}});
@@ -2629,6 +2636,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       const duration=parseQuietDuration(cleanArgs);
       if(duration===null) return reply("زمان نامعتبر است. نمونه: /set timer 5m یا /set timer 2h (حداقل ۱ دقیقه، حداکثر ۷ روز).");
       const now=Math.floor(Date.now()/1000);
+      await cancelPreviousGames(env,chatId,"بازی سکوت");
       await env.DB.prepare("INSERT INTO quiet_timer_games(chat_id,duration_seconds,creator_id,creator_name,last_user_id,last_user_name,last_username,last_message_at,status,created_at,finished_at,prompt_message_id) VALUES(?,?,?,?,NULL,NULL,NULL,NULL,'active',?,NULL,NULL) ON CONFLICT(chat_id) DO UPDATE SET duration_seconds=excluded.duration_seconds,creator_id=excluded.creator_id,creator_name=excluded.creator_name,last_user_id=NULL,last_user_name=NULL,last_username=NULL,last_message_at=NULL,status='active',created_at=excluded.created_at,finished_at=NULL,prompt_message_id=NULL").bind(String(chatId),duration,String(msg.from.id),[msg.from.first_name,msg.from.last_name].filter(Boolean).join(" ")||"سازنده بازی",now).run();
       const label=duration%3600===0?(duration/3600)+" ساعت":(duration/60)+" دقیقه";
       const sent=await reply("⏳ <b>بازی سکوت شروع شد!</b>\n\nهر بار که عضوی پیام بدهد، زمان از نو محاسبه می‌شود. اگر بعد از آخرین پیام به مدت <b>"+label+"</b> هیچ پیامی ارسال نشود، همان کاربر برنده می‌شود و گروه قفل خواهد شد.",{parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"⏹ اتمام بازی",callback_data:"quiet:end:"+now}]]}});
