@@ -1,3 +1,4 @@
+import { cancelPreviousGames } from "./game-manager.js";
 import { loadCustomEmoji } from "./emoji.js";
 import { telegramRequest } from "./telegram.js";
 
@@ -81,6 +82,7 @@ const HELP =
   "اگه عدد ننویسی، فقط یک برنده داریم.";
 
 async function startGame(env, msg, rest, channelHost = false, channelId = null, groupLink = null) {
+  await cancelPreviousGames(env,msg.chat.id,"اسلات");
   const chatId = msg.chat.id;
   const anonymousGroupAdmin = msg.sender_chat && String(msg.sender_chat.id) === String(chatId);
   if (ADMIN_ONLY && !channelHost && !anonymousGroupAdmin && !(await isGroupAdmin(env, chatId, msg.from.id))) {
