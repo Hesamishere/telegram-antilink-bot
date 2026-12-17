@@ -386,14 +386,21 @@ function commandOf(text = "", entities = []) {
   if (!name) return null;
   const args = (m[3] || "").trim();
   // Also accept a target mention after the command: "میوت @username".
+  const targetCommands = new Set([
+    "mute", "ban", "unmute", "unban", "user", "id", "warn", "warnings", "resetwarn",
+    "vip", "unvip", "tag", "untag", "setbotadmin", "unsetbotadmin"
+  ]);
   const trailingTarget = !!args && (
     /^@[a-z0-9_]{5,32}(?:\s|$)/iu.test(args) ||
+    /^\d{5,20}(?:\s|$)/u.test(args) ||
     (entities || []).some(e => ["mention", "text_mention"].includes(e.type) && Number(e.offset) > 0)
   );
 
   // Commands that legitimately accept arguments. All other commands must be the entire message.
   const argumentCommands = new Set([
-    "mute", "ban", "unmute", "unban", "settimer", "tag", "setwelcome", "setchannel", "setjoin", "antilink", "antiswear",
+    "mute", "ban", "unmute", "unban", "user", "id", "warn", "warnings", "resetwarn",
+    "vip", "unvip", "tag", "untag", "setbotadmin", "unsetbotadmin",
+    "settimer", "setwelcome", "setchannel", "setjoin", "antilink", "antiswear",
     "welcome", "dump", "groupinfo", "sumdice", "quiz", "word", "nsfw", "setlog",
     "setwelcomephoto", "allowdomain", "removedomain", "setrules", "schedule",
     "warnsettings", "spin", "dice", "arena", "price", "market", "currency", "casino", "purge"
@@ -402,7 +409,7 @@ function commandOf(text = "", entities = []) {
   // Bulk deletion is intentionally available as the plain Persian command "حذف ۲۰".
   // Other argument-taking commands still require an explicit prefix or target mention.
   const unprefixedPurgeCount = name === "purge" && /^[0-9۰-۹٠-٩]+$/u.test(args);
-  if (args && ((!m[1] && !leadingTarget && !unprefixedPurgeCount && !(trailingTarget && ["mute", "ban", "unmute", "unban"].includes(name))) || !argumentCommands.has(name))) return null;
+  if (args && ((!m[1] && !leadingTarget && !unprefixedPurgeCount && !(trailingTarget && targetCommands.has(name))) || !argumentCommands.has(name))) return null;
 
   // Ban also accepts a target mention after the command, e.g. /بن @username.
 
@@ -2242,6 +2249,9 @@ async function commandTarget(env, msg) {
     ).bind(String(msg.chat.id),username).first();
     if (row) return { id:Number(row.user_id), username:row.username, first_name:row.first_name, last_name:row.last_name };
   }
+  // Numeric Telegram user IDs are accepted after target-aware commands.
+  const commandAndId = String(msg.text || "").match(/^(?:[/.][\p{L}a-z0-9_]+(?:@\w+)?|[\p{L}_]+)\s+(\d{5,20})(?:\s|$)/iu);
+  if (commandAndId) return { id:Number(commandAndId[1]), first_name:"کاربر" };
   if (msg.reply_to_message?.from) return msg.reply_to_message.from;
   return null;
 }
@@ -2357,8 +2367,11 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       cleanArgs = cleanArgs.replace(/@([a-z0-9_]{5,32})/iu, "").trim();
     }
   }
-  const args = cleanArgs ? cleanArgs.split(/\s+/) : [];
   const u = await commandTarget(env, msg);
+  if (u?.id && /^\d{5,20}(?:\s|$)/u.test(cleanArgs) && String(cleanArgs.match(/^\d{5,20}/u)?.[0]) === String(u.id)) {
+    cleanArgs = cleanArgs.replace(/^\d{5,20}\s*/u, "").trim();
+  }
+  const args = cleanArgs ? cleanArgs.split(/\s+/) : [];
   const adminCommands = new Set([
     "dump","size","mute","unmute","clearmutes","lock","unlock","locksticker","unlocksticker","lockgif","unlockgif","filtersticker","unfiltersticker","filtergif","unfiltergif","settimer","tag","untag","ban","unban","vip","unvip","viplist",
     "warn","warnings","resetwarn","user","mention","setwelcome","setchannel","setjoin","antilink","antiswear","welcome","panel","stats","leaderboard","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains", "setwelcomephoto","link","newlink","pin","unpin","purge","dice","post"
