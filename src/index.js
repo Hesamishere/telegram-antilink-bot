@@ -2234,7 +2234,7 @@ function mentionedUsername(msg) {
   const cleanText = text.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/gu, "");
   // Parse the visible @username from the complete message first. Telegram entity
   // offsets can be unreliable around RTL Persian text in some clients.
-  const fromText = cleanText.match(/@([a-z0-9_]{5,32})\b/iu)?.[1] || "";
+  const fromText = cleanText.match(/@([a-z0-9_]{1,32})(?![a-z0-9_])/iu)?.[1] || "";
   if (fromText) return fromText.toLowerCase();
   // Fallback to Telegram's UTF-16 entity offsets when no literal @username exists.
   const entity = (msg.entities || []).find(e => e.type === "mention");
@@ -4660,7 +4660,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
       return;
     }
   }
-  const cmd = commandOf(msg.text || "", msg.entities || []);
+  const cmd = commandOf(msg.text || "", msg.entities || [], !!msg.reply_to_message);
   if (cmd) {
     if (["group","supergroup"].includes(msg.chat.type) && ["market","price","dollar"].includes(cmd.name)) {
       const marketCfg=await config(env,msg.chat.id);
