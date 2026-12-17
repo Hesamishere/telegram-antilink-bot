@@ -2865,9 +2865,9 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
     case "rules":
       return groupRules(env,chatId,cfg,reply);
     case "report": {
-      if(!msg.reply_to_message?.from) return reply("برای گزارش، روی پیام کاربر ریپلای کن و بنویس /report دلیل گزارش.");
-      if(msg.reply_to_message.from.is_bot) return reply("امکان گزارش ربات‌ها وجود ندارد.");
-      try { return await reportToAdmins(env,msg,msg.reply_to_message.from,cleanArgs); }
+      if(!u?.id) return reply("کاربر را منشن کن یا روی پیامش ریپلای بزن. مثال: /report @username دلیل گزارش");
+      if(u.is_bot) return reply("امکان گزارش ربات‌ها وجود ندارد.");
+      try { return await reportToAdmins(env,msg,u,cleanArgs); }
       catch(e) { return reply("ارسال گزارش ناموفق بود؛ دوباره تلاش کن."); }
     }
     case "pin": {
