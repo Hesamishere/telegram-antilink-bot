@@ -2361,12 +2361,17 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
   let cleanArgs = cmd.args || "";
   // Keep @channel usernames intact for /setchannel; they are command arguments, not user targets.
   if (cmd.name !== "setchannel" && cmd.name !== "setjoin") {
-    const mentionEntity = (msg.entities || []).find(e => e.type === "mention" || e.type === "text_mention");
-    if (mentionEntity) {
-      const mentionedText = msg.text.slice(mentionEntity.offset, mentionEntity.offset + mentionEntity.length);
-      if (mentionedText) cleanArgs = cleanArgs.replace(mentionedText, "").trim();
+    // Remove a visible @username from the parsed command arguments first.
+    // Telegram entity offsets can point at the wrong characters in RTL Persian messages.
+    const usernameMatch = String(msg.text || "").match(/@([a-z0-9_]{5,32})/iu);
+    if (usernameMatch) {
+      cleanArgs = cleanArgs.replace(usernameMatch[0], "").trim();
     } else {
-      cleanArgs = cleanArgs.replace(/@([a-z0-9_]{5,32})/iu, "").trim();
+      const mentionEntity = (msg.entities || []).find(e => e.type === "mention" || e.type === "text_mention");
+      if (mentionEntity) {
+        const mentionedText = String(msg.text || "").slice(Number(mentionEntity.offset), Number(mentionEntity.offset) + Number(mentionEntity.length));
+        if (mentionedText) cleanArgs = cleanArgs.replace(mentionedText, "").trim();
+      }
     }
   }
   const u = await commandTarget(env, msg);
