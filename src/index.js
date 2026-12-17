@@ -388,7 +388,7 @@ function commandOf(text = "", entities = []) {
   // Also accept a target mention after the command: "میوت @username".
   const targetCommands = new Set([
     "mute", "ban", "unmute", "unban", "user", "id", "warn", "warnings", "resetwarn",
-    "vip", "unvip", "tag", "untag", "setbotadmin", "unsetbotadmin"
+    "vip", "unvip", "tag", "untag", "setbotadmin", "unsetbotadmin", "report"
   ]);
   const trailingTarget = !!args && (
     /^@[a-z0-9_]{5,32}(?:\s|$)/iu.test(args) ||
@@ -399,7 +399,7 @@ function commandOf(text = "", entities = []) {
   // Commands that legitimately accept arguments. All other commands must be the entire message.
   const argumentCommands = new Set([
     "mute", "ban", "unmute", "unban", "user", "id", "warn", "warnings", "resetwarn",
-    "vip", "unvip", "tag", "untag", "setbotadmin", "unsetbotadmin",
+    "vip", "unvip", "tag", "untag", "setbotadmin", "unsetbotadmin", "report",
     "settimer", "setwelcome", "setchannel", "setjoin", "antilink", "antiswear",
     "welcome", "dump", "groupinfo", "sumdice", "quiz", "word", "nsfw", "setlog",
     "setwelcomephoto", "allowdomain", "removedomain", "setrules", "schedule",
