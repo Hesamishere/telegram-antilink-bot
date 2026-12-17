@@ -147,7 +147,8 @@ function responseEmoji(text) {
   if (/خطا|ناموفق|اشتباه|معتبر نیست|امکان‌پذیر نیست|لغو شد|متوقف شد|شکست/.test(value)) return "⚠️";
   if (/فقط ادمین|دسترسی|اجازه|مجاز نیست|محدودیت/.test(value)) return "🔒";
   if (/اخطار|تخلف|فحش|اسپم|تبلیغ/.test(value)) return "⚠️";
-  if (/سکوت|میوت|mute|رفع سکوت/.test(value)) return "🔇";
+  if (/رفع\s*سکوت|آنمیوت|unmute/.test(value)) return "🔊";
+  if (/سکوت|میوت|mute/.test(value)) return "🔇";
   if (/قیمت|ارز|دلار|تومان|بازار|بیت.?کوین/.test(value)) return "💰";
   if (/لینک|دامنه|آدرس/.test(value)) return "🔗";
   if (/بازی|مسابقه|گردونه|اسلات|تاس|آرنا|برنده|امتیاز/.test(value)) return "🎮";
