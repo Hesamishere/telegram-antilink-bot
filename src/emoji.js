@@ -162,6 +162,7 @@ function premiumButtonIcon(button, kind, map) {
     gameArena: ["⚔️", "🏟️"],
     gameWheel: ["🎡", "🔄"],
     gameDice: ["🎲", "🎯"],
+    gameSlot: ["🎰"],
     folder: ["📁", "📂"],
     settings: ["⚙️", "🛠️"],
     stats: ["📊", "📈"],
@@ -192,7 +193,8 @@ function colorizeInlineKeyboard(payload) {
     const callback = callbackOf(button);
     const label = buttonText(button);
     const value = (callback + " " + label).toLowerCase();
-    if (/casino|slot|کازینو|اسلات|قمار|شرط/i.test(value)) return null;
+    if (/casino|کازینو|قمار|شرط/i.test(value)) return null;
+    if (/slot|اسلات/i.test(value)) return "gameSlot";
     if (/quiz|کوییز|سوال|سؤال/u.test(value)) return "gameQuiz";
     if (/word|حدس.?کلمه|کلمه/u.test(value)) return "gameWord";
     if (/sum.?dice|مجموع.?تاس/u.test(value)) return "gameSumDice";
@@ -256,7 +258,7 @@ function colorizeInlineKeyboard(payload) {
         } else if (/آمار|گزارش|وضعیت/u.test(label)) {
           iconKind = "stats";
         }
-        const casinoRelated = /casino|slot|کازینو|اسلات|قمار|شرط/i.test(callback + " " + label);
+        const casinoRelated = /casino|کازینو|قمار|شرط/i.test(callback + " " + label);
         return casinoRelated ? result : premiumButtonIcon(result, iconKind, map);
       }))
     }
@@ -270,9 +272,10 @@ function cleanEmojiText(value, map = {}) {
 }
 function cleanInlineKeyboardLabels(payload) {
   const rows = payload?.reply_markup?.inline_keyboard;
+  const map = registry();
   if (!Array.isArray(rows)) return payload;
   const clean = value => String(value ?? "")
-    .replace(/(?:\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?)*)|(?:\p{Regional_Indicator}{2})|(?:[0-9#*]\uFE0F?\u20E3)/gu, "")
+    .replace(/(?:\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?)*)|(?:\p{Regional_Indicator}{2})|(?:[0-9#*]\uFE0F?\u20E3)/gu, glyph => map[normalizeEmoji(glyph)] ? glyph : "")
     .replace(/[\uFE0F\u200D\u20E3]/gu, "")
     .replace(/\s{2,}/g, " ").trim();
   return { ...payload, reply_markup: { ...payload.reply_markup,
