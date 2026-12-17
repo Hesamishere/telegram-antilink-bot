@@ -193,8 +193,8 @@ function colorizeInlineKeyboard(payload) {
     const callback = callbackOf(button);
     const label = buttonText(button);
     const value = (callback + " " + label).toLowerCase();
+    if (/اسلات/u.test(label) || /slot/i.test(callback)) return "gameSlot";
     if (/casino|کازینو|قمار|شرط/i.test(value)) return null;
-    if (/slot|اسلات/i.test(value)) return "gameSlot";
     if (/quiz|کوییز|سوال|سؤال/u.test(value)) return "gameQuiz";
     if (/word|حدس.?کلمه|کلمه/u.test(value)) return "gameWord";
     if (/sum.?dice|مجموع.?تاس/u.test(value)) return "gameSumDice";
@@ -258,7 +258,8 @@ function colorizeInlineKeyboard(payload) {
         } else if (/آمار|گزارش|وضعیت/u.test(label)) {
           iconKind = "stats";
         }
-        const casinoRelated = /casino|کازینو|قمار|شرط/i.test(callback + " " + label);
+        const slotPanelButton = /اسلات/u.test(label) || /slot/i.test(callback);
+        const casinoRelated = !slotPanelButton && /casino|کازینو|قمار|شرط/i.test(callback + " " + label);
         return casinoRelated ? result : premiumButtonIcon(result, iconKind, map);
       }))
     }
