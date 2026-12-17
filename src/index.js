@@ -4228,9 +4228,17 @@ async function processUpdate(env,ctx,update,webhookUrl) {
     const status=member?.status;
     const isMember=["member","administrator","creator"].includes(status) ||
       (status==="restricted" && member?.is_member===true);
-    if (chat && ["group","supergroup"].includes(chat.type) && isMember) {
-      try { await rememberGroupMember(env,chat,member.user); }
-      catch(e) { console.log("chat member registration error",e?.message||String(e)); }
+    const isGone=["left","kicked"].includes(status) ||
+      (status==="restricted" && member?.is_member===false);
+    if (chat && ["group","supergroup"].includes(chat.type) && member?.user?.id) {
+      try {
+        if (isMember) {
+          await rememberGroupMember(env,chat,member.user);
+        } else if (isGone) {
+          await env.DB.prepare("DELETE FROM group_users WHERE chat_id=? AND user_id=?")
+            .bind(String(chat.id),String(member.user.id)).run();
+        }
+      } catch(e) { console.log("chat member sync error",e?.message||String(e)); }
     }
     return;
   }
@@ -4415,6 +4423,13 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if (["group","supergroup"].includes(msg.chat?.type)) {
     try { await rememberGroupUser(env, msg); }
     catch (e) { console.log("remember user error", e?.message || String(e)); }
+    // رویداد خروج در قالب پیام خدماتی؛ رکورد عضو خارج‌شده را از همین گروه حذف کن.
+    if (msg.left_chat_member?.id && !msg.left_chat_member.is_bot) {
+      try {
+        await env.DB.prepare("DELETE FROM group_users WHERE chat_id=? AND user_id=?")
+          .bind(String(msg.chat.id),String(msg.left_chat_member.id)).run();
+      } catch(e) { console.log("left member cleanup error",e?.message||String(e)); }
+    }
   }
   if (await handleEchoMessage(env, msg)) return;
   if (msg.dice?.emoji === "🎲" && await handleOddEvenDiceMessage(env, msg)) return;
