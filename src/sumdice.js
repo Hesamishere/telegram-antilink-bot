@@ -1,3 +1,4 @@
+import { cancelPreviousGames } from "./game-manager.js";
 import { applyCustomEmojiPayload } from "./emoji.js";
 const API = (token, method) => `https://api.telegram.org/bot${token}/${method}`;
 const now=()=>Math.floor(Date.now()/1000);
@@ -23,6 +24,7 @@ async function create(env,chatId,channelId,host,target,count){
  .bind(id,String(chatId),channelId?String(channelId):null,String(host.id),hostName,String(target.id),targetName,count,Number(sent.message_id),now()).run();
 }
 export async function startSumDiceGame(env,msg,target,count){
+  await cancelPreviousGames(env,msg.chat.id,"مجموع تاس");
  if(!["group","supergroup"].includes(msg.chat.type))throw new Error("این بازی فقط در گروه اجرا می‌شود.");
  // A game started in the group must publish its result only in the group.
  // channel_id is reserved for games explicitly started from the linked channel.
