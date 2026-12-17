@@ -1,3 +1,4 @@
+import { cancelPreviousGames } from "./game-manager.js";
 import { applyCustomEmojiPayload } from "./emoji.js";
 const BOT_API = (token, method) => `https://api.telegram.org/bot${token}/${method}`;
 
@@ -39,6 +40,7 @@ async function ensureTable(env) {
   )`).run();
 }
 async function createSession(env,chatId,creator,origin,channel=false) {
+  await cancelPreviousGames(env,chatId,"Arena");
   await ensureTable(env);
   const id=crypto.randomUUID().replaceAll("-","");
   const now=Math.floor(Date.now()/1000);
