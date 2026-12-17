@@ -364,14 +364,14 @@ function commandOf(text = "", entities = []) {
     "mute", "ban", "unmute", "unban", "user", "id", "warn", "warnings", "resetwarn",
     "vip", "unvip", "tag", "untag", "setbotadmin", "unsetbotadmin", "report"
   ]);
-  const tokenName = value => COMMAND_LOOKUP.get(normalizeCommandToken(String(value || "").replace(/^[/.]/u, "").replace(/@\\w+$/u, "")));
-  const commandFirst = raw.match(/^(?:[/.])?([^\\s]+)(?:\\s+([\\s\\S]*))?$/u);
+  const tokenName = value => COMMAND_LOOKUP.get(normalizeCommandToken(String(value || "").replace(/^[/.]/u, "").replace(/@\w+$/u, "")));
+  const commandFirst = raw.match(/^(?:[/.])?([^\s]+)(?:\s+([\s\S]*))?$/u);
   if (commandFirst) {
     const name = tokenName(commandFirst[1]);
     const args = (commandFirst[2] || "").trim();
     if (name && targetCommandNames.has(name) && args) {
-      const hasTarget = /^@?[a-z0-9_]{5,32}(?:\\s|$)/iu.test(args)
-        || /^\\d{5,20}(?:\\s|$)/u.test(args)
+      const hasTarget = /^@?[a-z0-9_]{5,32}(?:\s|$)/iu.test(args)
+        || /^\d{5,20}(?:\s|$)/u.test(args)
         || (entities || []).some(e => ["mention", "text_mention"].includes(e.type) && Number(e.offset) > 0);
       if (hasTarget) return { name, args, token: normalizeCommandToken(commandFirst[1]) };
     }
