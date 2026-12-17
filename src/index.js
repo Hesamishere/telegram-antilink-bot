@@ -4610,7 +4610,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   }
   // Admin-only two-step wizard: keyword first, then any Telegram text/media message as the response.
   if(msg.from && !msg.from.is_bot) {
-    const pending=await env.DB.prepare("SELECT stage,trigger_word,prompt_message_id FROM auto_response_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).first();
+    const pending=await env.DB.prepare("SELECT stage,trigger_word,prompt_message_id FROM auto_response_pending WHERE chat_id=? AND user_id=? AND prompt_message_id=?").bind(String(msg.chat.id),String(msg.from.id),String(msg.reply_to_message?.message_id||"")).first();
     if(pending) {
       if(String(msg.reply_to_message?.message_id||"")!==String(pending.prompt_message_id||"")) return;
       const panelMessageId=Number(pending.prompt_message_id);
