@@ -166,7 +166,7 @@ export async function handleEmojiPanelCallback(env, q, isSudo) {
     await setState(env,q.from.id,"await_custom",fallback);
     await setPickPanel(env,q.from.id,chatId,messageId,prior?.page||0);
     await tg(env,"editMessageText",{chat_id:chatId,message_id:messageId,parse_mode:"HTML",
-      text: "+esc(fallback)+"\n\nحالا فقط نسخهٔ <b>کاستوم / پرمیوم</b> همین ایموجی رو بفرست. بعد از ثبت، همین پنل به‌روزرسانی می‌شه.",
+      text: "🧩 ایموجی انتخاب‌شده: " + esc(fallback) + "\n\nحالا فقط نسخهٔ <b>کاستوم / پرمیوم</b> همین ایموجی را بفرست. پس از ثبت، همین پنل به‌روزرسانی می‌شود.",
       reply_markup:{inline_keyboard:[[{text:"❌ لغو",callback_data:"sudo:emoji:cancel"}],BACK_ROW]}});
   } else if (data.startsWith("sudo:emoji:change:")) {
     const id = Number(data.slice("sudo:emoji:change:".length));
@@ -179,7 +179,7 @@ export async function handleEmojiPanelCallback(env, q, isSudo) {
     await setPickPanel(env, q.from.id, chatId, messageId, -1);
     await tg(env, "editMessageText", {
       chat_id: chatId, message_id: messageId, parse_mode: "HTML",
-      text: "✏️ تغییر ایموجی <b>" + esc(row.fallback) + "</b>\\n\\nنسخهٔ جدید <b>کاستوم / پرمیوم</b> همین ایموجی رو بفرست. بعد از ثبت، فهرست همین‌جا به‌روزرسانی می‌شه.",
+      text: "✏️ تغییر ایموجی <b>" + esc(row.fallback) + "</b>\n\nنسخهٔ جدید <b>کاستوم / پرمیوم</b> همین ایموجی را بفرست. پس از ثبت، فهرست همین‌جا به‌روزرسانی می‌شود.",
       reply_markup: { inline_keyboard: [[{ text: "❌ لغو", callback_data: "sudo:emoji:cancel" }], BACK_ROW] },
     });
   } else if (data === "sudo:emoji") {
