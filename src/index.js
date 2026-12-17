@@ -2308,6 +2308,18 @@ async function addWarning(env, chatId, userId) {
   await env.DB.prepare("UPDATE warning_counts SET count=MIN(count+1,20),updated_at=? WHERE chat_id=? AND user_id=?").bind(Math.floor(Date.now()/1000),String(chatId),String(userId)).run();
   return getWarnings(env,chatId,userId);
 }
+async function removeOneWarning(env, chatId, userId) {
+  const current=await getWarnings(env,chatId,userId);
+  const next=Math.max(0,current-1);
+  await env.DB.prepare("INSERT OR REPLACE INTO warning_counts(chat_id,user_id,count,updated_at) VALUES(?,?,?,?)").bind(String(chatId),String(userId),next,Math.floor(Date.now()/1000)).run();
+  const cfg=await config(env,chatId);
+  if(cfg.warnings) {
+    if(next>0) cfg.warnings[String(userId)]=next;
+    else delete cfg.warnings[String(userId)];
+    await saveConfig(env,chatId,cfg);
+  }
+  return { previous: current, remaining: next };
+}
 async function clearWarnings(env, chatId, userId) {
   await env.DB.prepare("DELETE FROM warning_counts WHERE chat_id=? AND user_id=?").bind(String(chatId),String(userId)).run();
   const cfg=await config(env,chatId);
@@ -2758,10 +2770,11 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       const policy=await config(env,chatId); return reply(`${mention(u)}: ${await getWarnings(env, chatId, u.id)}/${Number(policy.warnLongAt||5)} اخطار.`, { parse_mode: "HTML" });
     }
     case "resetwarn": {
-      if (!u) return reply("برای پاک کردن اخطارها روی پیام کاربر ریپلای کن.");
-      await clearWarnings(env, chatId, u.id);
-      await audit(env,chatId,"اخطارهای کاربر "+u.id+" پاک شد.");
-      return reply(`اخطارهای ${mention(u)} پاک شد.`, { parse_mode: "HTML" });
+      if (!u) return reply("برای کم کردن یک اخطار، روی پیام کاربر ریپلای کن.");
+      const result=await removeOneWarning(env, chatId, u.id);
+      if(result.previous===0) return reply(`${mention(u)} اخطاری برای حذف نداشت.`, { parse_mode: "HTML" });
+      await audit(env,chatId,"یک اخطار از کاربر "+u.id+" کم شد؛ باقی‌مانده: "+result.remaining);
+      return reply(`یک اخطار از ${mention(u)} کم شد. اخطارهای باقی‌مانده: ${result.remaining}`, { parse_mode: "HTML" });
     }
     case "vip": {
       if (!u) return reply( "روی پیام کاربر ریپلای کن.");
