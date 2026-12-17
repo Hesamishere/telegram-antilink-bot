@@ -281,7 +281,7 @@ function cleanInlineKeyboardLabels(payload) {
   return { ...payload, reply_markup: { ...payload.reply_markup,
     inline_keyboard: rows.map(row => row.map(button =>
       button && typeof button.text === "string" && !String(button.callback_data || "").startsWith("sudo:emoji:pick:")
-        ? { ...button, text: /اسلات/u.test(button.text) ? "اسلات" : (clean(button.text) || "انتخاب") } : button
+        ? { ...button, text: (String(button.callback_data || "") === "p:game:casino" || /اسلات/u.test(button.text)) ? "اسلات" : (clean(button.text) || "انتخاب") } : button
     ))
   }};
 }
