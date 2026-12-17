@@ -14,6 +14,24 @@ export async function cancelPreviousGames(env, chatId, nextGame = "بازی جد
   if (exists.has("slot_games")) jobs.push(env.DB.prepare("UPDATE slot_games SET status='cancelled' WHERE chat_id=? AND status='open'").bind(id));
   if (exists.has("wheel_sessions")) jobs.push(env.DB.prepare("UPDATE wheel_sessions SET status='cancelled' WHERE chat_id=? AND status='open'").bind(id));
   if (exists.has("arena_sessions")) jobs.push(env.DB.prepare("UPDATE arena_sessions SET status='cancelled',updated_at=? WHERE chat_id=? AND status IN ('open','running')").bind(now,id));
-  if (jobs.length) await env.DB.batch(jobs);
-  return jobs.length;
+  if (jobs.length) {
+    const results = await env.DB.batch(jobs);
+    const cancelled = (results || []).reduce((total, result) => total + Number(result?.meta?.changes || 0), 0);
+    if (cancelled > 0 && env.BOT_TOKEN) {
+      try {
+        await fetch("https://api.telegram.org/bot" + env.BOT_TOKEN + "/sendMessage", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            chat_id: chatId,
+            text: "✖️ بازی قبلی به‌دلیل شروع «" + nextGame + "» به‌صورت خودکار لغو شد."
+          })
+        });
+      } catch (error) {
+        console.log("previous game cancellation notice failed", error?.message || String(error));
+      }
+    }
+    return cancelled;
+  }
+  return 0;
 }
