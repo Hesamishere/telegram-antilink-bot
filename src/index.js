@@ -2999,7 +2999,10 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
     case "dice": {
       if(!["group","supergroup"].includes(msg.chat.type)) return reply("این بازی فقط داخل گروه قابل اجراست.");
       if(!u) return reply("کاربر هدف را مشخص کن: /dice @user یا روی پیام کاربر ریپلای کن و /dice را بفرست.");
-      const rawCount=(args[0]||"1").replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/[０-９]/g,d=>"０１２３４５６７８９".indexOf(d));
+      // Read the round count from the original command arguments so username
+      // extraction/RTL cleanup cannot turn a valid "/dice @user 1" into an empty token.
+      const diceCountToken = String(cmd.args || "").replace(/@[a-z0-9_]{5,32}/giu, " ").trim().split(/\s+/u).filter(Boolean).at(-1);
+      const rawCount=(diceCountToken||"1").replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/[０-９]/g,d=>"０１２３４５６７８９".indexOf(d));
       if(!/^\d+$/.test(rawCount)) return reply("تعداد دورها باید یک عدد بین ۱ تا ۵۰ باشد. مثال: /dice @user 5");
       const count=Number(rawCount);
       if(!Number.isInteger(count)||count<1||count>50) return reply("تعداد دورها باید بین ۱ تا ۵۰ باشد.");
