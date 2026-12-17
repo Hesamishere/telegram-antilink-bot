@@ -2231,7 +2231,8 @@ async function rememberGroupUser(env, msg) {
   ).bind(String(msg.chat.id),String(msg.from.id),msg.from.username ? msg.from.username.toLowerCase() : null,msg.from.first_name || "",msg.from.last_name || "").run();
 }
 async function commandTarget(env, msg) {
-  if (msg.reply_to_message?.from) return msg.reply_to_message.from;
+  // An explicit mention in the command takes priority; reply remains the fallback.
+  // This supports both "/mute @user" and "@user mute", without breaking reply commands.
   const direct = mentionedUser(msg);
   if (direct) return direct;
   const username = mentionedUsername(msg);
@@ -2241,6 +2242,7 @@ async function commandTarget(env, msg) {
     ).bind(String(msg.chat.id),username).first();
     if (row) return { id:Number(row.user_id), username:row.username, first_name:row.first_name, last_name:row.last_name };
   }
+  if (msg.reply_to_message?.from) return msg.reply_to_message.from;
   return null;
 }
 async function requireAdmin(env, msg) {
