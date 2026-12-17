@@ -66,6 +66,7 @@ async function createDiceGame(env, msg, target, count = 1, resultChannelId = nul
   const creatorName = msg.from ? nameOf(msg.from) : (msg.chat.title || "کانال");
   if (msg.from && String(target.id) === String(msg.from.id)) throw new Error("برای این بازی باید کاربر دیگری را انتخاب کنی.");
   if (!Number.isInteger(count) || count < 1 || count > 50) throw new Error("تعداد دورها باید بین ۱ تا ۵۰ باشد.");
+  await cancelPreviousGames(env,msg.chat.id,"تاس زوج‌وفرد");
 
   const active = await env.DB.prepare("SELECT id FROM dice_games WHERE chat_id=? AND status IN ('active','rolling') LIMIT 1")
     .bind(String(msg.chat.id)).first();
@@ -103,7 +104,6 @@ async function createDiceGame(env, msg, target, count = 1, resultChannelId = nul
 }
 
 export async function startDiceGame(env, msg, target, count = 1) {
-  await cancelPreviousGames(env,msg.chat.id,"تاس زوج‌وفرد");
   if (!["group", "supergroup"].includes(msg.chat?.type)) throw new Error("این بازی فقط در گروه قابل اجراست.");
   return createDiceGame(env, msg, target, count);
 }
