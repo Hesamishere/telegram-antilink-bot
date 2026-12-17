@@ -25,7 +25,17 @@ function panelTileMarkup(markup) {
 
 async function tg(env, method, payload = {}) {
   if (payload.reply_markup?.inline_keyboard) {
-    payload={...payload,reply_markup:panelTileMarkup(payload.reply_markup)};
+    const markup=panelTileMarkup(payload.reply_markup);
+    payload={
+      ...payload,
+      reply_markup:{
+        ...markup,
+        inline_keyboard:markup.inline_keyboard.map(row=>row.map(button=>({
+          ...button,
+          ...(button.style ? {} : {style:"primary"})
+        })))
+      }
+    };
   }
   return telegramRequest(env, method, payload);
 }
