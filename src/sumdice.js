@@ -15,6 +15,7 @@ function parseCount(s){const x=String(s||"1").replace(/[۰-۹]/g,d=>"۰۱۲۳۴�
 async function create(env,chatId,channelId,host,target,count){
  if(host?.id==null||!target?.id||String(host.id)===String(target.id)||target.is_bot)throw new Error("میزبان و حریف باید متفاوت باشند.");
  await ensure(env);
+ await cancelPreviousGames(env,chatId,"مجموع تاس");
  const id=crypto.randomUUID().replaceAll("-","").slice(0,12);
  const hostName=nameOf(host),targetName=nameOf(target);
  const text=["🎲 <b>چالش مجموع تاس</b>","","👤 میزبان: "+mention(host.id,hostName),"⚔️ حریف: "+mention(target.id,targetName),"🎯 تعداد تاس برای هر نفر: <b>"+fa(count)+"</b>","","هر دو بازیکن باید دقیقاً "+fa(count)+" تاس بیندازند.","🎲 هر بار تاس را در ریپلای مستقیم به همین پیام ارسال کنید.","⏳ ابتدا هر دو نفر تاس‌های خود را کامل کنند؛ سپس نتیجه خودکار اعلام می‌شود."].join("\n");
@@ -24,7 +25,6 @@ async function create(env,chatId,channelId,host,target,count){
  .bind(id,String(chatId),channelId?String(channelId):null,String(host.id),hostName,String(target.id),targetName,count,Number(sent.message_id),now()).run();
 }
 export async function startSumDiceGame(env,msg,target,count){
-  await cancelPreviousGames(env,msg.chat.id,"مجموع تاس");
  if(!["group","supergroup"].includes(msg.chat.type))throw new Error("این بازی فقط در گروه اجرا می‌شود.");
  // A game started in the group must publish its result only in the group.
  // channel_id is reserved for games explicitly started from the linked channel.
