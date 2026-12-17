@@ -3147,7 +3147,8 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       if (!["on","off","روشن","خاموش"].includes(mode)) return reply("روش استفاده:\n/currency on — فعال‌سازی محاسبه ارز\n/currency off — غیرفعال‌سازی محاسبه ارز");
       cfg.currency_enabled=["on","روشن"].includes(mode);
       await saveConfig(env,chatId,cfg);
-      return reply(cfg.currency_enabled ? "🎯 محاسبه قیمت ارزها در این گروه فعال شد." : "🎯 محاسبه قیمت ارزها در این گروه غیرفعال شد.");
+      if (!cfg.currency_enabled) return;
+      return reply("🎯 محاسبه قیمت ارزها در این گروه فعال شد.");
     }
     case "price":
       return marketPrice(env, chatId, msg.message_id, (cmd.args || "usdt").trim().toLowerCase());
@@ -4645,9 +4646,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if (cmd) {
     if (["group","supergroup"].includes(msg.chat.type) && ["market","price","dollar"].includes(cmd.name)) {
       const marketCfg=await config(env,msg.chat.id);
-      if (marketCfg.currency_enabled===false) {
-        return send(env,msg.chat.id,"🔕 محاسبه ارزها در این گروه غیرفعال است. ادمین گروه می‌تواند با /currency on آن را فعال کند.",{reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
-      }
+      if (marketCfg.currency_enabled===false) return;
     }
     return handleCommand(env, ctx, msg, cmd, new URL(webhookUrl).origin);
   }
