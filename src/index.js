@@ -383,8 +383,6 @@ function commandOf(text = "", entities = [], hasReply = false) {
   }
   const compactMissed = raw.match(/^\/nsfw(missedsexual|misseddrugs)(?:@\w+)?$/iu);
   if (compactMissed) return { name: "nsfw", args: compactMissed[1].toLowerCase()==="missedsexual" ? "missed sexual" : "missed drugs", token: "nsfw" };
-  const market = MARKET_ALIASES.find(item => item.re.test(fallback));
-  if (market) return { name: "market", args: market.currency };
   const m = fallback.match(/^(?:([/.])?)([\p{L}a-z0-9_]+)(?:@\w+)?(?:\s+([\s\S]*))?$/iu);
   if (!m) return null;
   const token = normalizeCommandToken(m[2]);
