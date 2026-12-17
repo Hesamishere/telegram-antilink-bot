@@ -54,6 +54,7 @@ async function makeLaunchLink(env, sessionId, apiOrigin) {
 
 export async function createChannelWheelSession(env, chatId, apiOrigin) {
   await ensureWheelTable(env);
+  await cancelPreviousGames(env,chatId,"گردونه");
   const id = crypto.randomUUID().replaceAll("-", "");
   const now = Math.floor(Date.now() / 1000);
   // The first channel admin who opens the Mini App claims creator access.
@@ -78,7 +79,6 @@ export async function createChannelWheelSession(env, chatId, apiOrigin) {
 }
 
 export async function createWheelSession(env, chatId, creator, apiOrigin, privateChatId = null) {
-  await cancelPreviousGames(env,chatId,"گردونه");
   await ensureWheelTable(env);
   if (!creator?.id) throw new Error("⚠️ شناسهٔ سازندهٔ گردونه مشخص نیست.");
   const id = crypto.randomUUID().replaceAll("-", "");
