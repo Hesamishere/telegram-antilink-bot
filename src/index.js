@@ -2241,15 +2241,19 @@ function mentionedUsername(msg) {
   const fromEntity = entity ? text.slice(Number(entity.offset), Number(entity.offset) + Number(entity.length)) : "";
   return fromEntity.replace(/^@/, "").toLowerCase() || null;
 }
-async function rememberGroupUser(env, msg) {
-  if (!msg.from || msg.from.is_bot || msg.sender_chat) return;
-  await env.DB.prepare(
-    "CREATE TABLE IF NOT EXISTS group_users (chat_id TEXT NOT NULL, user_id TEXT NOT NULL, username TEXT, first_name TEXT, last_name TEXT, updated_at TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(chat_id, user_id))"
-  ).run();
+async function rememberGroupMember(env, chat, user) {
+  if (!chat?.id || !["group","supergroup"].includes(chat.type) || !user?.id || user.is_bot) return;
   await env.DB.prepare(
     "INSERT INTO group_users (chat_id,user_id,username,first_name,last_name,updated_at) VALUES (?,?,?,?,?,CURRENT_TIMESTAMP) " +
     "ON CONFLICT(chat_id,user_id) DO UPDATE SET username=excluded.username, first_name=excluded.first_name, last_name=excluded.last_name, updated_at=CURRENT_TIMESTAMP"
-  ).bind(String(msg.chat.id),String(msg.from.id),msg.from.username ? msg.from.username.toLowerCase() : null,msg.from.first_name || "",msg.from.last_name || "").run();
+  ).bind(String(chat.id),String(user.id),user.username ? user.username.toLowerCase() : null,user.first_name || "",user.last_name || "").run();
+}
+async function rememberGroupUser(env, msg) {
+  if (!msg?.chat || !msg.from || msg.from.is_bot || msg.sender_chat) return;
+  await env.DB.prepare(
+    "CREATE TABLE IF NOT EXISTS group_users (chat_id TEXT NOT NULL, user_id TEXT NOT NULL, username TEXT, first_name TEXT, last_name TEXT, updated_at TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(chat_id, user_id))"
+  ).run();
+  await rememberGroupMember(env,msg.chat,msg.from);
 }
 async function commandTarget(env, msg) {
   // Target precedence: replied message, Telegram text_mention, known username, numeric ID.
@@ -4097,10 +4101,17 @@ async function moderate(env, ctx, msg) {
 }
 
 async function welcome(env,msg) {
-  const cfg=await config(env,msg.chat.id);
-  if(cfg.welcome===false&&!cfg.captcha&&!cfg.antiraid&&!cfg.antibot) return;
   const members=(msg.new_chat_members||[]);
   if(!members.length) return;
+  // ثبت اعضای تازه‌وارد مستقل از روشن یا خاموش بودن پیام خوشامدگویی
+  for (const member of members) {
+    if (!member?.is_bot) {
+      try { await rememberGroupMember(env,msg.chat,member); }
+      catch (e) { console.log("new member registration error",e?.message||String(e)); }
+    }
+  }
+  const cfg=await config(env,msg.chat.id);
+  if(cfg.welcome===false&&!cfg.captcha&&!cfg.antiraid&&!cfg.antibot) return;
   await ensureFeatureTables(env);
   const now=Math.floor(Date.now()/1000);
   for(const member of members) await env.DB.prepare("INSERT INTO raid_joins(chat_id,user_id,created_at) VALUES(?,?,?)").bind(String(msg.chat.id),String(member.id),now).run();
@@ -4211,6 +4222,16 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if (update.chat_member) {
     try { await recordReferralJoin(env,update); }
     catch(e) { console.log("referral join record error",e?.message||String(e)); }
+    const membership=update.chat_member;
+    const chat=membership.chat;
+    const member=membership.new_chat_member;
+    const status=member?.status;
+    const isMember=["member","administrator","creator"].includes(status) ||
+      (status==="restricted" && member?.is_member===true);
+    if (chat && ["group","supergroup"].includes(chat.type) && isMember) {
+      try { await rememberGroupMember(env,chat,member.user); }
+      catch(e) { console.log("chat member registration error",e?.message||String(e)); }
+    }
     return;
   }
   if (update.my_chat_member?.chat) {
