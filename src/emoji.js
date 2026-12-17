@@ -145,34 +145,58 @@ const COMMON_EMOJI = new Set(
   [..."😀 😃 😄 😁 😆 😅 😂 🙂 🙃 😉 😊 😍 🥰 😎 🤔 😴 😭 😢 😡 🤯 🥳 🤝 👋 🙏 👍 👎 👏 💪 ❤️ 🧡 💛 💚 💙 💜 🖤 🤍 💔 💯 🔥 ✨ ⭐ 🌟 ⚡ 💡 🎉 🎊 🏁 🚀 🎯 🎲 🎰 🏆 🥇 🥈 🥉 ⚽ 🏀 🎮 🎵 🎧 📌 📍 📎 📋 📊 📈 📉 📁 📂 📝 📢 📣 🔔 🔕 🔒 🔓 🔑 🔗 ⚙️ 🛠️ 🧩 💎 💰 💵 💳 🛒 🎁 🗑️ 🧹 🧰 🧪 🧬 🩺 🚫 ⛔ ⚠️ ❗ ❓ ✅ ☑️ ✔️ ❌ ✖️ ➕ ➖ ➡️ ⬅️ ⬆️ ⬇️ 🔄 🔃 🔁 🔂 ♻️ 🔍 🔎 🕒 ⏰ ⏳ ⌛ 📅 🗓️ 🌍 🌎 🌏 🌈 ☀️ 🌤️ ⛅ 🌧️ 🌦️ ⛈️ 🌩️ 🌨️ ❄️ 💧 ☔ 🌊 🌙 🌑 🌕 🌸 🌹 🌷 🍀 🌱 🌳 🍎 🍕 ☕ 🥤 🍔 🍟 🍰 🧁 🐱 🐶 🦊 🐼 🐸 🦋 🕊️ 🐦 🐧 🐢 🐍 🐉 🦄 👑 🎩 🧠 🫀 🫶 🫡 🫠 🫥 🫨 🫣 🫢 🫤 🩵 🩷 🩶 🩹 🫧 🪄 🪙 🪫 🪩 🪐 🛡️ 🗝️ 🧭 🪶 🪷 🪻 🪸 🪼 🪽 🪿 🫎 🫏 🫐 🫑 🫒 🫓 🫔 🫕 🫖 🫗 🫘 🫙 🫚 🫛".split(" "), ...["⚠","⭐","🗑","❤","☀","☔","⚙","➡","⬅","✔"]].flatMap(g => [g, g + VS16])
 );
 
+function premiumButtonIcon(button, kind, map) {
+  if (button?.icon_custom_emoji_id) return button;
+  const choices = {
+    enabled: ["🟢", "✅", "✔️"],
+    disabled: ["🔴", "❌", "⛔"],
+    close: ["❌", "✖️", "🗑️"],
+    back: ["⬅️", "↩️", "🔙"],
+    destructive: ["🗑️", "❌", "⛔"],
+    game: ["🎮", "🎯", "🏆"],
+    folder: ["📁", "📂"],
+    settings: ["⚙️", "🛠️"],
+    stats: ["📊", "📈"],
+    generic: [],
+  };
+  const candidates = [...(choices[kind] || choices.generic)];
+  const label = String(button?.text || "");
+  const glyphs = label.match(/(?:\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?)*)|(?:\p{Regional_Indicator}{2})|(?:[0-9#*]\uFE0F?\u20E3)/gu) || [];
+  candidates.push(...glyphs);
+  for (const glyph of candidates) {
+    const id = map[normalizeEmoji(glyph)];
+    if (id) return { ...button, icon_custom_emoji_id: String(id) };
+  }
+  return button;
+}
+
 function colorizeInlineKeyboard(payload) {
   const rows = payload?.reply_markup?.inline_keyboard;
   if (!Array.isArray(rows)) return payload;
 
-  const allButtons = rows.flat().filter(button => button && typeof button === "object");
-  const buttonText = button => String(button.text || "").replace(/^‹\\s*/, "").trim();
-  const callbackOf = button => String(button.callback_data || "");
+  const callbackOf = button => String(button?.callback_data || "");
+  const buttonText = button => String(button?.text || "").replace(/^‹\s*/, "").trim();
   const isBack = button => /بازگشت/u.test(buttonText(button)) || callbackOf(button) === "p:home";
   const isClose = button => callbackOf(button) === "p:close" ||
     callbackOf(button) === "menu:close" ||
-    /بستن(?:\\s|‌)*پنل/u.test(buttonText(button)) || /^بستن$/u.test(buttonText(button));
+    /بستن(?:\s|‌)*پنل/u.test(buttonText(button)) || /^بستن$/u.test(buttonText(button));
   const isGame = button => {
     const callback = callbackOf(button);
     const label = buttonText(button);
     return /^p:game:/i.test(callback) ||
-      /^(?:🎡\\s*)?(?:Spin|Arena|Casino)$/i.test(label) ||
+      /^(?:Spin|Arena|Casino)$/i.test(label) ||
       /^(?:کوییز|حدس کلمه|مجموع تاس|تاس زوج و فرد|بازی سکوت|اسلات|کازینو)$/u.test(label);
   };
   const destructiveCallback = /(?:^|:)(?:delete|remove|cancel)(?::|$)|(?:^|:)delete$/i;
-  const destructiveLabel = /^(?:حذف|پاکسازی|لغو)(?:\\s|‌|$)|حذف لینک قوانین|قطع\\s*اتصال|خاموش‌کردن\\s*عضویت/u;
+  const destructiveLabel = /^(?:حذف|پاکسازی|لغو)(?:\s|‌|$)|حذف لینک قوانین|قطع\s*اتصال|خاموش‌کردن\s*عضویت/u;
+  const map = registry();
 
   return {
     ...payload,
     reply_markup: {
       ...payload.reply_markup,
       inline_keyboard: rows.map(row => row.map(button => {
-        if (!button || typeof button !== "object" ||
-            callbackOf(button).startsWith("sudo:emoji:pick:")) return button;
+        if (!button || typeof button !== "object" || callbackOf(button).startsWith("sudo:emoji:pick:")) return button;
         if (button.url) return button;
 
         const callback = callbackOf(button);
@@ -183,31 +207,38 @@ function colorizeInlineKeyboard(payload) {
           const { style, ...rest } = value;
           return rest;
         };
-
-        // Close and dashboard-back are deliberately contrasting everywhere:
-        // close is red; dashboard-back is neutral (Telegram's default dark button).
-        if (isClose(button)) return { ...withBackSign, style: "danger" };
-        if (isBack(button)) return withoutStyle(withBackSign);
-
-        // Games are purple. Detail/folder navigation is neutral.
-        if (isGame(button)) return { ...withBackSign, style: "primary" };
-        if (callback.startsWith("p:folder:") ||
-            /(?:^|:)(?:details?|settings|manage|open|info)(?:$|:)/i.test(callback)) {
-          return withoutStyle(withBackSign);
-        }
-
         const state = /(?:^|[:_])(?:off|disable|disabled|inactive)(?:$|[:_])/i.test(callback) ||
-          /(?:غیرفعال|خاموش)(?:\\s|‌|$)/u.test(label) ? "disabled" :
+          /(?:غیرفعال|خاموش)(?:\s|‌|$)/u.test(label) ? "disabled" :
           /(?:^|[:_])(?:on|enable|enabled|active)(?:$|[:_])/i.test(callback) ||
-          /(?:فعال|روشن)(?:\\s|‌|$)/u.test(label) ? "enabled" : null;
-        if (state === "enabled") return { ...withBackSign, style: "success" };
-        if (state === "disabled") return { ...withBackSign, style: "danger" };
+          /(?:فعال|روشن)(?:\s|‌|$)/u.test(label) ? "enabled" : null;
 
-        if (destructiveCallback.test(callback) || destructiveLabel.test(label)) {
-          return { ...withBackSign, style: "danger" };
+        let result = withBackSign;
+        let iconKind = "generic";
+        if (isClose(button)) {
+          result = { ...withBackSign, style: "danger" };
+          iconKind = "close";
+        } else if (isBack(button)) {
+          result = withoutStyle(withBackSign);
+          iconKind = "back";
+        } else if (isGame(button)) {
+          result = { ...withBackSign, style: "primary" };
+          iconKind = "game";
+        } else if (callback.startsWith("p:folder:") || /(?:^|:)(?:details?|settings|manage|open|info)(?:$|:)/i.test(callback)) {
+          result = withoutStyle(withBackSign);
+          iconKind = callback.startsWith("p:folder:") ? "folder" : "settings";
+        } else if (state === "enabled") {
+          result = { ...withBackSign, style: "success" };
+          iconKind = "enabled";
+        } else if (state === "disabled") {
+          result = { ...withBackSign, style: "danger" };
+          iconKind = "disabled";
+        } else if (destructiveCallback.test(callback) || destructiveLabel.test(label)) {
+          result = { ...withBackSign, style: "danger" };
+          iconKind = "destructive";
+        } else if (/آمار|گزارش|وضعیت/u.test(label)) {
+          iconKind = "stats";
         }
-        // Preserve intentional colors on ordinary options; don't flatten a whole panel.
-        return withBackSign;
+        return premiumButtonIcon(result, iconKind, map);
       }))
     }
   };
