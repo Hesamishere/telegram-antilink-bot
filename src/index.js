@@ -372,8 +372,8 @@ function commandOf(text = "", entities = [], hasReply = false) {
   for (const match of raw.matchAll(/\S+/gu)) {
     const value = match[0], start = match.index, finish = start + value.length;
     const entity = mentionEntities.find(e => start < Number(e.offset) + Number(e.length) && finish > Number(e.offset));
-    const mention = !!entity || /@[a-z0-9_]{5,32}/iu.test(value);
-    const bare = value.replace(/^[/.]/u, "").replace(/@[a-z0-9_]{5,32}$/iu, "");
+    const mention = !!entity || /@[a-z0-9_]{1,32}/iu.test(value);
+    const bare = value.replace(/^[/.]/u, "").replace(/@[a-z0-9_]{1,32}$/iu, "");
     const name = COMMAND_LOOKUP.get(normalizeCommandToken(bare));
     const numeric = /^\d{5,20}$/u.test(normalizeCommandText(value));
     tokens.push({ value, mention, name, numeric, bare });
