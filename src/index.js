@@ -1217,18 +1217,27 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       const state=userPermissionState(member,chat);
       state[permission]=!state[permission];
       const permissions=Object.fromEntries(USER_PERMISSION_ITEMS.map(([key])=>[key,state[key]]));
+      // Only a failure from restrictChatMember means the permission change failed.
       await tg(env,"restrictChatMember",{
         chat_id:groupId,user_id:Number(targetId),permissions,use_independent_chat_permissions:true
       });
-      const updated=await tg(env,"getChatMember",{chat_id:groupId,user_id:Number(targetId)});
-      const latest=userPermissionState(updated,chat);
-      await tg(env,"editMessageText",{
-        chat_id:groupId,message_id:q.message.message_id,
-        text:userPermissionPanelText(updated.user||member.user,updated,latest),
-        parse_mode:"HTML",reply_markup:userPermissionKeyboard(targetId,latest)
-      });
-      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:latest[permission]?"دسترسی روشن شد.":"دسترسی خاموش شد."});
-      await audit(env,groupId,"پرمیشن "+permission+" برای کاربر "+targetId+" به "+(latest[permission]?"روشن":"خاموش")+" تغییر کرد.");
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:state[permission]?"دسترسی روشن شد.":"دسترسی خاموش شد."});
+      // Refreshing the panel or writing the audit log must not turn a successful
+      // Telegram permission update into a misleading failure alert.
+      try {
+        await tg(env,"editMessageText",{
+          chat_id:groupId,message_id:q.message.message_id,
+          text:userPermissionPanelText(member.user,member,state),
+          parse_mode:"HTML",reply_markup:userPermissionKeyboard(targetId,state)
+        });
+      } catch(error) {
+        console.log("user permission panel refresh failed",error?.message||String(error));
+      }
+      try {
+        await audit(env,groupId,"پرمیشن "+permission+" برای کاربر "+targetId+" به "+(state[permission]?"روشن":"خاموش")+" تغییر کرد.");
+      } catch(error) {
+        console.log("user permission audit failed",error?.message||String(error));
+      }
     } catch(error) {
       console.log("user permission toggle error",error?.message||String(error));
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"تغییر پرمیشن ناموفق بود؛ دسترسی Restrict Members ربات را بررسی کن.",show_alert:true});
