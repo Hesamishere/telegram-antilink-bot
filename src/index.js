@@ -442,7 +442,7 @@ function parseDuration(input) {
     .replace(/[۰-۹]/g, d => "۰۱۲۳۴۵۶۷۸۹".indexOf(d))
     .replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d))
     .replaceAll("ي", "ی").replaceAll("ك", "ک");
-  if (!raw) return 30*60;
+  if (!raw) return 0;
   if (/^(forever|permanent|دائمی)$/iu.test(raw)) return 0;
   const m = raw.match(/^(\d+)\s*(m|min|mins|minute|minutes|دقیقه|دقیقه‌ای|h|hr|hrs|hour|hours|ساعت|d|day|days|روز)?$/iu);
   if (!m) return null;
@@ -2582,18 +2582,18 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       return reply("🧹 پاکسازی فهرست سکوت انجام شد.\\n\\nرفع سکوت موفق: "+cleared+"\\nناموفق: "+failed+(failed?"\\nبرای موارد ناموفق، دسترسی ربات و وضعیت عضویت را بررسی کن.":""));
     }
     case "mute": {
-      if (!u) return reply("کاربر را منشن کن یا روی پیامش ریپلای بزن. مثال: روی پیام کاربر ریپلای کن و «سکوت ۳۰» بفرست.");
+      if (!u) return reply("کاربر را منشن کن یا روی پیامش ریپلای بزن. مثال: «سکوت ۳۰ دقیقه» یا «سکوت ۲ ساعت». بدون نوشتن مدت، سکوت دائمی می‌شود.");
       if (u.is_bot) return reply("ربات را نمی‌توان سکوت کرد.");
       const durationInput=args.join(" ").trim();
       const duration=parseDuration(durationInput);
-      if(duration===null) return reply("زمان نامعتبر است. نمونه: سکوت ۳۰ (دقیقه)، سکوت 2h یا سکوت 1d؛ برای دائمی بنویس «سکوت دائمی».");
+      if(duration===null) return reply("زمان نامعتبر است. نمونه‌ها: سکوت ۳۰ دقیقه، سکوت ۲ ساعت، سکوت ۷ روز.");
       const until=duration?Math.floor(Date.now()/1000)+duration:0;
       try {
         await tg(env,"restrictChatMember",{chat_id:chatId,user_id:u.id,permissions:{can_send_messages:false},...(until?{until_date:until}:{})});
         await trackModeration(env,chatId,u,"mute",true,"سکوت دستی",until||null);
         const label=duration?(duration%86400===0?(duration/86400)+" روز":duration%3600===0?(duration/3600)+" ساعت":Math.ceil(duration/60)+" دقیقه"):"دائمی";
         await audit(env,chatId,"کاربر "+u.id+" سکوت شد؛ مدت: "+label);
-        return reply(mention(u)+" به مدت "+label+" سکوت شد.",{parse_mode:"HTML"});
+        return reply(duration ? mention(u)+" به مدت "+label+" سکوت شد." : mention(u)+" برای همیشه سکوت شد.",{parse_mode:"HTML"});
       } catch(error) {
         console.log("manual mute failed",chatId,u.id,error?.message||String(error));
         return reply("اعمال سکوت ناموفق بود. دسترسی Restrict Members ربات و ادمین‌بودن هدف را بررسی کن.");
@@ -2736,8 +2736,15 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       return reply(`تگ تلگرام ${mention(u)} حذف شد.`, { parse_mode: "HTML" });
     }
     case "warn": {
-      if(!u) return reply("روی پیام کاربر ریپلای کن.");
+      if(!u) return reply("روی پیام کاربر ریپلای کن یا او را منشن کن.");
       if(u.is_bot) return reply("برای ربات‌ها اخطار ثبت نمی‌شود.");
+      try {
+        const member=await tg(env,"getChatMember",{chat_id:chatId,user_id:u.id});
+        if(["administrator","creator"].includes(member.status)) return reply("به ادمین یا مالک گروه نمی‌توان اخطار داد.");
+      } catch(error) {
+        console.log("warn target role check failed",chatId,u.id,error?.message||String(error));
+        return reply("وضعیت کاربر مشخص نشد؛ اخطار ثبت نشد.");
+      }
       const count=await addWarning(env,chatId,u.id), action=await applyWarningPolicy(env,chatId,u,count);
       await audit(env,chatId,"اخطار دستی برای "+u.id+": "+count);
       return reply(mention(u)+" "+escapeHtml(action),{parse_mode:"HTML"});
