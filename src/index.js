@@ -401,7 +401,7 @@ function commandOf(text = "", entities = [], hasReply = false) {
     "mute", "ban", "unmute", "unban", "user", "id", "warn", "warnings", "resetwarn",
     "vip", "unvip", "tag", "untag", "setbotadmin", "unsetbotadmin", "report",
     "settimer", "setwelcome", "setchannel", "setjoin", "antilink", "antiswear",
-    "welcome", "dump", "groupinfo", "sumdice", "quiz", "word", "nsfw", "setlog",
+    "welcome", "dump", "groupinfo", "dice", "sumdice", "quiz", "word", "nsfw", "setlog",
     "setwelcomephoto", "allowdomain", "removedomain", "setrules", "schedule",
   ]);
   const unprefixedPurgeCount = name === "purge" && /^\d+$/u.test(args);
