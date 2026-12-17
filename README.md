@@ -32,9 +32,7 @@ npx wrangler d1 execute antilink-manager-db --remote --file=./schema.sql
 npx wrangler secret put BOT_TOKEN
 npx wrangler secret put BOT_ID
 npx wrangler secret put WEBHOOK_SECRET
-npx wrangler secret put ALANCHAND_TOKEN
 ```
-اگر قابلیت قیمت را نمی‌خواهید، می‌توانید `ALANCHAND_TOKEN` را تنظیم نکنید.
 
 ## 5) Deploy
 ```bash
@@ -61,7 +59,6 @@ curl "https://api.telegram.org/bot<BOT_TOKEN>/setWebhook" \
 - `/welcome on|off`
 - `/setwelcome متن`
 - `/setchannel @channel` یا `/setchannel off`
-- `/price`
 - `/ping`
 
 ## نکات
