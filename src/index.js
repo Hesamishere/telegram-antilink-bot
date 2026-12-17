@@ -314,7 +314,10 @@ const COMMANDS = new Set([
 ]);
 // Treat Persian alef variants as equivalent in command names (ا / آ).
 function normalizeCommandToken(value) {
-  return String(value || "").replaceAll("آ", "ا");
+  return String(value || "").normalize("NFKC")
+    .replace(/[\u200c\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff\u0640]/gu, "")
+    .replaceAll("ي", "ی").replaceAll("ى", "ی").replaceAll("ك", "ک")
+    .replace(/[أإٱآ]/gu, "ا").toLocaleLowerCase("fa");
 }
 const COMMAND_LOOKUP = new Map();
 for (const name of COMMANDS) COMMAND_LOOKUP.set(normalizeCommandToken(name), name);
@@ -355,6 +358,24 @@ function commandOf(text = "", entities = []) {
   const leadingTextMention = (entities || []).find(e => e.type === "text_mention" && Number(e.offset) === 0 && raw.slice(Number(e.length)).trim());
   const leadingUsername = raw.match(/^@([a-z0-9_]{5,32})\s+/iu);
   const leadingTarget = !!leadingTextMention || !!leadingUsername;
+  // Resolve target-aware commands from either visual order before the generic parser.
+  // This avoids relying on Telegram entity offsets, which can be misleading in RTL text.
+  const targetCommandNames = new Set([
+    "mute", "ban", "unmute", "unban", "user", "id", "warn", "warnings", "resetwarn",
+    "vip", "unvip", "tag", "untag", "setbotadmin", "unsetbotadmin", "report"
+  ]);
+  const tokenName = value => COMMAND_LOOKUP.get(normalizeCommandToken(String(value || "").replace(/^[/.]/u, "").replace(/@\\w+$/u, "")));
+  const commandFirst = raw.match(/^(?:[/.])?([^\\s]+)(?:\\s+([\\s\\S]*))?$/u);
+  if (commandFirst) {
+    const name = tokenName(commandFirst[1]);
+    const args = (commandFirst[2] || "").trim();
+    if (name && targetCommandNames.has(name) && args) {
+      const hasTarget = /^@?[a-z0-9_]{5,32}(?:\\s|$)/iu.test(args)
+        || /^\\d{5,20}(?:\\s|$)/u.test(args)
+        || (entities || []).some(e => ["mention", "text_mention"].includes(e.type) && Number(e.offset) > 0);
+      if (hasTarget) return { name, args, token: normalizeCommandToken(commandFirst[1]) };
+    }
+  }
   if (leadingTextMention) raw = raw.slice(Number(leadingTextMention.length)).trimStart();
   else if (leadingUsername) raw = raw.slice(leadingUsername[0].length).trimStart();
   const prefixed = /^[/.]/u.test(raw);
