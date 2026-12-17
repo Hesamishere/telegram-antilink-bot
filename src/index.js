@@ -380,7 +380,12 @@ function commandOf(text = "", entities = [], hasReply = false) {
   }
   const targetCommand = tokens.find(t => t.name && targetCommands.has(t.name) && !t.mention);
   if (targetCommand && (hasReply || tokens.some(t => t.mention || t.numeric) || /^[/.]/u.test(targetCommand.value))) {
-    const args = tokens.filter(t => t !== targetCommand && !t.mention && !t.numeric).map(t => t.value).join(" ").trim();
+    let numericTargetConsumed = false;
+    const args = tokens.filter(t => {
+      if (t === targetCommand || t.mention) return false;
+      if (t.numeric && !numericTargetConsumed) { numericTargetConsumed = true; return false; }
+      return true;
+    }).map(t => t.value).join(" ").trim();
     return { name: targetCommand.name, args, token: normalizeCommandToken(targetCommand.bare), targetRequired: true };
   }
 
