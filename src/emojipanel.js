@@ -144,11 +144,11 @@ export async function handleEmojiPanelCallback(env, q, isSudo) {
   const chatId = q.message?.chat?.id;
   const messageId = q.message?.message_id;
   if (!isSudo) {
-    await tg(env, "answerCallbackQuery", { callback_query_id: q.id, text: "دسترسی فقط برای Sudo است.", show_alert: true });
+    await tg(env, "answerCallbackQuery", { callback_query_id: q.id, text: "🔒 این بخش فقط برای مدیر اصلی در دسترس است.", show_alert: true });
     return true;
   }
   if (!chatId || q.message?.chat?.type !== "private") {
-    await tg(env, "answerCallbackQuery", { callback_query_id: q.id, text: "این پنل فقط در پیوی ربات کار می‌کند.", show_alert: true });
+    await tg(env, "answerCallbackQuery", { callback_query_id: q.id, text: "💬 این پنل فقط در گفت‌وگوی خصوصی با ربات کار می‌کند.", show_alert: true });
     return true;
   }
   await tg(env, "answerCallbackQuery", { callback_query_id: q.id });
@@ -161,18 +161,18 @@ export async function handleEmojiPanelCallback(env, q, isSudo) {
     await showMissing(env,chatId,messageId,page);
   } else if (data.startsWith("sudo:emoji:pick:")) {
     let fallback; try { fallback=normalizeEmoji(decodeURIComponent(data.slice("sudo:emoji:pick:".length))); } catch {}
-    if(!fallback) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"ایموجی نامعتبر است.",show_alert:true}); return true; }
+    if(!fallback) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"⚠️ ایموجی نامعتبر است.",show_alert:true}); return true; }
     const prior=await getPickPanel(env,q.from.id);
     await setState(env,q.from.id,"await_custom",fallback);
     await setPickPanel(env,q.from.id,chatId,messageId,prior?.page||0);
     await tg(env,"editMessageText",{chat_id:chatId,message_id:messageId,parse_mode:"HTML",
-      text:"🧩 ایموجی انتخاب‌شده: "+esc(fallback)+"\n\nحالا فقط نسخهٔ <b>کاستوم / پرمیوم</b> همین ایموجی رو بفرست. بعد از ثبت، همین پنل به‌روزرسانی می‌شه.",
+      text: "+esc(fallback)+"\n\nحالا فقط نسخهٔ <b>کاستوم / پرمیوم</b> همین ایموجی رو بفرست. بعد از ثبت، همین پنل به‌روزرسانی می‌شه.",
       reply_markup:{inline_keyboard:[[{text:"❌ لغو",callback_data:"sudo:emoji:cancel"}],BACK_ROW]}});
   } else if (data.startsWith("sudo:emoji:change:")) {
     const id = Number(data.slice("sudo:emoji:change:".length));
     const row = (await listCustomEmoji(env, 500)).find((item) => Number(item.id) === id);
     if (!row) {
-      await tg(env, "editMessageText", { chat_id: chatId, message_id: messageId, text: "این ایموجی دیگر در فهرست نیست.", reply_markup: { inline_keyboard: [[{ text: "📋 بازخوانی فهرست", callback_data: "sudo:emoji:list" }], BACK_ROW] } });
+      await tg(env, "editMessageText", { chat_id: chatId, message_id: messageId, text: "📭 این ایموجی دیگر در فهرست وجود ندارد.", reply_markup: { inline_keyboard: [[{ text: "📋 بازخوانی فهرست", callback_data: "sudo:emoji:list" }], BACK_ROW] } });
       return true;
     }
     await setState(env, q.from.id, "await_custom", row.fallback);
@@ -230,18 +230,18 @@ export async function handleEmojiPanelMessage(env, msg, isSudo) {
 
   if (state.step === "await_fallback") {
     if (customEmojiEntity(msg)) {
-      await reply("این ایموجی پرمیومه. اول باید یک ایموجی <b>معمولی</b> بفرستی؛ نسخه‌ی پرمیوم رو تو مرحله‌ی بعد می‌گیرم.", { reply_markup: CANCEL_KEYBOARD });
+      await reply("⚠️ این ایموجی پرمیوم است. ابتدا یک ایموجی <b>معمولی</b> بفرست؛ نسخهٔ پرمیوم را در مرحلهٔ بعد دریافت می‌کنم.", { reply_markup: CANCEL_KEYBOARD });
       return true;
     }
     const emoji = singleEmoji(msg.text);
     if (!emoji) {
-      await reply("فقط <b>یک</b> ایموجی معمولی بفرست (بدون متن اضافه).", { reply_markup: CANCEL_KEYBOARD });
+      await reply("⚠️ فقط <b>یک</b> ایموجی معمولی بفرست؛ بدون متن اضافه.", { reply_markup: CANCEL_KEYBOARD });
       return true;
     }
     await setState(env, msg.from.id, "await_custom", normalizeEmoji(emoji));
     await reply(
       "✅ ایموجی معمولی: " + esc(emoji) + "\n\n" +
-      "مرحله ۲ از ۲: حالا <b>ایموجی پرمیوم (کاستوم)</b> رو بفرست؛ همونی که از این به بعد در پیام‌های ربات نمایش داده می‌شه.",
+      "مرحلهٔ ۲ از ۲: حالا <b>ایموجی پرمیوم (کاستوم)</b> را بفرست؛ همان ایموجی‌ای که از این پس در پیام‌های ربات نمایش داده می‌شود.",
       { reply_markup: CANCEL_KEYBOARD },
     );
     return true;
@@ -250,14 +250,14 @@ export async function handleEmojiPanelMessage(env, msg, isSudo) {
   if (state.step === "await_custom") {
     const entity = customEmojiEntity(msg);
     if (!entity?.custom_emoji_id) {
-      await reply("ایموجی پرمیوم پیدا نشد. یک <b>ایموجی کاستوم (پرمیوم)</b> بفرست.", { reply_markup: CANCEL_KEYBOARD });
+      await reply("⚠️ ایموجی پرمیوم شناسایی نشد. یک <b>ایموجی کاستوم (پرمیوم)</b> بفرست.", { reply_markup: CANCEL_KEYBOARD });
       return true;
     }
     const emojiId = String(entity.custom_emoji_id);
     try {
       const stickers = await tg(env, "getCustomEmojiStickers", { custom_emoji_ids: [emojiId] });
       if (Array.isArray(stickers) && !stickers.length) {
-        await reply("این ایموجی پرمیوم معتبر نیست. یکی دیگه بفرست.", { reply_markup: CANCEL_KEYBOARD });
+        await reply("⚠️ این ایموجی پرمیوم معتبر نیست. یکی دیگر بفرست.", { reply_markup: CANCEL_KEYBOARD });
         return true;
       }
     } catch (error) {
@@ -282,7 +282,7 @@ export async function handleEmojiPanelMessage(env, msg, isSudo) {
       "✅ <b>ایموجی پرمیوم ثبت شد.</b>\n\n" +
       "ایموجی معمولی: " + esc(fallback) + "\n" +
       "شناسه: <code>" + esc(emojiId) + "</code>\n\n" +
-      "از این به بعد " + esc(fallback) + " در پیام‌های ربات با نسخه‌ی پرمیوم نمایش داده می‌شه.",
+      "از این پس " + esc(fallback) + " در پیام‌های ربات با نسخهٔ پرمیوم نمایش داده می‌شود.",
       {
         reply_markup: {
           inline_keyboard: [
