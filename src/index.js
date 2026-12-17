@@ -363,6 +363,10 @@ const MARKET_ALIASES = [
 function commandOf(text = "", entities = [], hasReply = false) {
   const raw = String(text || "");
   const normalized = normalizeCommandText(raw);
+  // Multi-word reset-warning command must be recognized before the generic
+  // target-command scanner sees "اخطار" as the standalone warn command.
+  const resetWarnings = normalized.match(/^(?:[/.])?(?:حذف|پاک\s+کردن|پاک)[ _]+اخطار(?:@\w+)?(?:\s+([\s\S]*))?$/u);
+  if (resetWarnings) return { name: "resetwarn", args: (resetWarnings[1] || "").trim(), token: "حذف_اخطار", targetRequired: true };
   const targetCommands = new Set([
     "mute", "ban", "unmute", "unban", "user", "id", "warn", "warnings", "resetwarn",
     "vip", "unvip", "tag", "untag", "setbotadmin", "unsetbotadmin", "report"
