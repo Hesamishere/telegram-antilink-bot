@@ -21,7 +21,7 @@ const result = applyCustomEmojiPayload("sendMessage", payload);
 const buttons = result.reply_markup.inline_keyboard[0];
 assert.equal(buttons[0].style, undefined);
 assert.equal(buttons[1].style, "danger");
-assert.equal(buttons[2].style, undefined);
+assert.equal(buttons[2].style, "primary");
 assert.equal(buttons[3].style, undefined);
 assert.equal(buttons[4].style, undefined);
 assert.equal(buttons[5].style, "danger");
