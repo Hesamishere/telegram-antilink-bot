@@ -153,7 +153,15 @@ function premiumButtonIcon(button, kind, map) {
     close: ["❌", "✖️", "🗑️"],
     back: ["⬅️", "↩️", "🔙"],
     destructive: ["🗑️", "❌", "⛔"],
-    game: ["🎮", "🎯", "🏆"],
+    game: ["🎮"],
+    gameQuiz: ["🧠", "❓"],
+    gameWord: ["🔤", "🔎"],
+    gameSumDice: ["🎲", "➕"],
+    gameOddEven: ["⚖️", "🎯"],
+    gameSilence: ["🤫", "🔕"],
+    gameArena: ["⚔️", "🏟️"],
+    gameWheel: ["🎡", "🔄"],
+    gameDice: ["🎲", "🎯"],
     folder: ["📁", "📂"],
     settings: ["⚙️", "🛠️"],
     stats: ["📊", "📈"],
@@ -180,13 +188,23 @@ function colorizeInlineKeyboard(payload) {
   const isClose = button => callbackOf(button) === "p:close" ||
     callbackOf(button) === "menu:close" ||
     /بستن(?:\s|‌)*پنل/u.test(buttonText(button)) || /^بستن$/u.test(buttonText(button));
-  const isGame = button => {
+  const gameKind = button => {
     const callback = callbackOf(button);
     const label = buttonText(button);
-    return /^p:game:/i.test(callback) ||
-      /^(?:Spin|Arena|Casino)$/i.test(label) ||
-      /^(?:کوییز|حدس کلمه|مجموع تاس|تاس زوج و فرد|بازی سکوت|اسلات|کازینو)$/u.test(label);
+    const value = (callback + " " + label).toLowerCase();
+    if (/casino|slot|کازینو|اسلات|قمار|شرط/i.test(value)) return null;
+    if (/quiz|کوییز|سوال|سؤال/u.test(value)) return "gameQuiz";
+    if (/word|حدس.?کلمه|کلمه/u.test(value)) return "gameWord";
+    if (/sum.?dice|مجموع.?تاس/u.test(value)) return "gameSumDice";
+    if (/even|odd|زوج.?فرد|فرد.?زوج/u.test(value)) return "gameOddEven";
+    if (/silence|سکوت/u.test(value)) return "gameSilence";
+    if (/arena|آرنا|میدان/u.test(value)) return "gameArena";
+    if (/wheel|spin|چرخ|گردونه/u.test(value)) return "gameWheel";
+    if (/dice|تاس/u.test(value)) return "gameDice";
+    if (/^p:game:/i.test(callback) || /^(?:بازی|games?)$/iu.test(label)) return "game";
+    return null;
   };
+  const isGame = button => Boolean(gameKind(button));
   const destructiveCallback = /(?:^|:)(?:delete|remove|cancel)(?::|$)|(?:^|:)delete$/i;
   const destructiveLabel = /^(?:حذف|پاکسازی|لغو)(?:\s|‌|$)|حذف لینک قوانین|قطع\s*اتصال|خاموش‌کردن\s*عضویت/u;
   const map = registry();
@@ -222,7 +240,7 @@ function colorizeInlineKeyboard(payload) {
           iconKind = "back";
         } else if (isGame(button)) {
           result = { ...withBackSign, style: "primary" };
-          iconKind = "game";
+          iconKind = gameKind(button) || "game";
         } else if (callback.startsWith("p:folder:") || /(?:^|:)(?:details?|settings|manage|open|info)(?:$|:)/i.test(callback)) {
           result = withoutStyle(withBackSign);
           iconKind = callback.startsWith("p:folder:") ? "folder" : "settings";
