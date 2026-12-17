@@ -313,11 +313,19 @@ const COMMANDS = new Set([
   "ping","price","dollar","market","currency","warn","warnings","resetwarn","id","casino","spin","panel","stats","antispam","antiraid","captcha","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains","setlog","setrules","schedule","locks","warnsettings","setwelcomephoto","link","newlink","groupinfo","admins","members","rules","report","pin","unpin","purge","coin","dice","sumdice","cancelgame","8ball","leaderboard","quiz","word","arena","dump","html","size" ,"events","user","mention"
 ]);
 // Treat Persian alef variants as equivalent in command names (ا / آ).
-function normalizeCommandToken(value) {
+function normalizeCommandText(value) {
   return String(value || "").normalize("NFKC")
-    .replace(/[\u200c\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff\u0640]/gu, "")
-    .replaceAll("ي", "ی").replaceAll("ى", "ی").replaceAll("ك", "ک")
-    .replace(/[أإٱآ]/gu, "ا").toLocaleLowerCase("fa");
+    .replace(/[\u064b-\u065f\u0670\u06d6-\u06ed\u0640]/gu, "")
+    .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/gu, " ")
+    .replace(/[أإٱآ]/gu, "ا").replaceAll("ي", "ی").replaceAll("ى", "ی")
+    .replaceAll("ك", "ک").replaceAll("ۀ", "ه").replaceAll("ة", "ه")
+    .replace(/[۰-۹]/g, d => "۰۱۲۳۴۵۶۷۸۹".indexOf(d))
+    .replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d))
+    .replace(/[\t\r\n]+/gu, " ").replace(/\s+/gu, " ")
+    .trim().toLowerCase();
+}
+function normalizeCommandToken(value) {
+  return normalizeCommandText(value).replace(/[\s_-]+/gu, "");
 }
 const COMMAND_LOOKUP = new Map();
 for (const name of COMMANDS) COMMAND_LOOKUP.set(normalizeCommandToken(name), name);
@@ -352,44 +360,43 @@ const MARKET_ALIASES = [
   { re: /^(?:قیمت[ ]+)?(?:دلار کانادا|cad)$/iu, currency: "cad" },
   { re: /^(?:قیمت[ ]+)?(?:دلار استرالیا|aud)$/iu, currency: "aud" },
 ];
-function commandOf(text = "", entities = []) {
-  let raw = String(text).normalize("NFKC").replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/gu, "").trim().replaceAll("ي", "ی").replaceAll("ك", "ک");
-  // Accept a typed username or a Telegram text_mention before an unprefixed command.
-  const leadingTextMention = (entities || []).find(e => e.type === "text_mention" && Number(e.offset) === 0 && raw.slice(Number(e.length)).trim());
-  const leadingUsername = raw.match(/^@([a-z0-9_]{5,32})\s+/iu);
-  const leadingTarget = !!leadingTextMention || !!leadingUsername;
-  // Resolve target-aware commands from either visual order before the generic parser.
-  // This avoids relying on Telegram entity offsets, which can be misleading in RTL text.
-  const targetCommandNames = new Set([
+function commandOf(text = "", entities = [], hasReply = false) {
+  const raw = String(text || "");
+  const normalized = normalizeCommandText(raw);
+  const targetCommands = new Set([
     "mute", "ban", "unmute", "unban", "user", "id", "warn", "warnings", "resetwarn",
     "vip", "unvip", "tag", "untag", "setbotadmin", "unsetbotadmin", "report"
   ]);
-  const tokenName = value => COMMAND_LOOKUP.get(normalizeCommandToken(String(value || "").replace(/^[/.]/u, "").replace(/@\w+$/u, "")));
-  const commandFirst = raw.match(/^(?:[/.])?([^\s]+)(?:\s+([\s\S]*))?$/u);
-  if (commandFirst) {
-    const name = tokenName(commandFirst[1]);
-    const args = (commandFirst[2] || "").trim();
-    if (name && targetCommandNames.has(name) && args) {
-      const hasTarget = /^@?[a-z0-9_]{5,32}(?:\s|$)/iu.test(args)
-        || /^\d{5,20}(?:\s|$)/u.test(args)
-        || (entities || []).some(e => ["mention", "text_mention"].includes(e.type) && Number(e.offset) > 0);
-      if (hasTarget) return { name, args, token: normalizeCommandToken(commandFirst[1]) };
-    }
+  const mentionEntities = (entities || []).filter(e => ["mention", "text_mention"].includes(e.type));
+  const tokens = [];
+  for (const match of raw.matchAll(/\S+/gu)) {
+    const value = match[0], start = match.index, finish = start + value.length;
+    const entity = mentionEntities.find(e => start < Number(e.offset) + Number(e.length) && finish > Number(e.offset));
+    const mention = !!entity || /@[a-z0-9_]{5,32}/iu.test(value);
+    const bare = value.replace(/^[/.]/u, "").replace(/@[a-z0-9_]{5,32}$/iu, "");
+    const name = COMMAND_LOOKUP.get(normalizeCommandToken(bare));
+    const numeric = /^\d{5,20}$/u.test(normalizeCommandText(value));
+    tokens.push({ value, mention, name, numeric, bare });
   }
-  if (leadingTextMention) raw = raw.slice(Number(leadingTextMention.length)).trimStart();
-  else if (leadingUsername) raw = raw.slice(leadingUsername[0].length).trimStart();
-  const prefixed = /^[/.]/u.test(raw);
-  const setTimer = raw.match(/^(?:[/.])?set\s+timer(?:@\w+)?(?:\s+([\s\S]*))?$/iu);
+  const targetCommand = tokens.find(t => t.name && targetCommands.has(t.name) && !t.mention);
+  if (targetCommand && (hasReply || tokens.some(t => t.mention || t.numeric) || /^[/.]/u.test(targetCommand.value))) {
+    const args = tokens.filter(t => t !== targetCommand && !t.mention && !t.numeric).map(t => t.value).join(" ").trim();
+    return { name: targetCommand.name, args, token: normalizeCommandToken(targetCommand.bare), targetRequired: true };
+  }
+
+  let fallback = normalized;
+  const prefixed = /^[/.]/u.test(fallback);
+  const setTimer = fallback.match(/^(?:[/.])?set\s+timer(?:@\w+)?(?:\s+([\s\S]*))?$/iu);
   if (setTimer) {
     const args = (setTimer[1] || "").trim();
     if (args && !prefixed) return null;
     return { name: "settimer", args, token: "set timer" };
   }
-  const clearMutes = raw.match(/^(?:[/.])?(?:حذف|پاکسازی)[ _]+سکوت(?:@\w+)?$/iu);
+  const clearMutes = fallback.match(/^(?:[/.])?(?:حذف|پاکسازی)[ _]+سکوت(?:@\w+)?$/u);
   if (clearMutes) return { name: "clearmutes", args: "", token: "حذف_سکوت" };
-  const cancelGame = raw.match(/^(?:[/.])?لغو[ _]+بازی(?:@\w+)?$/iu);
+  const cancelGame = fallback.match(/^(?:[/.])?لغو[ _]+بازی(?:@\w+)?$/u);
   if (cancelGame) return { name: "cancelgame", args: "", token: "لغو_بازی" };
-  const sumDice = raw.match(/^(?:[/.])?مجموع[ _]+تاس(?:@\w+)?(?:\s+([\s\S]*))?$/iu);
+  const sumDice = fallback.match(/^(?:[/.])?مجموع[ _]+تاس(?:@\w+)?(?:\s+([\s\S]*))?$/u);
   if (sumDice) {
     const args = (sumDice[1] || "").trim();
     if (args && !prefixed) return null;
@@ -397,27 +404,14 @@ function commandOf(text = "", entities = []) {
   }
   const compactMissed = raw.match(/^\/nsfw(missedsexual|misseddrugs)(?:@\w+)?$/iu);
   if (compactMissed) return { name: "nsfw", args: compactMissed[1].toLowerCase()==="missedsexual" ? "missed sexual" : "missed drugs", token: "nsfw" };
-  const market = MARKET_ALIASES.find(item => item.re.test(raw.toLowerCase()));
+  const market = MARKET_ALIASES.find(item => item.re.test(fallback));
   if (market) return { name: "market", args: market.currency };
-
-  const m = raw.match(/^(?:([/.])?)([\p{L}a-z0-9_]+)(?:@\w+)?(?:\s+([\s\S]*))?$/iu);
+  const m = fallback.match(/^(?:([/.])?)([\p{L}a-z0-9_]+)(?:@\w+)?(?:\s+([\s\S]*))?$/iu);
   if (!m) return null;
-  const token = normalizeCommandToken(m[2].toLowerCase());
+  const token = normalizeCommandToken(m[2]);
   const name = COMMAND_LOOKUP.get(token);
   if (!name) return null;
   const args = (m[3] || "").trim();
-  // Also accept a target mention after the command: "میوت @username".
-  const targetCommands = new Set([
-    "mute", "ban", "unmute", "unban", "user", "id", "warn", "warnings", "resetwarn",
-    "vip", "unvip", "tag", "untag", "setbotadmin", "unsetbotadmin", "report"
-  ]);
-  const trailingTarget = !!args && (
-    /^@[a-z0-9_]{5,32}(?:\s|$)/iu.test(args) ||
-    /^\d{5,20}(?:\s|$)/u.test(args) ||
-    (entities || []).some(e => ["mention", "text_mention"].includes(e.type) && Number(e.offset) > 0)
-  );
-
-  // Commands that legitimately accept arguments. All other commands must be the entire message.
   const argumentCommands = new Set([
     "mute", "ban", "unmute", "unban", "user", "id", "warn", "warnings", "resetwarn",
     "vip", "unvip", "tag", "untag", "setbotadmin", "unsetbotadmin", "report",
@@ -426,17 +420,9 @@ function commandOf(text = "", entities = []) {
     "setwelcomephoto", "allowdomain", "removedomain", "setrules", "schedule",
     "warnsettings", "spin", "dice", "arena", "price", "market", "currency", "casino", "purge"
   ]);
-
-  // Bulk deletion is intentionally available as the plain Persian command "حذف ۲۰".
-  // Other argument-taking commands still require an explicit prefix or target mention.
-  const unprefixedPurgeCount = name === "purge" && /^[0-9۰-۹٠-٩]+$/u.test(args);
-  if (args && ((!m[1] && !leadingTarget && !unprefixedPurgeCount && !(trailingTarget && targetCommands.has(name))) || !argumentCommands.has(name))) return null;
-
-  // Ban also accepts a target mention after the command, e.g. /بن @username.
-
-  let normalizedArgs = args;
-  normalizedArgs = normalizedArgs.replace(/^روشن\b/u, "on").replace(/^خاموش\b/u, "off");
-  return { name, args: normalizedArgs, token };
+  const unprefixedPurgeCount = name === "purge" && /^\d+$/u.test(args);
+  if (args && ((!m[1] && !unprefixedPurgeCount) || !argumentCommands.has(name))) return null;
+  return { name, args: args.replace(/^روشن\b/u, "on").replace(/^خاموش\b/u, "off"), token };
 }
 function parseQuietDuration(input) {
   const raw=String(input||"").trim().toLowerCase().replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d)).replaceAll("ي","ی").replaceAll("ك","ک");
@@ -2261,31 +2247,19 @@ async function rememberGroupUser(env, msg) {
   ).bind(String(msg.chat.id),String(msg.from.id),msg.from.username ? msg.from.username.toLowerCase() : null,msg.from.first_name || "",msg.from.last_name || "").run();
 }
 async function commandTarget(env, msg) {
-  // An explicit mention in the command takes priority; reply remains the fallback.
-  // This supports both "/mute @user" and "@user mute", without breaking reply commands.
+  // Target precedence: replied message, Telegram text_mention, known username, numeric ID.
+  if (msg.reply_to_message?.from) return msg.reply_to_message.from;
   const direct = mentionedUser(msg);
   if (direct) return direct;
   const username = mentionedUsername(msg);
   if (username) {
-    // Resolve usernames even if this bot has not seen the target in this group yet.
-    // Telegram getChat accepts @username and returns the user's numeric ID for known public usernames.
-    try {
-      const chat = await tg(env, "getChat", { chat_id: "@" + username });
-      if (chat?.id && chat.type === "private") {
-        return { id:Number(chat.id), username:chat.username || username, first_name:chat.first_name || "کاربر", last_name:chat.last_name || "" };
-      }
-    } catch (error) {
-      console.log("mention username resolution fallback", username, error?.message || String(error));
-    }
     const row = await env.DB.prepare(
       "SELECT user_id, username, first_name, last_name FROM group_users WHERE chat_id=? AND LOWER(username)=LOWER(?) ORDER BY updated_at DESC LIMIT 1"
     ).bind(String(msg.chat.id),username).first();
-    if (row) return { id:Number(row.user_id), username:row.username, first_name:row.first_name, last_name:row.last_name };
+    return row ? { id:Number(row.user_id), username:row.username, first_name:row.first_name, last_name:row.last_name } : null;
   }
-  // Numeric Telegram user IDs are accepted after target-aware commands.
-  const commandAndId = String(msg.text || "").match(/^(?:[/.][\p{L}a-z0-9_]+(?:@\w+)?|[\p{L}_]+)\s+(\d{5,20})(?:\s|$)/iu);
-  if (commandAndId) return { id:Number(commandAndId[1]), first_name:"کاربر" };
-  if (msg.reply_to_message?.from) return msg.reply_to_message.from;
+  const idMatch = normalizeCommandText(msg.text || "").match(/(?:^|\s)(\d{5,20})(?=\s|$)/u);
+  if (idMatch) return { id:Number(idMatch[1]), first_name:"کاربر" };
   return null;
 }
 async function requireAdmin(env, msg) {
@@ -2828,8 +2802,9 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       return reply( `${labels[cmd.name]}: ${args[0]}`);
     }
     case "id": {
-      const target = u || msg.from;
-      if (!target) return reply("کاربر موردنظر پیدا نشد.");
+      const explicitTarget = !!msg.reply_to_message || !!mentionedUser(msg) || !!mentionedUsername(msg) || /(?:^|\\s)\\d{5,20}(?=\\s|$)/u.test(normalizeCommandText(msg.text || ""));
+      const target = u || (explicitTarget ? null : msg.from);
+      if (!target) return reply("کاربر موردنظر پیدا نشد. منشن قابل شناسایی نیست؛ روی پیام او ریپلای کن یا آیدی عددی بده.");
       const username = target.username ? "@" + target.username : "ندارد";
       const fullName = [target.first_name, target.last_name].filter(Boolean).join(" ") || "بدون نام";
       const groupTag = cfg.tags?.[String(target.id)];
@@ -4461,7 +4436,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
       await promptRequiredChannel(env,msg.chat.id);
       return;
     }
-    const cmd = commandOf(msg.text || "", msg.entities || []);
+    const cmd = commandOf(msg.text || "", msg.entities || [], !!msg.reply_to_message);
     if (cmd?.name === "spin") {
       // Ensure Telegram forwards channel_post updates to this webhook.
       try {
