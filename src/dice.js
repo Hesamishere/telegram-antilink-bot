@@ -1,4 +1,5 @@
 import { applyCustomEmojiPayload } from "./emoji.js";
+import { cancelPreviousGames } from "./game-manager.js";
 const API = (token, method) => `https://api.telegram.org/bot${token}/${method}`;
 
 async function tg(env, method, payload = {}) {
@@ -102,6 +103,7 @@ async function createDiceGame(env, msg, target, count = 1, resultChannelId = nul
 }
 
 export async function startDiceGame(env, msg, target, count = 1) {
+  await cancelPreviousGames(env,msg.chat.id,"تاس زوج‌وفرد");
   if (!["group", "supergroup"].includes(msg.chat?.type)) throw new Error("این بازی فقط در گروه قابل اجراست.");
   return createDiceGame(env, msg, target, count);
 }
