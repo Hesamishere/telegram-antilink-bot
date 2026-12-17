@@ -2219,13 +2219,15 @@ function mentionedUser(msg) {
 }
 function mentionedUsername(msg) {
   const text = String(msg.text || "");
-  const entity = (msg.entities || []).find(e => e.type === "mention");
-  // Prefer Telegram's UTF-16 entity offsets; fall back to a leading username
-  // if client-side RTL marks or formatting caused the entity to be absent.
-  const fromEntity = entity ? text.slice(Number(entity.offset), Number(entity.offset) + Number(entity.length)) : "";
   const cleanText = text.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/gu, "");
-  const candidate = fromEntity || cleanText.match(/@([a-z0-9_]{5,32})\b/iu)?.[0] || "";
-  return candidate.replace(/^@/, "").toLowerCase() || null;
+  // Parse the visible @username from the complete message first. Telegram entity
+  // offsets can be unreliable around RTL Persian text in some clients.
+  const fromText = cleanText.match(/@([a-z0-9_]{5,32})\b/iu)?.[1] || "";
+  if (fromText) return fromText.toLowerCase();
+  // Fallback to Telegram's UTF-16 entity offsets when no literal @username exists.
+  const entity = (msg.entities || []).find(e => e.type === "mention");
+  const fromEntity = entity ? text.slice(Number(entity.offset), Number(entity.offset) + Number(entity.length)) : "";
+  return fromEntity.replace(/^@/, "").toLowerCase() || null;
 }
 async function rememberGroupUser(env, msg) {
   if (!msg.from || msg.from.is_bot || msg.sender_chat) return;
