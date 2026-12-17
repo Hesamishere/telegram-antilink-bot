@@ -28,13 +28,13 @@ async function showPanel(env,chatId,messageId=null) {
   const events=await getEvents(env),channel=await getChannel(env),p=localParts(new Date(),TZ(env)),today=dateKey(p.year,p.month,p.day);
   const lines=["📅 <b>مرکز مدیریت روزشمار</b>","","📣 کانال مقصد: "+(channel||"تنظیم نشده"),"🕘 ساعت اعلان: ۰۰:۰۰ · "+TZ(env),"📌 تعداد ایونت‌ها: "+events.length,"","<b>ایونت‌های آینده</b>"];
   const upcoming=events.filter(e=>daysLeft(e.event_date,today)>=0);
-  if(!upcoming.length) lines.push("فعلاً ایونت آینده‌ای ثبت نشده است.");
+  if(!upcoming.length) lines.push("📭 فعلاً رویداد آینده‌ای ثبت نشده است.");
   for(const e of upcoming.slice(0,8)) lines.push("",`• <b>${e.title}</b>\n  ${e.event_date} · ${e.event_time} · ${daysLeft(e.event_date,today)} روز مانده`);
-  if(events.length>8) lines.push("",`و ${events.length-8} ایونت دیگر…`);
+  if(events.length>8) lines.push("",`📚 و ${events.length-8} رویداد دیگر…`);
   const keyboard=[
     [{text:"➕ ثبت ایونت",callback_data:"ev:add"},{text:"📋 فهرست ایونت‌ها",callback_data:"ev:list"}],
     [{text:"📣 تنظیم کانال",callback_data:"ev:channel"},{text:"📨 تست ارسال",callback_data:"ev:test"}],
-    [{text:"🗑 مدیریت حذف",callback_data:"ev:delete"},{text:"🔄 بروزرسانی",callback_data:"ev:refresh"}],
+    [{text:"🗑 مدیریت حذف",callback_data:"ev:delete"},{text:"🔄 به‌روزرسانی",callback_data:"ev:refresh"}],
     [{text:"❔ راهنما",callback_data:"ev:help"},{text:"✖️ بستن",callback_data:"ev:close"}]
   ];
   const payload={chat_id:chatId,text:lines.join("\n"),parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}};
@@ -59,7 +59,7 @@ async function deleteList(env,q) {
   const events=await getEvents(env);
   const rows=events.map(e=>[{text:`🗑 ${e.title.slice(0,35)} · ${e.event_date}`,callback_data:"ev:del:"+e.id}]);
   rows.push([{text:"⬅️ بازگشت به پنل",callback_data:"ev:refresh"}]);
-  await tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:events.length?"برای حذف، روی ایونت موردنظر بزن:":"ایونتی برای حذف وجود ندارد.",reply_markup:{inline_keyboard:rows}});
+  await tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:events.length?"🗑 برای حذف، رویداد موردنظرت را انتخاب کن:":"📭 رویدادی برای حذف وجود ندارد.",reply_markup:{inline_keyboard:rows}});
 }
 export async function handleEventCommand(env,msg,cmd) {
   if(msg.chat?.type!=="private" || cmd.name!=="events") return false;
@@ -81,26 +81,26 @@ export async function handleEventMessage(env,msg) {
       if(!/^(@[A-Za-z0-9_]{5,}|-100\d+)$/.test(input)) { await reply("❌ آیدی کانال معتبر نیست. نمونه: @my_channel یا -1001234567890"); return true; }
       await setChannel(env,input); await reply("✅ کانال روزشمار ذخیره شد.");
     } else if(prompt.action==="add_title") {
-      if(!input || input.length>100) { await reply("❌ عنوان نباید خالی یا بیشتر از ۱۰۰ نویسه باشد."); return true; }
+      if(!input || input.length>100) { await reply("❌ عنوان نمی‌تواند خالی باشد یا بیشتر از ۱۰۰ نویسه باشد."); return true; }
       await env.DB.prepare("INSERT INTO countdown_drafts(user_id,chat_id,title,event_date) VALUES(?,?,?,NULL) ON CONFLICT(user_id) DO UPDATE SET chat_id=excluded.chat_id,title=excluded.title,event_date=NULL").bind(userId,chatId,input).run();
       await askNext("add_date","📅 مرحله ۲ از ۳ — تاریخ ایونت\n\nتاریخ را به شکل YYYY-MM-DD بفرست.\nمثال: 2026-12-31\n\nپاسخ را در Reply همین پیام بفرست.");
       return true;
     } else if(prompt.action==="add_date") {
       const dateMatch=input.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
-      if(!dateMatch) { await reply("❌ تاریخ معتبر نیست. نمونه: 2027-6-22 یا 2027-06-22"); return true; }
+      if(!dateMatch) { await reply("❌ قالب تاریخ معتبر نیست. نمونه: 2027-06-22"); return true; }
       const year=Number(dateMatch[1]),month=Number(dateMatch[2]),day=Number(dateMatch[3]);
       const parsedDate=new Date(Date.UTC(year,month-1,day));
-      if(parsedDate.getUTCFullYear()!==year || parsedDate.getUTCMonth()!==month-1 || parsedDate.getUTCDate()!==day) { await reply("❌ این تاریخ وجود ندارد. نمونه: 2027-6-22"); return true; }
+      if(parsedDate.getUTCFullYear()!==year || parsedDate.getUTCMonth()!==month-1 || parsedDate.getUTCDate()!==day) { await reply("❌ چنین تاریخی وجود ندارد. نمونه: 2027-06-22"); return true; }
       const normalizedDate=dateKey(String(year).padStart(4,"0"),String(month).padStart(2,"0"),String(day).padStart(2,"0"));
       const p=localParts(new Date(),TZ(env)),today=dateKey(p.year,p.month,p.day);
-      if(dayNumber(normalizedDate)<=dayNumber(today)) { await reply("❌ تاریخ باید در آینده باشد."); return true; }
+      if(dayNumber(normalizedDate)<=dayNumber(today)) { await reply("⏳ تاریخ رویداد باید در آینده باشد."); return true; }
       await env.DB.prepare("UPDATE countdown_drafts SET event_date=? WHERE user_id=? AND chat_id=?").bind(normalizedDate,userId,chatId).run();
       await askNext("add_time","⏰ مرحله ۳ از ۳ — ساعت ایونت\n\nساعت را به شکل HH:mm و قالب ۲۴ ساعته بفرست.\nمثال: 18:30\n\nپاسخ را در Reply همین پیام بفرست.");
       return true;
     } else if(prompt.action==="add_time") {
-      if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(input)) { await reply("❌ ساعت معتبر نیست. نمونه درست: 18:30"); return true; }
+      if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(input)) { await reply("❌ قالب ساعت معتبر نیست. نمونهٔ درست: 18:30"); return true; }
       const draft=await env.DB.prepare("SELECT title,event_date FROM countdown_drafts WHERE user_id=? AND chat_id=?").bind(userId,chatId).first();
-      if(!draft?.title || !draft?.event_date) throw new Error("اطلاعات مراحل قبلی پیدا نشد؛ ثبت ایونت را دوباره شروع کن.");
+      if(!draft?.title || !draft?.event_date) throw new Error("اطلاعات مراحل قبلی پیدا نشد؛ ثبت رویداد را دوباره شروع کن.");
       const id=String(Date.now());
       await env.DB.prepare("INSERT INTO countdown_events(id,title,event_date,event_time,last_announced_on) VALUES(?,?,?,?,NULL)").bind(id,draft.title,draft.event_date,input).run();
       await env.DB.prepare("DELETE FROM countdown_drafts WHERE user_id=?").bind(userId).run();
@@ -115,7 +115,7 @@ export async function handleEventMessage(env,msg) {
 }
 export async function handleEventCallback(env,q) {
   if(!String(q?.data||"").startsWith("ev:")) return false;
-  if(String(q.from?.id)!==SUDO_ID) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط سودو به پنل روزشمار دسترسی دارد.",show_alert:true}); return true; }
+  if(String(q.from?.id)!==SUDO_ID) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"🔒 فقط مدیر اصلی به پنل روزشمار دسترسی دارد.",show_alert:true}); return true; }
   await ensureEventTables(env);
   const [,action,id]=q.data.split(":");
   try {
@@ -124,25 +124,25 @@ export async function handleEventCallback(env,q) {
     else if(action==="channel") await askReply(env,q,"channel","📣 تنظیم کانال روزشمار\n\nآیدی کانال را بفرست؛ مثلاً @my_channel یا -1001234567890\n\nپاسخ را در Reply همین پیام بفرست.");
     else if(action==="list") {
       const events=await getEvents(env);
-      const text=events.length?events.map((e,i)=>`${i+1}. ${e.title}\n   ${e.event_date} · ${e.event_time} · ID: ${e.id}`).join("\n\n"):"هیچ ایونتی ثبت نشده است.";
+      const text=events.length?events.map((e,i)=>`${i+1}. ${e.title}\n   ${e.event_date} · ${e.event_time} · ID: ${e.id}`).join("\n\n"):"📭 هنوز هیچ رویدادی ثبت نشده است.";
       await tg(env,"sendMessage",{chat_id:q.message.chat.id,text});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
     } else if(action==="delete") { await deleteList(env,q); await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); }
     else if(action==="del"&&id) {
       await env.DB.prepare("DELETE FROM countdown_events WHERE id=?").bind(id).run();
       await deleteList(env,q);
-      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"ایونت حذف شد."});
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"🗑 رویداد حذف شد."});
     } else if(action==="test") {
-      const channel=await getChannel(env); if(!channel) throw new Error("ابتدا کانال مقصد را تنظیم کن.");
+      const channel=await getChannel(env); if(!channel) throw new Error("📣 ابتدا کانال مقصد را تنظیم کن.");
       await tg(env,"sendMessage",{chat_id:channel,text:"✅ پیام تستی روزشمار\n\nاتصال ربات به کانال با موفقیت انجام شد."});
-      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"پیام تست ارسال شد."});
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"✅ پیام آزمایشی ارسال شد."});
     } else if(action==="help") {
       await tg(env,"sendMessage",{chat_id:q.message.chat.id,text:"📘 راهنمای پنل روزشمار\n\nتمام عملیات از طریق دکمه‌ها انجام می‌شود. برای ثبت ایونت یا تنظیم کانال، متن را فقط در Reply پیام راهنمای ربات بفرست. اعلان‌ها هر روز ساعت ۰۰:۰۰ به وقت "+TZ(env)+" ارسال می‌شوند. ربات باید در کانال ادمین و دارای مجوز ارسال پیام باشد."});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
     } else if(action==="close") {
-      await tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:"پنل روزشمار بسته شد."});
+      await tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:"👋 پنل روزشمار بسته شد."});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
-    } else await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"درخواست نامعتبر است.",show_alert:true});
+    } else await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"⚠️ درخواست نامعتبر است.",show_alert:true});
   } catch(e) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:String(e.message||e).slice(0,180),show_alert:true}); }
   return true;
 }
@@ -162,7 +162,7 @@ export async function runEventCountdown(env) {
   for(const e of rows.results||[]) {
     if(e.last_announced_on===today) continue;
     const left=daysLeft(e.event_date,today);
-    const message=`${left} روز تا «${e.title}»`;
+    const message=`⏳ ${left} روز تا «${e.title}»`;
     try {
       await tg(env,"sendMessage",{chat_id:channel,text:message});
       await env.DB.prepare("UPDATE countdown_events SET last_announced_on=? WHERE id=?").bind(today,e.id).run();
