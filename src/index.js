@@ -442,7 +442,7 @@ function parseDuration(input) {
     .replace(/[۰-۹]/g, d => "۰۱۲۳۴۵۶۷۸۹".indexOf(d))
     .replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d))
     .replaceAll("ي", "ی").replaceAll("ك", "ک");
-  if (!raw) return 0;
+  if (!raw) return 30*60;
   if (/^(forever|permanent|دائمی)$/iu.test(raw)) return 0;
   const m = raw.match(/^(\d+)\s*(m|min|mins|minute|minutes|دقیقه|دقیقه‌ای|h|hr|hrs|hour|hours|ساعت|d|day|days|روز)?$/iu);
   if (!m) return null;
@@ -464,6 +464,7 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS channel_sessions (user_id TEXT PRIMARY KEY, group_id TEXT NOT NULL, created_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS known_groups (chat_id TEXT PRIMARY KEY, title TEXT, username TEXT, type TEXT, bot_status TEXT, updated_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS moderation_records (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,username TEXT,first_name TEXT,last_name TEXT,kind TEXT NOT NULL,reason TEXT,expires_at INTEGER,active INTEGER NOT NULL DEFAULT 1,updated_at INTEGER NOT NULL,PRIMARY KEY(chat_id,user_id,kind))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS warning_counts (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,count INTEGER NOT NULL DEFAULT 0,updated_at INTEGER NOT NULL,PRIMARY KEY(chat_id,user_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS referral_links (invite_link TEXT PRIMARY KEY, channel_id TEXT NOT NULL, referrer_id TEXT NOT NULL, referrer_name TEXT, referrer_username TEXT, created_at INTEGER NOT NULL, UNIQUE(channel_id,referrer_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS referral_channel_settings (channel_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS referral_events (channel_id TEXT NOT NULL, joined_user_id TEXT NOT NULL, referrer_id TEXT NOT NULL, invite_link TEXT NOT NULL, points INTEGER NOT NULL DEFAULT 2, joined_at INTEGER NOT NULL, joined_first_name TEXT, joined_last_name TEXT, joined_username TEXT, status TEXT NOT NULL DEFAULT 'approved', PRIMARY KEY(channel_id,joined_user_id))"),
@@ -2292,21 +2293,21 @@ async function requireAdmin(env, msg) {
   return false;
 }
 async function getWarnings(env, chatId, userId) {
-  const cfg = await config(env, chatId);
-  return Number(cfg.warnings?.[String(userId)] || 0);
+  const row=await env.DB.prepare("SELECT count FROM warning_counts WHERE chat_id=? AND user_id=?").bind(String(chatId),String(userId)).first();
+  if(row) return Math.max(0,Number(row.count)||0);
+  const cfg=await config(env,chatId);
+  return Math.max(0,Number(cfg.warnings?.[String(userId)]||0));
 }
 async function addWarning(env, chatId, userId) {
-  const cfg = await config(env, chatId);
-  cfg.warnings ||= {};
-  const count = Math.min(20, Number(cfg.warnings[String(userId)] || 0) + 1);
-  cfg.warnings[String(userId)] = count;
-  await saveConfig(env, chatId, cfg);
-  return count;
+  const current=await getWarnings(env,chatId,userId);
+  await env.DB.prepare("INSERT OR IGNORE INTO warning_counts(chat_id,user_id,count,updated_at) VALUES(?,?,?,?)").bind(String(chatId),String(userId),current,Math.floor(Date.now()/1000)).run();
+  await env.DB.prepare("UPDATE warning_counts SET count=MIN(count+1,20),updated_at=? WHERE chat_id=? AND user_id=?").bind(Math.floor(Date.now()/1000),String(chatId),String(userId)).run();
+  return getWarnings(env,chatId,userId);
 }
 async function clearWarnings(env, chatId, userId) {
-  const cfg = await config(env, chatId);
-  if (cfg.warnings) delete cfg.warnings[String(userId)];
-  await saveConfig(env, chatId, cfg);
+  await env.DB.prepare("DELETE FROM warning_counts WHERE chat_id=? AND user_id=?").bind(String(chatId),String(userId)).run();
+  const cfg=await config(env,chatId);
+  if(cfg.warnings) { delete cfg.warnings[String(userId)]; await saveConfig(env,chatId,cfg); }
 }
 async function applyWarningPolicy(env,chatId,user,count) {
   const cfg=await config(env,chatId), muteAt=Number(cfg.warnMuteAt||3), longAt=Number(cfg.warnLongAt||5);
@@ -2581,18 +2582,22 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       return reply("🧹 پاکسازی فهرست سکوت انجام شد.\\n\\nرفع سکوت موفق: "+cleared+"\\nناموفق: "+failed+(failed?"\\nبرای موارد ناموفق، دسترسی ربات و وضعیت عضویت را بررسی کن.":""));
     }
     case "mute": {
-      if (!u) return reply("کاربر را منشن کن یا روی پیامش ریپلای بزن. مثال: @username سکوت ۳۰ دقیقه");
-      const duration = parseDuration(args.join(" "));
-      if (duration === null) return reply("زمان نامعتبر است. نمونه: ۳۰ دقیقه، ۲ ساعت، ۱ روز یا دائمی.");
-      const until = duration ? Math.floor(Date.now()/1000) + duration : 0;
-      await tg(env, "restrictChatMember", {
-        chat_id: chatId, user_id: u.id,
-        permissions: { can_send_messages: false },
-        ...(until ? { until_date: until } : {}),
-      });
-      await trackModeration(env,chatId,u,"mute",true,"سکوت دستی",until||null);
-      await audit(env,chatId,"کاربر "+u.id+" میوت شد؛ مدت: "+(duration ? (args.join(" ") || "۳۰ دقیقه") : "دائمی"));
-      return reply(duration ? `${mention(u)} برای ${args.join(" ") || "۳۰ دقیقه"} میوت شد.` : `${mention(u)} دائمی میوت شد.`, { parse_mode: "HTML" });
+      if (!u) return reply("کاربر را منشن کن یا روی پیامش ریپلای بزن. مثال: روی پیام کاربر ریپلای کن و «سکوت ۳۰» بفرست.");
+      if (u.is_bot) return reply("ربات را نمی‌توان سکوت کرد.");
+      const durationInput=args.join(" ").trim();
+      const duration=parseDuration(durationInput);
+      if(duration===null) return reply("زمان نامعتبر است. نمونه: سکوت ۳۰ (دقیقه)، سکوت 2h یا سکوت 1d؛ برای دائمی بنویس «سکوت دائمی».");
+      const until=duration?Math.floor(Date.now()/1000)+duration:0;
+      try {
+        await tg(env,"restrictChatMember",{chat_id:chatId,user_id:u.id,permissions:{can_send_messages:false},...(until?{until_date:until}:{})});
+        await trackModeration(env,chatId,u,"mute",true,"سکوت دستی",until||null);
+        const label=duration?(duration%86400===0?(duration/86400)+" روز":duration%3600===0?(duration/3600)+" ساعت":Math.ceil(duration/60)+" دقیقه"):"دائمی";
+        await audit(env,chatId,"کاربر "+u.id+" سکوت شد؛ مدت: "+label);
+        return reply(mention(u)+" به مدت "+label+" سکوت شد.",{parse_mode:"HTML"});
+      } catch(error) {
+        console.log("manual mute failed",chatId,u.id,error?.message||String(error));
+        return reply("اعمال سکوت ناموفق بود. دسترسی Restrict Members ربات و ادمین‌بودن هدف را بررسی کن.");
+      }
     }
     case "ban": {
       if (!u) return reply("کاربر را منشن کن یا روی پیامش ریپلای بزن. مثال: @username بن");
@@ -2615,13 +2620,20 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
         return reply("↩️ بن "+mention(u)+" برداشته شد.",{parse_mode:"HTML"});
       } catch(e) { return reply("رفع بن ناموفق بود؛ دسترسی Ban Users را بررسی کن. "+String(e?.message||"").slice(0,140)); }
     }
-        case "unmute": {
-      if (!u) return reply( "روی پیام کاربر ریپلای کن.");
-      await tg(env, "restrictChatMember", { chat_id: chatId, user_id: u.id, permissions: FULL_PERMISSIONS });
-      await trackModeration(env,chatId,u,"mute",false,"رفع سکوت",null);
-      await trackModeration(env,chatId,u,"restriction",false,"رفع محدودیت",null);
-      await audit(env,chatId,"کاربر "+u.id+" آنمیوت شد.");
-      return reply( `${mention(u)} آنمیوت شد.`, { parse_mode: "HTML" });
+    case "unmute": {
+      if (!u) return reply("برای رفع سکوت، روی پیام کاربر ریپلای کن یا او را منشن کن.");
+      try {
+        const chat=await tg(env,"getChat",{chat_id:chatId});
+        const permissions={...FULL_PERMISSIONS,...(chat?.permissions||{})};
+        await tg(env,"restrictChatMember",{chat_id:chatId,user_id:u.id,permissions,use_independent_chat_permissions:true});
+        await trackModeration(env,chatId,u,"mute",false,"رفع سکوت",null);
+        await trackModeration(env,chatId,u,"restriction",false,"رفع محدودیت",null);
+        await audit(env,chatId,"تمام محدودیت‌های اختصاصی کاربر "+u.id+" برداشته شد.");
+        return reply(mention(u)+" سکوت و محدودیت‌های اختصاصی‌اش برداشته شد.",{parse_mode:"HTML"});
+      } catch(error) {
+        console.log("manual unmute failed",chatId,u.id,error?.message||String(error));
+        return reply("رفع سکوت ناموفق بود. دسترسی Restrict Members ربات را بررسی کن.");
+      }
     }
     case "settimer": {
       const duration=parseQuietDuration(cleanArgs);
