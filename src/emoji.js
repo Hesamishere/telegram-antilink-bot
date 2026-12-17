@@ -238,13 +238,13 @@ function colorizeInlineKeyboard(payload) {
           result = { ...withBackSign, style: "danger" };
           iconKind = "close";
         } else if (isBack(button)) {
-          result = withoutStyle(withBackSign);
+          result = { ...withBackSign, style: "primary" };
           iconKind = "back";
         } else if (isGame(button)) {
           result = { ...withBackSign, style: "primary" };
           iconKind = gameKind(button) || "game";
         } else if (callback.startsWith("p:folder:") || /(?:^|:)(?:details?|settings|manage|open|info)(?:$|:)/i.test(callback)) {
-          result = withoutStyle(withBackSign);
+          result = { ...withBackSign, style: "primary" };
           iconKind = callback.startsWith("p:folder:") ? "folder" : "settings";
         } else if (state === "enabled") {
           result = { ...withBackSign, style: "success" };
