@@ -353,7 +353,11 @@ function commandOf(text = "", entities = [], hasReply = false) {
     tokens.push({ value, mention, name, numeric, bare });
   }
   const targetCommand = tokens.find(t => t.name && targetCommands.has(t.name) && !t.mention);
-  if (targetCommand && (hasReply || tokens.some(t => t.mention || t.numeric) || /^[/.]/u.test(targetCommand.value))) {
+  const hasExplicitTarget = tokens.some(t => t.mention || t.numeric);
+  const commandIsPrefixed = /^[/.]/u.test(targetCommand?.value || "");
+  // In a reply, an unprefixed target command must stand alone; otherwise
+  // ordinary phrases such as "بن بست" can be mistaken for the ban command.
+  if (targetCommand && (hasExplicitTarget || commandIsPrefixed || (hasReply && tokens.length === 1))) {
     let numericTargetConsumed = false;
     const args = tokens.filter(t => {
       if (t === targetCommand || t.mention) return false;
