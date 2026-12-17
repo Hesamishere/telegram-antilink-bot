@@ -328,6 +328,10 @@ function normalizeCommandToken(value) {
 const COMMAND_LOOKUP = new Map();
 for (const name of COMMANDS) COMMAND_LOOKUP.set(normalizeCommandToken(name), name);
 for (const [name, aliases] of Object.entries(COMMAND_ALIASES)) {
+  // Register canonical English command names as well as their aliases.
+  // Otherwise commands with aliases work in Persian but /command is ignored
+  // unless the canonical name is also duplicated in COMMANDS.
+  COMMAND_LOOKUP.set(normalizeCommandToken(name), name);
   for (const alias of aliases) COMMAND_LOOKUP.set(normalizeCommandToken(alias), name);
 }
 function commandOf(text = "", entities = [], hasReply = false) {
