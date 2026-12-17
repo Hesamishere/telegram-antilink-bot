@@ -273,16 +273,15 @@ function cleanEmojiText(value, map = {}) {
 }
 function cleanInlineKeyboardLabels(payload) {
   const rows = payload?.reply_markup?.inline_keyboard;
-  const map = registry();
   if (!Array.isArray(rows)) return payload;
   const clean = value => String(value ?? "")
-    .replace(/(?:\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?)*)|(?:\p{Regional_Indicator}{2})|(?:[0-9#*]\uFE0F?\u20E3)/gu, glyph => map[normalizeEmoji(glyph)] ? glyph : "")
+    .replace(/(?:\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?)*)|(?:\p{Regional_Indicator}{2})|(?:[0-9#*]\uFE0F?\u20E3)/gu, "")
     .replace(/[\uFE0F\u200D\u20E3]/gu, "")
     .replace(/\s{2,}/g, " ").trim();
   return { ...payload, reply_markup: { ...payload.reply_markup,
     inline_keyboard: rows.map(row => row.map(button =>
       button && typeof button.text === "string" && !String(button.callback_data || "").startsWith("sudo:emoji:pick:")
-        ? { ...button, text: clean(button.text) || "انتخاب" } : button
+        ? { ...button, text: /اسلات/u.test(button.text) ? button.text : (clean(button.text) || "انتخاب") } : button
     ))
   }};
 }
