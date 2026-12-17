@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { applyCustomEmojiPayload } from "../src/emoji.js";
+import { applyCustomEmojiPayload, loadCustomEmoji } from "../src/emoji.js";
 
 const rtlMark = "\u200F";
 const stripRtl = (value) => value.replaceAll(rtlMark, "");
@@ -34,6 +34,31 @@ assert.equal(stripRtl(buttons[0].text), "ثبت تنظیم");
 assert.equal(stripRtl(buttons[1].text), "حذف مورد");
 assert.equal(stripRtl(buttons[3].text), "💎 انتخاب");
 console.log("emoji payload test passed");
+
+await loadCustomEmoji({
+  DB: {
+    prepare(sql) {
+      if (sql.startsWith("CREATE TABLE")) return { run: async () => ({ success: true }) };
+      if (sql.includes("SELECT fallback, emoji_id")) return {
+        all: async () => ({ results: [
+          { fallback: "🟢", emoji_id: "premium-green-id" },
+          { fallback: "🔴", emoji_id: "premium-red-id" },
+        ] })
+      };
+      throw new Error("Unexpected test SQL: " + sql);
+    }
+  }
+}, { force: true });
+
+const premiumStatus = applyCustomEmojiPayload("sendMessage", {
+  reply_markup: { inline_keyboard: [[
+    { text: "قابلیت فعال", callback_data: "feature:on" },
+    { text: "قابلیت غیرفعال", callback_data: "feature:off" },
+  ]] }
+}).reply_markup.inline_keyboard[0];
+assert.equal(premiumStatus[0].icon_custom_emoji_id, "premium-green-id");
+assert.equal(premiumStatus[1].icon_custom_emoji_id, "premium-red-id");
+
 
 const popup = applyCustomEmojiPayload("answerCallbackQuery", {
   callback_query_id: "1",
