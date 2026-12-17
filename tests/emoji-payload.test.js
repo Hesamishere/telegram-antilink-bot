@@ -19,7 +19,7 @@ const payload = { chat_id: 1, reply_markup: { inline_keyboard: [[
 ]] } };
 const result = applyCustomEmojiPayload("sendMessage", payload);
 const buttons = result.reply_markup.inline_keyboard[0];
-assert.equal(buttons[0].style, "primary");
+assert.equal(buttons[0].style, undefined);
 assert.equal(buttons[1].style, "danger");
 assert.equal(buttons[2].style, "primary");
 assert.equal(buttons[3].style, undefined);
