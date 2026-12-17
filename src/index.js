@@ -4430,7 +4430,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
       await promptRequiredChannel(env,msg.chat.id);
       return;
     }
-    const cmd = commandOf(msg.text || "");
+    const cmd = commandOf(msg.text || "", msg.entities || []);
     if (cmd?.name === "spin") {
       // Ensure Telegram forwards channel_post updates to this webhook.
       try {
