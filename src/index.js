@@ -2807,7 +2807,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       return reply( `${labels[cmd.name]}: ${args[0]}`);
     }
     case "id": {
-      const explicitTarget = !!msg.reply_to_message || !!mentionedUser(msg) || !!mentionedUsername(msg) || /(?:^|\\s)\\d{5,20}(?=\\s|$)/u.test(normalizeCommandText(msg.text || ""));
+      const explicitTarget = !!msg.reply_to_message || !!mentionedUser(msg) || !!mentionedUsername(msg) || /(?:^|\s)\d{5,20}(?=\s|$)/u.test(normalizeCommandText(msg.text || ""));
       const target = u || (explicitTarget ? null : msg.from);
       if (!target) return reply("کاربر موردنظر پیدا نشد. منشن قابل شناسایی نیست؛ روی پیام او ریپلای کن یا آیدی عددی بده.");
       const username = target.username ? "@" + target.username : "ندارد";
