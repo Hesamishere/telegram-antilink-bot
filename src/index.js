@@ -293,7 +293,7 @@ function hasLink(msg) {
     LINK_RE.test(msg.text || msg.caption || "");
 }
 const COMMAND_ALIASES = {
-  start: ["شروع"], help: ["راهنما","کمک"], commands: ["دستورها","دستورات"], post: ["ارسال"], publish: ["انتشار"], cancel: ["لغو"], setbotadmin: ["تنظیم_ادمین_ربات"], unsetbotadmin: ["delbotadmin","حذف_ادمین_ربات"],
+  start: ["شروع"], help: ["راهنما","کمک"], ping: ["پینگ"], commands: ["دستورها","دستورات"], post: ["ارسال"], publish: ["انتشار"], cancel: ["لغو"], setbotadmin: ["تنظیم_ادمین_ربات"], unsetbotadmin: ["delbotadmin","حذف_ادمین_ربات"],
   groups: ["گروه‌ها","گروهها","گپ‌ها","گپها"], groupinfo: ["اطلاعات_گروه","گروه"],
   mute: ["سکوت","میوت","m"], unmute: ["رفع_سکوت","آنمیوت"], clearmutes: ["پاکسازی_سکوت","پاکسازی_لیست_سکوت","حذف_سکوت"],
   lock: ["قفل"], unlock: ["بازکردن_قفل","رفع_قفل"], locksticker: ["قفل_استیکر","قفل_استیکرها"], unlocksticker: ["بازکردن_قفل_استیکر","رفع_قفل_استیکر"], lockgif: ["قفل_گیف"], unlockgif: ["بازکردن_قفل_گیف","رفع_قفل_گیف"], filtersticker: ["فیلتر_پک_استیکر"], unfiltersticker: ["حذف_فیلتر_پک_استیکر"], filtergif: ["فیلتر_گیف"], unfiltergif: ["حذف_فیلتر_گیف"],
@@ -307,7 +307,7 @@ const COMMAND_ALIASES = {
   spin: ["چرخش","اسپین"], arena: ["آرنا","میدان"], panel: ["پنل","تنظیمات"], stats: ["آمار"], antispam: ["ضداسپم"], antiraid: ["ضدریل"], captcha: ["کپچا"], setlog: ["تنظیم_گزارش"], setrules: ["تنظیم_قوانین"], schedule: ["زمانبندی","زمان‌بندی"], locks: ["قفل‌ها"], warnsettings: ["تنظیم_اخطار"], setwelcomephoto: ["تنظیم_عکس_خوشامد"], link: ["لینک","لینک_گروه"], newlink: ["لینک_جدید"], admins: ["ادمین‌ها","مدیران"], members: ["اعضا","تعداد_اعضا"], rules: ["قوانین"], report: ["گزارش"], pin: ["سنجاق"], unpin: ["برداشتن_سنجاق"], purge: ["پاکسازی","حذف"], coin: ["سکه","شیر_یا_خط"], dice: ["تاس"], sumdice: ["مجموع_تاس","مجموع تاس"], cancelgame: ["لغو_بازی","لغوبازی"], "8ball": ["هشت_توپ"], leaderboard: ["برترین‌ها","فعال‌ترین‌ها"], quiz: ["سوال","مسابقه"], word: ["کلمه"], events: ["ایونت‌ها","روزشمار"]
 };
 const COMMANDS = new Set([
-  "start","help","commands","post","publish","cancel","setbotadmin","unsetbotadmin","groups","mute","unmute","clearmutes","lock","unlock","locksticker","unlocksticker","lockgif","unlockgif","filtersticker","unfiltersticker","filtergif","unfiltergif","tag","untag","ban","unban","joke","bio","vip","unvip",
+  "start","help","ping","commands","post","publish","cancel","setbotadmin","unsetbotadmin","groups","mute","unmute","clearmutes","lock","unlock","locksticker","unlocksticker","lockgif","unlockgif","filtersticker","unfiltersticker","filtergif","unfiltergif","tag","untag","ban","unban","joke","bio","vip","unvip",
   "viplist","setwelcome","setchannel","setjoin","antilink","antiswear","welcome",
 ]);
 // Treat Persian alef variants as equivalent in command names (ا / آ).
