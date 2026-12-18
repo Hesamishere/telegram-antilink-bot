@@ -314,7 +314,7 @@ const COMMAND_ALIASES = {
 };
 const COMMANDS = new Set([
   "start","help","ping","commands","stats","post","publish","cancel","setbotadmin","unsetbotadmin","groups","mute","unmute","clearmutes","lock","unlock","locksticker","unlocksticker","lockgif","unlockgif","filtersticker","unfiltersticker","filtergif","unfiltergif","tag","untag","ban","unban","joke","bio","vip","unvip",
-  "viplist","setwelcome","setchannel","setjoin","antilink","antiswear","welcome",
+  "viplist","setwelcome","setchannel","setjoin","antilink","antiswear","welcome","purge",
 ]);
 // Treat Persian alef variants as equivalent in command names (ا / آ).
 function normalizeCommandText(value) {
@@ -344,7 +344,7 @@ function commandOf(text = "", entities = [], hasReply = false) {
   const raw = String(text || "");
   const normalized = normalizeCommandText(raw);
   // Explicitly recognize the Persian bulk-delete form before generic command parsing.
-  const purgeCount = normalized.match(/^(?:حذف|پاکسازی)\s+(\d+)$/u);
+  const purgeCount = normalized.match(/^(?:[/.])?(?:حذف|پاکسازی)(?:@\w+)?\s+(\d+)(?:\s+پیام)?$/u);
   if (purgeCount) return { name: "purge", args: purgeCount[1], token: "حذف" };
   // Multi-word reset-warning command must be recognized before the generic
   // target-command scanner sees "اخطار" as the standalone warn command.
@@ -2976,7 +2976,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
     case "purge": {
       const schedulePurgeNotice = async (text) => {
         const sent = await reply(text, { parse_mode: "HTML" });
-        if (sent?.message_id) ctx.waitUntil((async () => {
+        if (sent?.message_id && typeof ctx?.waitUntil === "function") ctx.waitUntil((async () => {
           await new Promise(resolve => setTimeout(resolve, 8000));
           try { await tg(env, "deleteMessage", { chat_id: chatId, message_id: sent.message_id }); } catch {}
         })());
