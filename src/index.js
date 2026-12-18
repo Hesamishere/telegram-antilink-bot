@@ -83,7 +83,7 @@ async function config(env, chatId) {
     "SELECT config_json FROM group_settings WHERE chat_id = ?"
   ).bind(String(chatId)).first();
   if (!row) return {};
-  try { return safeJson(row.config_json); } catch { return {}; }
+  try { return safeJson(row.config_json,{}); } catch { return {}; }
 }
 
 async function saveConfig(env, chatId, cfg) {
@@ -482,10 +482,10 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS worker_usage_daily (day TEXT PRIMARY KEY,webhook_updates INTEGER NOT NULL DEFAULT 0,messages INTEGER NOT NULL DEFAULT 0,callbacks INTEGER NOT NULL DEFAULT 0,channel_posts INTEGER NOT NULL DEFAULT 0,membership_updates INTEGER NOT NULL DEFAULT 0,other_updates INTEGER NOT NULL DEFAULT 0)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS ai_usage_daily (day TEXT NOT NULL,model TEXT NOT NULL,calls INTEGER NOT NULL DEFAULT 0,retries INTEGER NOT NULL DEFAULT 0,frames INTEGER NOT NULL DEFAULT 0,input_tokens_est INTEGER NOT NULL DEFAULT 0,output_tokens_est INTEGER NOT NULL DEFAULT 0,input_tokens_reported INTEGER NOT NULL DEFAULT 0,output_tokens_reported INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(day,model))")
   ]);
-  for (const column of ["joined_first_name TEXT","joined_last_name TEXT","joined_username TEXT","status TEXT NOT NULL DEFAULT 'approved'"]) { try { await env.DB.prepare("ALTER TABLE referral_events ADD COLUMN "+column).run(); } catch {} }
-  try { await env.DB.prepare("ALTER TABLE nsfw_feedback_stats ADD COLUMN missed_count INTEGER NOT NULL DEFAULT 0").run(); } catch {}
-  try { await env.DB.prepare("ALTER TABLE quiet_timer_games ADD COLUMN prompt_message_id INTEGER").run(); } catch {}
-  try { await env.DB.prepare("ALTER TABLE auto_response_pending ADD COLUMN prompt_message_id TEXT").run(); } catch {}
+  for (const column of ["joined_first_name TEXT","joined_last_name TEXT","joined_username TEXT","status TEXT NOT NULL DEFAULT 'approved'"]) { try { await env.DB.prepare("ALTER TABLE referral_events ADD COLUMN "+column).run(); } catch(error) { if(!/duplicate column name/i.test(String(error?.message||error))) console.log("referral_events schema migration failed",error?.message||String(error)); } }
+  try { await env.DB.prepare("ALTER TABLE nsfw_feedback_stats ADD COLUMN missed_count INTEGER NOT NULL DEFAULT 0").run(); } catch(error) { if(!/duplicate column name/i.test(String(error?.message||error))) console.log("referral_events schema migration failed",error?.message||String(error)); }
+  try { await env.DB.prepare("ALTER TABLE quiet_timer_games ADD COLUMN prompt_message_id INTEGER").run(); } catch(error) { if(!/duplicate column name/i.test(String(error?.message||error))) console.log("referral_events schema migration failed",error?.message||String(error)); }
+  try { await env.DB.prepare("ALTER TABLE auto_response_pending ADD COLUMN prompt_message_id TEXT").run(); } catch(error) { if(!/duplicate column name/i.test(String(error?.message||error))) console.log("nsfw_feedback_stats schema migration failed",error?.message||String(error)); }
   featureTablesReady = true;
 }
 
@@ -508,7 +508,7 @@ async function recordReferralJoin(env,update) {
     "INSERT OR IGNORE INTO referral_events(channel_id,joined_user_id,referrer_id,invite_link,points,joined_at,joined_first_name,joined_last_name,joined_username,status) VALUES(?,?,?,?,2,?,?,?,?, 'pending')"
   ).bind(String(member.chat.id),String(joined.id),String(referral.referrer_id),link,Math.floor(Date.now()/1000),joined.first_name||"",joined.last_name||null,joined.username||null).run();
   if(Number(inserted?.meta?.changes||0)>0) {
-    try { await send(env,referral.referrer_id,"🎉 یک عضو جدید با لینک تو وارد کانال شد!\nدرخواست ثبت شد؛ پس از تأیید سودو ۲ امتیاز می‌گیری."); } catch {}
+    try { await send(env,referral.referrer_id,"🎉 یک عضو جدید با لینک تو وارد کانال شد!\nدرخواست ثبت شد؛ پس از تأیید سودو ۲ امتیاز می‌گیری."); } catch(error) { console.log("Telegram notification send failed",error?.message||String(error)); }
   }
 }
 
@@ -545,9 +545,9 @@ async function sudoGroupsText(env) {
       const member = await tg(env,"getChatMember",{chat_id:row.chat_id,user_id:me.id});
       status = member.status;
       if (["left","kicked"].includes(status)) status = status === "kicked" ? "بن‌شده" : "خارج‌شده";
-      try { count = " · اعضا: " + await tg(env,"getChatMemberCount",{chat_id:row.chat_id}); } catch {}
+      try { count = " · اعضا: " + await tg(env,"getChatMemberCount",{chat_id:row.chat_id}); } catch(error) { console.log("Telegram member-count lookup failed",error?.message||String(error)); }
       if (!link && ["administrator","creator"].includes(member.status)) {
-        try { link = (await tg(env,"exportChatInviteLink",{chat_id:row.chat_id})).invite_link || ""; } catch {}
+        try { link = (await tg(env,"exportChatInviteLink",{chat_id:row.chat_id})).invite_link || ""; } catch(error) { console.log("Telegram member-count lookup failed",error?.message||String(error)); }
       }
       await rememberKnownGroup(env,chat,status);
     } catch {
@@ -570,7 +570,7 @@ async function sudoGroupInfo(env, chatId) {
   const chat = await tg(env,"getChat",{chat_id:String(chatId)});
   const member = await tg(env,"getChatMember",{chat_id:String(chatId),user_id:me.id});
   let count = "نامشخص";
-  try { count = await tg(env,"getChatMemberCount",{chat_id:String(chatId)}); } catch {}
+  try { count = await tg(env,"getChatMemberCount",{chat_id:String(chatId)}); } catch(error) { console.log("Telegram member-count lookup failed",error?.message||String(error)); }
   await rememberKnownGroup(env,chat,member.status);
   const title = chat.title || "بدون عنوان";
   return "🔎 اطلاعات گروه\nنام: "+escapeHtml(title)+"\nشناسه: <code>"+escapeHtml(chat.id)+"</code>\nنوع: "+escapeHtml(chat.type)+"\nاعضا: "+count+"\nوضعیت ربات: "+escapeHtml(member.status)+(chat.username?"\nآیدی: @"+escapeHtml(chat.username):"");
@@ -698,7 +698,7 @@ async function exportGroupDump(env,chatId) {
   const messages=(result.results||[]).reverse();
   if(!messages.length) return {empty:true,total:0};
   const cards=messages.map(m=>{
-    let media={}; try{media=safeJson(m.media_json||"{}");}catch{}
+    let media={}; try{media=safeJson(m.media_json||"{}",{});}catch { /* safeJson handles malformed JSON and returns its fallback. */ }
     const body=String(m.text_content||m.caption||"");
     const safeBody=escapeHtml(body).replace(/\r?\n/g,"<br>");
     const mediaInfo=media.type?[media.type,media.file_name||"",media.mime_type||"",media.file_size?formatBytes(media.file_size):"",media.width&&media.height?(media.width+"×"+media.height):"",media.duration?("مدت "+media.duration+" ثانیه"):""].filter(Boolean).join(" · "):"";
@@ -713,7 +713,7 @@ async function mediaSizeReport(env,chatId,replyMsg,commandMessageId=null) {
   const media=messageMedia(replyMsg);
   if(!media) return send(env,chatId,"پیام ریپلای‌شده فایل یا مدیای قابل‌اندازه‌گیری ندارد.");
   let bytes=media.file_size||null;
-  if(!bytes&&media.file_id) { try{const file=await tg(env,"getFile",{file_id:media.file_id});bytes=file.file_size||null;}catch{} }
+  if(!bytes&&media.file_id) { try{const file=await tg(env,"getFile",{file_id:media.file_id});bytes=file.file_size||null;}catch(error) { console.log("Telegram notification send failed",error?.message||String(error)); } }
   const sender=replyMsg.from||{},senderName=[sender.first_name,sender.last_name].filter(Boolean).join(" ")||"ناشناس";
   const lines=["📊 <b>MEDIA INFORMATION</b>","","نوع: <b>"+escapeHtml(media.type)+"</b>","حجم: <b>"+escapeHtml(formatBytes(bytes))+"</b>","فرستنده: "+escapeHtml(senderName)+(sender.username?" (@"+escapeHtml(sender.username)+")":""),"شناسه کاربر: <code>"+escapeHtml(sender.id||"نامشخص")+"</code>","شناسه پیام: <code>"+escapeHtml(replyMsg.message_id)+"</code>","زمان ارسال: "+escapeHtml(formatTehranDate(replyMsg.date)),"شناسه گروه: <code>"+escapeHtml(replyMsg.chat?.id||"نامشخص")+"</code>","نام فایل: "+escapeHtml(media.file_name||"ندارد"),"MIME Type: <code>"+escapeHtml(media.mime_type||"نامشخص")+"</code>","ابعاد: "+escapeHtml(media.width&&media.height?(media.width+" × "+media.height):"نامشخص"),"مدت: "+escapeHtml(media.duration?media.duration+" ثانیه":"نامشخص"),"File Unique ID: <code>"+escapeHtml(media.file_unique_id||"نامشخص")+"</code>","File ID: <code>"+escapeHtml(media.file_id||"نامشخص")+"</code>"];
   return send(env,chatId,lines.join("\n"),{parse_mode:"HTML",reply_parameters:{message_id:commandMessageId||replyMsg.message_id,allow_sending_without_reply:true}});
@@ -920,7 +920,7 @@ async function setLinkedChannel(env,chatId,input) {
     if(member.status!=="administrator"||member.can_post_messages===false) return "⛔ ربات باید در کانال ادمین و دارای مجوز انتشار پیام باشد.";
     cfg.channel=String(channel.id); cfg.channel_username=channel.username?"@"+channel.username:null;
     cfg.channel_link=channel.username?"https://t.me/"+channel.username:null;
-    if(!cfg.channel_link&&member.can_invite_users!==false) { try { cfg.channel_link=(await tg(env,"createChatInviteLink",{chat_id:channel.id})).invite_link; } catch {} }
+    if(!cfg.channel_link&&member.can_invite_users!==false) { try { cfg.channel_link=(await tg(env,"createChatInviteLink",{chat_id:channel.id})).invite_link; } catch(error) { console.log("Telegram invite-link creation failed",error?.message||String(error)); } }
     await saveConfig(env,chatId,cfg);
     return "✅ کانال متصل ذخیره شد: <b>"+escapeHtml(channel.title||channel.username||String(channel.id))+"</b>";
   } catch(e) { return "❌ کانال بررسی نشد: "+escapeHtml(e?.message||"خطای تلگرام"); }
@@ -944,7 +944,7 @@ async function setRequiredJoinChannel(env,chatId,input) {
     try {
       const c=await tg(env,"getChat",{chat_id:channelRef}); if(c.type!=="channel") return "این مقصد کانال تلگرامی نیست: <code>"+escapeHtml(ref)+"</code>";
       const m=await tg(env,"getChatMember",{chat_id:c.id,user_id:me.id}); if(m.status!=="administrator"&&m.status!=="creator") return "ربات باید در کانال <b>"+escapeHtml(c.title||ref)+"</b> ادمین باشد.";
-      let link=c.username?"https://t.me/"+c.username:null; if(!link&&m.can_invite_users!==false){try{link=(await tg(env,"createChatInviteLink",{chat_id:c.id})).invite_link;}catch{}}
+      let link=c.username?"https://t.me/"+c.username:null; if(!link&&m.can_invite_users!==false){try{link=(await tg(env,"createChatInviteLink",{chat_id:c.id})).invite_link;}catch(error) { console.log("Telegram invite-link creation failed",error?.message||String(error)); }}
       if(!link) return "لینک عضویت کانال خصوصی ساخته نشد: <b>"+escapeHtml(c.title||ref)+"</b>";
       channels.push({id:String(c.id),title:c.title||c.username||"کانال عضویت",username:c.username?"@"+c.username:null,link});
     } catch(e) { return "کانال بررسی نشد: "+escapeHtml(e?.message||"خطای تلگرام"); }
@@ -958,8 +958,8 @@ async function showStats(env,chatId,reply) {
 }
 async function trackModeration(env,chatId,user,kind,active=true,reason=null,expiresAt=null){if(!user?.id)return;await env.DB.prepare("INSERT INTO moderation_records(chat_id,user_id,username,first_name,last_name,kind,reason,expires_at,active,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(chat_id,user_id,kind) DO UPDATE SET username=excluded.username,first_name=excluded.first_name,last_name=excluded.last_name,reason=excluded.reason,expires_at=excluded.expires_at,active=excluded.active,updated_at=excluded.updated_at").bind(String(chatId),String(user.id),user.username||null,user.first_name||"",user.last_name||"",kind,reason,expiresAt,active?1:0,Math.floor(Date.now()/1000)).run();}
 async function moderationListText(env,chatId,kind){const labels={mute:"سکوت‌شده‌ها",restriction:"محدودیت‌ها",ban:"بن‌شده‌ها"},r=await env.DB.prepare("SELECT user_id,username,first_name,last_name,reason,expires_at FROM moderation_records WHERE chat_id=? AND kind=? AND active=1 ORDER BY updated_at DESC LIMIT 50").bind(String(chatId),kind).all(),lines=["📋 <b>"+labels[kind]+"</b>"];if(!r.results?.length)lines.push("فعلاً مورد فعالی در این فهرست ثبت نشده است.");for(const u of r.results||[]){const name=[u.first_name,u.last_name].filter(Boolean).join(" ")||u.username||"عضو گروه";lines.push("• <a href=\"tg://user?id="+escapeHtml(u.user_id)+"\">"+escapeHtml(name)+"</a>"+(u.username?" (@"+escapeHtml(u.username)+")":"")+(u.reason?"\n  دلیل: "+escapeHtml(u.reason):"")+(u.expires_at?"\n  پایان: "+new Date(Number(u.expires_at)*1000).toLocaleString("fa-IR"):""));}return lines.join("\n");}
-async function manageGroupsKeyboard(env,userId){const r=await env.DB.prepare("SELECT chat_id FROM known_groups UNION SELECT chat_id FROM group_users WHERE user_id=? LIMIT 200").bind(String(userId)).all(),k=[];for(const x of r.results||[])try{if(await isAdmin(env,x.chat_id,userId)){const c=await tg(env,"getChat",{chat_id:x.chat_id});k.push([{text:"🛠 "+String(c.title||c.username||x.chat_id).slice(0,55),callback_data:"mg:"+x.chat_id}]);}}catch{}k.push([{text:"⬅️ بازگشت",callback_data:"menu:home"}]);return k;}
-async function groupManagementKeyboard(env,id,userId){if(!(await isAdmin(env,id,userId)))return null;let title=String(id);try{const c=await tg(env,"getChat",{chat_id:id});title=c.title||title;}catch{}return{title,keyboard:[[{text:"🔇 لیست سکوت‌شده‌ها",callback_data:"ml:"+id+":mute"}],[{text:"🚧 لیست محدودیت‌ها",callback_data:"ml:"+id+":restriction"}],[{text:"⛔ لیست بن‌ها",callback_data:"ml:"+id+":ban"}],[{text:"ℹ️ اطلاعات گروه",callback_data:"mginfo:"+id}],[{text:"👮 فهرست ادمین‌ها",callback_data:"mgadmins:"+id}],[{text:"⚙️ راهنمای تنظیمات",callback_data:"mgpanel:"+id}],[{text:"📊 آمار گروه",callback_data:"mgstats:"+id}],[{text:"⬅️ بازگشت به گروه‌ها",callback_data:"menu:managegroups"}]]};}
+async function manageGroupsKeyboard(env,userId){const r=await env.DB.prepare("SELECT chat_id FROM known_groups UNION SELECT chat_id FROM group_users WHERE user_id=? LIMIT 200").bind(String(userId)).all(),k=[];for(const x of r.results||[])try{if(await isAdmin(env,x.chat_id,userId)){const c=await tg(env,"getChat",{chat_id:x.chat_id});k.push([{text:"🛠 "+String(c.title||c.username||x.chat_id).slice(0,55),callback_data:"mg:"+x.chat_id}]);}}catch(error) { console.log("admin permission lookup failed",error?.message||String(error)); }k.push([{text:"⬅️ بازگشت",callback_data:"menu:home"}]);return k;}
+async function groupManagementKeyboard(env,id,userId){if(!(await isAdmin(env,id,userId)))return null;let title=String(id);try{const c=await tg(env,"getChat",{chat_id:id});title=c.title||title;}catch(error) { console.log("admin permission lookup failed",error?.message||String(error)); }return{title,keyboard:[[{text:"🔇 لیست سکوت‌شده‌ها",callback_data:"ml:"+id+":mute"}],[{text:"🚧 لیست محدودیت‌ها",callback_data:"ml:"+id+":restriction"}],[{text:"⛔ لیست بن‌ها",callback_data:"ml:"+id+":ban"}],[{text:"ℹ️ اطلاعات گروه",callback_data:"mginfo:"+id}],[{text:"👮 فهرست ادمین‌ها",callback_data:"mgadmins:"+id}],[{text:"⚙️ راهنمای تنظیمات",callback_data:"mgpanel:"+id}],[{text:"📊 آمار گروه",callback_data:"mgstats:"+id}],[{text:"⬅️ بازگشت به گروه‌ها",callback_data:"menu:managegroups"}]]};}
 function fullHelpText(){
 return "📚 <b>راهنمای دستورات ربات</b>\n"
 +"━━━━━━━━━━━━━━━━━━\n"
@@ -1062,7 +1062,7 @@ async function ensureQuizTables(env) {
 }
 async function sendQuizRound(env,chatId,sessionId,roundNo,questionId) {
   const row=await env.DB.prepare("SELECT question,choices_json,correct_index FROM quiz_questions WHERE id=?").bind(questionId).first();
-  const item=row?[row.question,safeJson(row.choices_json),Number(row.correct_index)]:null;
+  const item=row?[row.question,safeJson(row.choices_json,[]),Number(row.correct_index)]:null;
   if(!item || !Array.isArray(item[1]) || item[1].length<2) throw new Error("سؤال کوییز نامعتبر است.");
   await env.DB.prepare("INSERT OR REPLACE INTO quiz_rounds(session_id,round_no,question_id,answered_by,answered_name) VALUES(?,?,?,NULL,NULL)").bind(sessionId,roundNo,questionId).run();
   const keyboard=item[1].map((choice,i)=>[{text:choice,callback_data:"q:"+sessionId+":"+roundNo+":"+i}]);
@@ -1075,7 +1075,7 @@ async function advanceQuizRound(env,session,next) {
   await env.DB.prepare("UPDATE quiz_sessions SET current_round=? WHERE id=? AND status='active'").bind(next,session.id).run();
   if(next>=Number(session.total_questions)) return finishQuiz(env,session);
   try {
-    const ids=safeJson(session.question_ids);
+    const ids=safeJson(session.question_ids,[]);
     return await sendQuizRound(env,session.chat_id,session.id,next,ids[next]);
   } catch(error) {
     console.log("quiz next question send failed",error?.message||String(error));
@@ -1347,7 +1347,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
           .bind(String(chatId),event.category,verdict==="ok"?1:0,verdict==="wrong"?1:0,Math.floor(Date.now()/1000)).run();
       }
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:Number(updated?.meta?.changes||0)>0?(verdict==="ok"?"تشخیص تأیید شد و در یادگیری ثبت شد.":"تشخیص اشتباه ثبت شد و در یادگیری لحاظ شد."):"این گزارش قبلاً ارزیابی شده است."});
-      try { await tg(env,"editMessageReplyMarkup",{chat_id:q.message.chat.id,message_id:q.message.message_id,reply_markup:{inline_keyboard:[]}}); } catch {}
+      try { await tg(env,"editMessageReplyMarkup",{chat_id:q.message.chat.id,message_id:q.message.message_id,reply_markup:{inline_keyboard:[]}}); } catch { /* The source prompt may already have been removed. */ }
     } catch(e) {
       console.log("nsfw review callback error",e?.message||String(e));
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"ثبت بازخورد انجام نشد.",show_alert:true});
@@ -1435,7 +1435,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"ژانر انتخاب شد؛ مسابقه شروع می‌شود."});
     try {
       await tg(env,"editMessageReplyMarkup",{chat_id:q.message.chat.id,message_id:q.message.message_id,reply_markup:{inline_keyboard:[]}});
-    } catch {}
+    } catch { /* The source prompt may already have been removed. */ }
     await startQuizFromDraft(env,draft.chat_id,draft,genre);
     return true;
   }
@@ -1466,7 +1466,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     const claim=await env.DB.prepare("UPDATE quiz_rounds SET answered_by='0',answered_name='رد شد' WHERE session_id=? AND round_no=? AND answered_by IS NULL").bind(sessionId,roundNo).run();
     if(Number(claim?.meta?.changes||0)===0) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این سؤال قبلاً بسته شده است."}); return true; }
     await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"سؤال رد شد."});
-    try { await tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:"⏭ <b>این سؤال توسط میزبان رد شد.</b>",parse_mode:"HTML",reply_markup:{inline_keyboard:[]}}); } catch {}
+    try { await tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:"⏭ <b>این سؤال توسط میزبان رد شد.</b>",parse_mode:"HTML",reply_markup:{inline_keyboard:[]}}); } catch(error) { console.log("Telegram message edit failed",error?.message||String(error)); }
     const next=roundNo+1;
     await advanceQuizRound(env,session,next);
     return true;
@@ -1495,7 +1495,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     if(Number(claim?.meta?.changes||0)===0) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"یک نفر زودتر جواب درست را ثبت کرد."}); return true; }
     await env.DB.prepare("INSERT INTO quiz_scores(session_id,user_id,first_name,username,correct_count) VALUES(?,?,?,?,1) ON CONFLICT(session_id,user_id) DO UPDATE SET first_name=excluded.first_name,username=excluded.username,correct_count=correct_count+1").bind(sessionId,String(q.from.id),q.from.first_name||"کاربر",q.from.username||null).run();
     await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"آفرین! پاسخ درست ثبت شد 🎉"});
-    try { await tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:"✅ <b>پاسخ درست ثبت شد!</b>\n\n"+mention(q.from)+" زودتر از بقیه جواب داد.\nپاسخ: <b>"+escapeHtml(item[1][item[2]])+"</b>",parse_mode:"HTML",reply_markup:{inline_keyboard:[]}}); } catch {}
+    try { await tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:"✅ <b>پاسخ درست ثبت شد!</b>\n\n"+mention(q.from)+" زودتر از بقیه جواب داد.\nپاسخ: <b>"+escapeHtml(item[1][item[2]])+"</b>",parse_mode:"HTML",reply_markup:{inline_keyboard:[]}}); } catch(error) { console.log("Telegram message edit failed",error?.message||String(error)); }
     const next=roundNo+1;
     await advanceQuizRound(env,session,next);
     return true;
@@ -1544,7 +1544,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
         await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"لغو شد."});
         await tg(env,"editMessageReplyMarkup",{chat_id:chatId,message_id:q.message.message_id,reply_markup:{inline_keyboard:[]}});
       }
-    }catch(e){console.log("ban button error",e?.message||String(e));try{await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"ناموفق؛ دسترسی Ban Users را بررسی کن.",show_alert:true});}catch{}}
+    }catch(e){console.log("ban button error",e?.message||String(e));try{await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"ناموفق؛ دسترسی Ban Users را بررسی کن.",show_alert:true});}catch { /* The source prompt may already have been removed. */ }}
     return true;
   }
   if (data.startsWith("c:")) {
@@ -1556,7 +1556,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     await tg(env,"restrictChatMember",{chat_id:row.chat_id,user_id:row.user_id,permissions:FULL_PERMISSIONS});
     await env.DB.prepare("DELETE FROM captcha_pending WHERE token=?").bind(token).run();
     await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"تأیید شد؛ خوش آمدی!"});
-    try { await tg(env,"deleteMessage",{chat_id:row.chat_id,message_id:q.message.message_id}); } catch {}
+    try { await tg(env,"deleteMessage",{chat_id:row.chat_id,message_id:q.message.message_id}); } catch { /* Cleanup tolerates messages that are already missing or no longer deletable. */ }
     const cfg=await config(env,row.chat_id);
     if (cfg.welcome!==false) {
       const member=await tg(env,"getChatMember",{chat_id:row.chat_id,user_id:row.user_id});
@@ -2052,7 +2052,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
   } catch(e) {
     console.log("feature callback error",e?.message||String(e));
-    try { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"انجام نشد؛ دسترسی ربات را بررسی کن.",show_alert:true}); } catch {}
+    try { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"انجام نشد؛ دسترسی ربات را بررسی کن.",show_alert:true}); } catch(error) { console.log("Telegram callback answer failed",error?.message||String(error)); }
   }
   return true;
 }
@@ -2090,7 +2090,7 @@ async function runScheduled(env) {
   const day=tehranDateKey(now), clock=tehranClock(now);
   for(const row of groups.results||[]) {
     try {
-      const cfg=safeJson(row.config_json||"{}"),reportTime=cfg.daily_report_time||"23:00";
+      const cfg=safeJson(row.config_json||"{}",{}),reportTime=cfg.daily_report_time||"23:00";
       if(cfg.dailyreport===true && clock>=reportTime && cfg.daily_report_date!==day) {
         const report=await buildGroupStatsText(env,row.chat_id,"day");
         await send(env,row.chat_id,"🌙 <b>گزارش خودکار شبانه</b>\n\n"+report,{parse_mode:"HTML"});
@@ -2118,11 +2118,11 @@ async function runScheduled(env) {
     }
   }
   const dueDeletes=await env.DB.prepare("SELECT chat_id,message_id FROM auto_delete_messages WHERE delete_at<=? ORDER BY delete_at LIMIT 100").bind(now).all();
-  for(const item of dueDeletes.results||[]) { try { await tg(env,"deleteMessage",{chat_id:item.chat_id,message_id:item.message_id}); } catch {} await env.DB.prepare("DELETE FROM auto_delete_messages WHERE chat_id=? AND message_id=?").bind(item.chat_id,item.message_id).run(); }
+  for(const item of dueDeletes.results||[]) { try { await tg(env,"deleteMessage",{chat_id:item.chat_id,message_id:item.message_id}); } catch { /* Cleanup tolerates messages that are already missing or no longer deletable. */ } await env.DB.prepare("DELETE FROM auto_delete_messages WHERE chat_id=? AND message_id=?").bind(item.chat_id,item.message_id).run(); }
   await env.DB.prepare("UPDATE moderation_records SET active=0,updated_at=? WHERE active=1 AND expires_at IS NOT NULL AND expires_at<=?").bind(now,now).run();
   const expired=await env.DB.prepare("SELECT token,chat_id,user_id FROM captcha_pending WHERE expires_at<=?").bind(now).all();
   for(const item of expired.results||[]) {
-    try { await tg(env,"banChatMember",{chat_id:item.chat_id,user_id:item.user_id,until_date:now+60}); await tg(env,"unbanChatMember",{chat_id:item.chat_id,user_id:item.user_id,only_if_banned:true}); } catch {}
+    try { await tg(env,"banChatMember",{chat_id:item.chat_id,user_id:item.user_id,until_date:now+60}); await tg(env,"unbanChatMember",{chat_id:item.chat_id,user_id:item.user_id,only_if_banned:true}); } catch(error) { console.log("captcha ban cleanup failed",error?.message||String(error)); }
     await env.DB.prepare("DELETE FROM captcha_pending WHERE token=?").bind(item.token).run();
   }}
 
@@ -2379,7 +2379,7 @@ async function warnAndDelete(env,ctx,chatId,user,reason,markup,feature=null,conf
   const count=await addWarning(env,chatId,user.id), warningAction=await applyWarningPolicy(env,chatId,user,count);
   const sent=await send(env,chatId,mention(user)+" تخلف: "+escapeHtml(reason)+". "+escapeHtml(warningAction),{parse_mode:"HTML",...(markup?{reply_markup:markup}:{})});
   await audit(env,chatId,"اخطار برای "+user.id+": "+reason+" ("+count+")");
-  ctx.waitUntil((async()=>{await new Promise(resolve=>setTimeout(resolve,20000));try{await tg(env,"deleteMessage",{chat_id:chatId,message_id:sent.message_id});}catch{}})());
+  ctx.waitUntil((async()=>{await new Promise(resolve=>setTimeout(resolve,20000));try{await tg(env,"deleteMessage",{chat_id:chatId,message_id:sent.message_id});}catch { /* Cleanup tolerates messages that are already missing or no longer deletable. */ }})());
 }
 
 async function sendQuizGenrePanel(env,chatId,from,total,messageId=null) {
@@ -2498,15 +2498,15 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
         const changed = await env.DB.prepare("UPDATE dice_games SET status='cancelled',updated_at=? WHERE id=? AND status IN ('active','rolling')").bind(Math.floor(Date.now()/1000),game.id).run();
         if (Number(changed.meta?.changes || 0) !== 1) continue;
         cancelled++;
-        try { await tg(env,"editMessageText",{chat_id:chatId,message_id:Number(game.message_id),text:"✖️ <b>این بازی زوج‌وفرد توسط میزبان یا ادمین لغو شد.</b>",parse_mode:"HTML",reply_markup:{inline_keyboard:[]}}); } catch {}
-        if (game.channel_id) try { await send(env,game.channel_id,"✖️ بازی زوج‌وفرد در گروه لغو شد."); } catch {}
+        try { await tg(env,"editMessageText",{chat_id:chatId,message_id:Number(game.message_id),text:"✖️ <b>این بازی زوج‌وفرد توسط میزبان یا ادمین لغو شد.</b>",parse_mode:"HTML",reply_markup:{inline_keyboard:[]}}); } catch(error) { console.log("Telegram message edit failed",error?.message||String(error)); }
+        if (game.channel_id) try { await send(env,game.channel_id,"✖️ بازی زوج‌وفرد در گروه لغو شد."); } catch(error) { console.log("Telegram notification send failed",error?.message||String(error)); }
       }
       for (const game of eligibleSum) {
         const changed = await env.DB.prepare("UPDATE sum_dice_games SET status='cancelled' WHERE id=? AND status='active'").bind(game.id).run();
         if (Number(changed.meta?.changes || 0) !== 1) continue;
         cancelled++;
-        try { await tg(env,"editMessageText",{chat_id:chatId,message_id:Number(game.prompt_id),text:"✖️ <b>این بازی مجموع تاس توسط میزبان یا ادمین لغو شد.</b>",parse_mode:"HTML",reply_markup:{inline_keyboard:[]}}); } catch {}
-        if (game.channel_id) try { await send(env,game.channel_id,"✖️ بازی مجموع تاس در گروه لغو شد."); } catch {}
+        try { await tg(env,"editMessageText",{chat_id:chatId,message_id:Number(game.prompt_id),text:"✖️ <b>این بازی مجموع تاس توسط میزبان یا ادمین لغو شد.</b>",parse_mode:"HTML",reply_markup:{inline_keyboard:[]}}); } catch(error) { console.log("Telegram message edit failed",error?.message||String(error)); }
+        if (game.channel_id) try { await send(env,game.channel_id,"✖️ بازی مجموع تاس در گروه لغو شد."); } catch(error) { console.log("Telegram notification send failed",error?.message||String(error)); }
       }
       return reply(cancelled ? "✖️ تعداد "+cancelled+" بازی لغو شد." : "ℹ️ بازی فعالی برای لغو باقی نمانده است.");
     }
@@ -2850,7 +2850,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
           try {
             const invite = await tg(env,"createChatInviteLink",{chat_id:channel.id});
             cfg.channel_link = invite.invite_link;
-          } catch {}
+          } catch(error) { console.log("Telegram invite-link creation failed",error?.message||String(error)); }
         }
         await saveConfig(env,chatId,cfg);
         return reply("✅ کانال با موفقیت برای همین گروه تنظیم شد.\nکانال مقصد: "+escapeHtml(channel.title||channel.username||String(channel.id))+"\nشناسه کانال: <code>"+escapeHtml(channel.id)+"</code>\nاز این به بعد هنگام انتخاب همین گروه در /post، پست‌ها به این کانال می‌روند.",{parse_mode:"HTML"});
@@ -2885,7 +2885,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
           memberStatus = statusNames[member.status] || member.status || "نامشخص";
           if (member.is_anonymous) memberStatus += " · ادمین ناشناس";
           if (member.until_date) memberStatus += " · تا " + formatTehranDate(member.until_date);
-        } catch {}
+        } catch(error) { console.log("background operation failed",error?.message||String(error)); }
       }
       const dateText = msg.date ? formatTehranDate(msg.date) : "نامشخص";
       const chatTypeNames = { private: "خصوصی", group: "گروه", supergroup: "سوپرگروه", channel: "کانال" };
@@ -2978,7 +2978,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
         const sent = await reply(text, { parse_mode: "HTML" });
         if (sent?.message_id && typeof ctx?.waitUntil === "function") ctx.waitUntil((async () => {
           await new Promise(resolve => setTimeout(resolve, 8000));
-          try { await tg(env, "deleteMessage", { chat_id: chatId, message_id: sent.message_id }); } catch {}
+          try { await tg(env, "deleteMessage", { chat_id: chatId, message_id: sent.message_id }); } catch { /* Cleanup tolerates messages that are already missing or no longer deletable. */ }
         })());
         return sent;
       };
@@ -3007,7 +3007,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
         if (!msg.reply_to_message) return schedulePurgeNotice("برای حذف یک پیام، روی آن ریپلای کن و «حذف» را بفرست. برای پاکسازی گروهی بنویس «حذف ۲۰».");
         let deleted = 0;
         for (const messageId of [msg.reply_to_message.message_id, msg.message_id]) {
-          try { await tg(env, "deleteMessage", { chat_id: chatId, message_id: messageId }); deleted++; } catch {}
+          try { await tg(env, "deleteMessage", { chat_id: chatId, message_id: messageId }); deleted++; } catch { /* Cleanup tolerates messages that are already missing or no longer deletable. */ }
         }
         await audit(env, chatId, "حذف پیام با ریپلای؛ " + deleted + " پیام حذف شد.");
         return;
@@ -3348,7 +3348,7 @@ async function downloadTikTok(env, chatId, messageId, sourceUrl) {
     const result = await sent.json();
     if (!result.ok) throw new Error(result.description || "ارسال ویدئو به تلگرام ناموفق بود.");
 
-    try { await tg(env, "deleteMessage", { chat_id: chatId, message_id: progress.message_id }); } catch {}
+    try { await tg(env, "deleteMessage", { chat_id: chatId, message_id: progress.message_id }); } catch { /* Cleanup tolerates messages that are already missing or no longer deletable. */ }
     return result.result;
   } catch (e) {
     console.log("yt-dlp downloader error", e?.message || String(e));
@@ -3358,7 +3358,7 @@ async function downloadTikTok(env, chatId, messageId, sourceUrl) {
         message_id: progress.message_id,
         text: "دانلود انجام نشد: " + String(e?.message || "خطای نامشخص").slice(0, 250)
       });
-    } catch {}
+    } catch(error) { console.log("Telegram message edit failed",error?.message||String(error)); }
   }
 }
 
@@ -3570,12 +3570,12 @@ async function inspectPhotoWithAI(env,msg,chatId) {
     const jsonCandidates=raw.match(/\{[^{}]*\}/g)||[];
     for(const candidate of jsonCandidates) {
       try {
-        const value=safeJson(candidate);
+        const value=safeJson(candidate,null);
         if(value&&typeof value==="object"&&["SAFE","REVIEW"].includes(String(value.label||"").trim().toUpperCase())&&categories.includes(String(value.category||"").trim().toUpperCase())&&Number.isFinite(Number(value.confidence))) {
           parsed={...value,label:String(value.label).trim().toUpperCase(),category:String(value.category).trim().toUpperCase()};
           break;
         }
-      } catch {}
+      } catch(error) { console.log("background operation failed",error?.message||String(error)); }
     }
     // Accept labelled Markdown and prose-style classifications returned by the vision model.
     if(!parsed) {
@@ -3663,7 +3663,7 @@ async function inspectPhotoWithAI(env,msg,chatId) {
         const raw=typeof value==="string"?value:JSON.stringify(value??"");
         const match=raw.match(/\{[^{}]*\}/);
         if(!match) continue;
-        const parsed=safeJson(match[0]);
+        const parsed=safeJson(match[0],null);
         const confidence=Math.max(0,Math.min(100,Math.round(Number(parsed.confidence)||0)));
         if(parsed.match===true && confidence>=70) customMatches.push({id:Number(rule.id),prompt:String(rule.prompt),confidence,analysisOnly:isSensitiveAppearanceRule(rule.prompt)});
       } catch(error) { console.log("custom vision rule check failed",rule.id,error?.message||String(error)); }
@@ -3715,7 +3715,7 @@ async function reviewPhoto(env,msg) {
        const analysisOnlyMatches=result.customMatches.filter(x=>x.analysisOnly);
        const action=enforceableMatches.length?(cfg.media_action==="delete_restrict"?"delete_restrict":"delete"):"report_only";
        let deleted=false,restrictionApplied=false,senderIsAdmin=false;
-       try { senderIsAdmin=await isAdmin(env,msg.chat.id,msg.from.id); } catch {}
+       try { senderIsAdmin=await isAdmin(env,msg.chat.id,msg.from.id); } catch(error) { console.log("admin permission lookup failed",error?.message||String(error)); }
        if(enforceableMatches.length) {
          try { await tg(env,"deleteMessage",{chat_id:msg.chat.id,message_id:msg.message_id}); deleted=true; }
          catch(error) { console.log("custom vision delete failed",error?.message||String(error)); }
@@ -4021,7 +4021,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
         const rows = await env.DB.prepare("SELECT chat_id,config_json FROM group_settings").all();
         let groupId = null;
         for (const row of rows.results || []) {
-          try { const cfg = safeJson(row.config_json || "{}"); if (String(cfg.channel || "") === String(post.chat.id)) { groupId = row.chat_id; break; } } catch {}
+          try { const cfg = safeJson(row.config_json || "{}",{}); if (String(cfg.channel || "") === String(post.chat.id)) { groupId = row.chat_id; break; } } catch { /* safeJson handles malformed JSON and returns its fallback. */ }
         }
         if (!groupId) { await send(env, post.chat.id, "برای این کانال هیچ گروه متصلی با دستور /setchannel ثبت نشده است."); return; }
         const me = await tg(env, "getMe");
@@ -4046,7 +4046,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
     if (channelCommand?.name === "sumdice") {
       try {
         const rows=await env.DB.prepare("SELECT chat_id,config_json FROM group_settings").all(); let groupId=null;
-        for(const row of rows.results||[]){try{const cfg=safeJson(row.config_json||"{}");if(String(cfg.channel||"")===String(post.chat.id)){groupId=row.chat_id;break;}}catch{}}
+        for(const row of rows.results||[]){try{const cfg=safeJson(row.config_json||"{}",{});if(String(cfg.channel||"")===String(post.chat.id)){groupId=row.chat_id;break;}}catch { /* safeJson handles malformed JSON and returns its fallback. */ }}
         if(!groupId){await send(env,post.chat.id,"برای این کانال هیچ گروه متصلی با دستور /setchannel ثبت نشده است.");return;}
         const bot=await tg(env,"getMe"),gm=await tg(env,"getChatMember",{chat_id:groupId,user_id:bot.id});
         if(["left","kicked"].includes(gm.status)||(gm.status==="restricted"&&gm.can_send_messages===false)){await send(env,post.chat.id,"ربات باید در گروه متصل عضو و دارای اجازه ارسال پیام باشد.");return;}
@@ -4062,9 +4062,9 @@ async function processUpdate(env,ctx,update,webhookUrl) {
         let linkedGroupId = null;
         for (const row of settingsRows.results || []) {
           try {
-            const groupConfig = safeJson(row.config_json || "{}");
+            const groupConfig = safeJson(row.config_json || "{}",{});
             if (String(groupConfig.channel || "") === String(post.chat.id)) { linkedGroupId = row.chat_id; break; }
-          } catch {}
+          } catch { /* safeJson handles malformed JSON and returns its fallback. */ }
         }
         if (!linkedGroupId) {
           await send(env, post.chat.id, "برای این کانال هیچ گروه متصلی با دستور /setchannel ثبت نشده است.");
@@ -4195,7 +4195,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
           await send(env, msg.chat.id, "اجرای دستور حذف با خطا مواجه شد: " + escapeHtml(error?.message || "خطای نامشخص"), {
             reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true }
           });
-        } catch {}
+        } catch(error) { console.log("Telegram notification send failed",error?.message||String(error)); }
         return;
       }
     }
@@ -4228,7 +4228,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
           await send(env, msg.chat.id, "اجرای دستور /casino با خطا مواجه شد: " + escapeHtml(error?.message || "خطای نامشخص"), {
             reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true }
           });
-        } catch {}
+        } catch(error) { console.log("Telegram notification send failed",error?.message||String(error)); }
         return;
       }
     }
@@ -4324,7 +4324,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if(msg.from && !msg.from.is_bot && !msg.sender_chat && !msg.new_chat_members && !msg.left_chat_member) {
     const groupCfg=await config(env,msg.chat.id);
     const requiredChannels=requiredJoinChannels(groupCfg);
-    if(requiredChannels.length&&!(await isAdmin(env,msg.chat.id,msg.from.id))){try{const missing=[];for(const c of requiredChannels){const m=await tg(env,"getChatMember",{chat_id:c.id,user_id:msg.from.id});const joined=["member","administrator","creator"].includes(m.status)||(m.status==="restricted"&&m.is_member===true);if(!joined)missing.push(c);}if(missing.length){try{await tg(env,"deleteMessage",{chat_id:msg.chat.id,message_id:msg.message_id});}catch{}try{await tg(env,"restrictChatMember",{chat_id:msg.chat.id,user_id:msg.from.id,permissions:{can_send_messages:false}});await trackModeration(env,msg.chat.id,msg.from,"mute",true,"عدم عضویت در کانال اجباری",null);}catch(e){console.log("required join permanent mute failed",e?.message||String(e));}await send(env,msg.chat.id,"📢 برای ارسال پیام، ابتدا عضو همهٔ کانال‌های زیر شو:\\n"+missing.map(c=>"• <b>"+escapeHtml(c.title||"کانال")+"</b>").join("\\n"),{parse_mode:"HTML",reply_markup:{inline_keyboard:[...missing.filter(c=>c.link).map(c=>[{text:"عضویت در "+String(c.title||"کانال").slice(0,35),url:c.link}]),[{text:"✅ عضو شدم؛ بررسی کن",callback_data:"rj:"+msg.from.id}]]}});return;}}catch(e){console.log("required join check error",e?.message||String(e));}}
+    if(requiredChannels.length&&!(await isAdmin(env,msg.chat.id,msg.from.id))){try{const missing=[];for(const c of requiredChannels){const m=await tg(env,"getChatMember",{chat_id:c.id,user_id:msg.from.id});const joined=["member","administrator","creator"].includes(m.status)||(m.status==="restricted"&&m.is_member===true);if(!joined)missing.push(c);}if(missing.length){try{await tg(env,"deleteMessage",{chat_id:msg.chat.id,message_id:msg.message_id});}catch { /* Cleanup tolerates messages that are already missing or no longer deletable. */ }try{await tg(env,"restrictChatMember",{chat_id:msg.chat.id,user_id:msg.from.id,permissions:{can_send_messages:false}});await trackModeration(env,msg.chat.id,msg.from,"mute",true,"عدم عضویت در کانال اجباری",null);}catch(e){console.log("required join permanent mute failed",e?.message||String(e));}await send(env,msg.chat.id,"📢 برای ارسال پیام، ابتدا عضو همهٔ کانال‌های زیر شو:\\n"+missing.map(c=>"• <b>"+escapeHtml(c.title||"کانال")+"</b>").join("\\n"),{parse_mode:"HTML",reply_markup:{inline_keyboard:[...missing.filter(c=>c.link).map(c=>[{text:"عضویت در "+String(c.title||"کانال").slice(0,35),url:c.link}]),[{text:"✅ عضو شدم؛ بررسی کن",callback_data:"rj:"+msg.from.id}]]}});return;}}catch(e){console.log("required join check error",e?.message||String(e));}}
   }
   if(msg.from && !msg.from.is_bot && commandOf(msg.text||"",msg.entities||[])?.name!=="settimer") {
     try {
