@@ -1171,7 +1171,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
           }
         } catch(e) { console.log("mention admin seed error",e?.message||String(e)); }
         const rows=await env.DB.prepare("SELECT user_id,first_name,last_name,username FROM group_users WHERE chat_id=? ORDER BY updated_at DESC LIMIT 1000").bind(String(chatId)).all();
-        users=(rows.results||[]).filter(u=>/^\\d{5,20}$/.test(String(u.user_id))).map(u=>({id:u.user_id,first_name:u.first_name,last_name:u.last_name,username:u.username}));
+        users=(rows.results||[]).filter(u=>/^\d{5,20}$/.test(String(u.user_id))).map(u=>({id:u.user_id,first_name:u.first_name,last_name:u.last_name,username:u.username}));
       }
       const unique=new Map();
       for(const user of users) if(user?.id&&!user.is_bot) unique.set(String(user.id),user);
