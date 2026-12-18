@@ -80,11 +80,23 @@ function userPermissionPanelText(user, member, state) {
 
 
 async function config(env, chatId) {
+  await ensureFeatureTables(env);
   const row = await env.DB.prepare(
     "SELECT config_json FROM group_settings WHERE chat_id = ?"
   ).bind(String(chatId)).first();
-  if (!row) return {};
-  try { return safeJson(row.config_json,{}); } catch { return {}; }
+  let cfg = {};
+  if (row) { try { cfg = safeJson(row.config_json,{}); } catch { cfg = {}; } }
+  // The linked publishing channel has its own row so unrelated config writes
+  // (including required-join settings) cannot overwrite it with stale snapshots.
+  const linked = await env.DB.prepare(
+    "SELECT channel_id,channel_username,channel_link FROM linked_channels WHERE chat_id=?"
+  ).bind(String(chatId)).first();
+  if (linked) {
+    cfg.channel = linked.channel_id;
+    cfg.channel_username = linked.channel_username;
+    cfg.channel_link = linked.channel_link;
+  }
+  return cfg;
 }
 
 async function saveConfig(env, chatId, cfg) {
@@ -440,6 +452,7 @@ async function ensureFeatureTables(env) {
   if (featureTablesReady) return;
   await env.DB.batch([
     env.DB.prepare("CREATE TABLE IF NOT EXISTS group_settings (chat_id TEXT PRIMARY KEY, config_json TEXT NOT NULL)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS linked_channels (chat_id TEXT PRIMARY KEY, channel_id TEXT, channel_username TEXT, channel_link TEXT, updated_at INTEGER NOT NULL DEFAULT 0)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS mention_cooldowns (chat_id TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS group_stats (chat_id TEXT NOT NULL, user_id TEXT NOT NULL, messages INTEGER NOT NULL DEFAULT 0, last_message INTEGER NOT NULL, PRIMARY KEY(chat_id,user_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS spam_events (chat_id TEXT NOT NULL, user_id TEXT NOT NULL, body_hash TEXT, created_at INTEGER NOT NULL)"),
@@ -905,6 +918,7 @@ async function setLinkedChannel(env,chatId,input) {
   const cfg=await config(env,chatId);
   if(arg.toLowerCase()==="off"||arg==="خاموش") {
     cfg.channel=null; cfg.channel_link=null; cfg.channel_username=null; await saveConfig(env,chatId,cfg);
+    await env.DB.prepare("INSERT INTO linked_channels(chat_id,channel_id,channel_username,channel_link,updated_at) VALUES(?,NULL,NULL,NULL,?) ON CONFLICT(chat_id) DO UPDATE SET channel_id=NULL,channel_username=NULL,channel_link=NULL,updated_at=excluded.updated_at").bind(String(chatId),Math.floor(Date.now()/1000)).run();
     return "کانال متصل برای بازی‌ها و انتشار پست قطع شد.";
   }
   let channelRef=arg;
@@ -919,6 +933,8 @@ async function setLinkedChannel(env,chatId,input) {
     cfg.channel_link=channel.username?"https://t.me/"+channel.username:null;
     if(!cfg.channel_link&&member.can_invite_users!==false) { try { cfg.channel_link=(await tg(env,"createChatInviteLink",{chat_id:channel.id})).invite_link; } catch(error) { console.log("Telegram invite-link creation failed",error?.message||String(error)); } }
     await saveConfig(env,chatId,cfg);
+    await env.DB.prepare("INSERT INTO linked_channels(chat_id,channel_id,channel_username,channel_link,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(chat_id) DO UPDATE SET channel_id=excluded.channel_id,channel_username=excluded.channel_username,channel_link=excluded.channel_link,updated_at=excluded.updated_at")
+      .bind(String(chatId),cfg.channel,cfg.channel_username,cfg.channel_link,Math.floor(Date.now()/1000)).run();
     return "✅ کانال متصل ذخیره شد: <b>"+escapeHtml(channel.title||channel.username||String(channel.id))+"</b>";
   } catch(e) { return "❌ کانال بررسی نشد: "+escapeHtml(e?.message||"خطای تلگرام"); }
 }
@@ -2833,6 +2849,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
         cfg.channel_link = null;
         cfg.channel_username = null;
         await saveConfig(env,chatId,cfg);
+        await env.DB.prepare("INSERT INTO linked_channels(chat_id,channel_id,channel_username,channel_link,updated_at) VALUES(?,NULL,NULL,NULL,?) ON CONFLICT(chat_id) DO UPDATE SET channel_id=NULL,channel_username=NULL,channel_link=NULL,updated_at=excluded.updated_at").bind(String(chatId),Math.floor(Date.now()/1000)).run();
         return reply("کانال متصل برای بازی‌ها و انتشار پست خاموش شد.");
       }
       let channelRef = arg;
@@ -2862,6 +2879,8 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
           } catch(error) { console.log("Telegram invite-link creation failed",error?.message||String(error)); }
         }
         await saveConfig(env,chatId,cfg);
+        await env.DB.prepare("INSERT INTO linked_channels(chat_id,channel_id,channel_username,channel_link,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(chat_id) DO UPDATE SET channel_id=excluded.channel_id,channel_username=excluded.channel_username,channel_link=excluded.channel_link,updated_at=excluded.updated_at")
+          .bind(String(chatId),cfg.channel,cfg.channel_username,cfg.channel_link,Math.floor(Date.now()/1000)).run();
         return reply("✅ کانال با موفقیت برای همین گروه تنظیم شد.\nکانال مقصد: "+escapeHtml(channel.title||channel.username||String(channel.id))+"\nشناسه کانال: <code>"+escapeHtml(channel.id)+"</code>\nاز این به بعد هنگام انتخاب همین گروه در /post، پست‌ها به این کانال می‌روند.",{parse_mode:"HTML"});
       } catch(e) {
         console.log("setchannel error",e?.message||String(e));
