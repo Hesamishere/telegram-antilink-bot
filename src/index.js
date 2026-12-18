@@ -408,9 +408,11 @@ function commandOf(text = "", entities = [], hasReply = false) {
     "vip", "unvip", "tag", "untag", "setbotadmin", "unsetbotadmin", "report",
     "settimer", "setwelcome", "setchannel", "setjoin", "antilink", "antiswear",
     "welcome", "dump", "groupinfo", "dice", "sumdice", "quiz", "word", "nsfw", "setlog",
-    "setwelcomephoto", "allowdomain", "removedomain", "setrules", "schedule",
+    "setwelcomephoto", "allowdomain", "removedomain", "setrules", "schedule", "purge",
   ]);
-  const unprefixedPurgeCount = name === "purge" && /^\d+$/u.test(args);
+  const purgeCount = name === "purge" && /^[0-9۰-۹٠-٩]+$/u.test(args);
+  if (name === "purge" && args && !purgeCount) return null;
+  const unprefixedPurgeCount = purgeCount;
   if (args && ((!m[1] && !unprefixedPurgeCount) || !argumentCommands.has(name))) return null;
   return { name, args: args.replace(/^روشن\b/u, "on").replace(/^خاموش\b/u, "off"), token };
 }
