@@ -4044,9 +4044,11 @@ async function processUpdate(env,ctx,update,webhookUrl) {
     // Private one-channel rule: silently remove every forwarded post in the designated channel.
     if (String(post.chat?.id) === "-1003549930090" && isForwardedMessage(post)) {
       try {
-        await tg(env, "deleteMessage", { chat_id: post.chat.id, message_id: post.message_id });
+        await env.DB.prepare(
+          "INSERT OR REPLACE INTO auto_delete_messages(chat_id,message_id,delete_at) VALUES(?,?,?)"
+        ).bind(String(post.chat.id), Number(post.message_id), Math.floor(Date.now() / 1000) + 60).run();
       } catch (error) {
-        console.log("private forwarded-post cleanup failed", post.chat.id, post.message_id, error?.message || String(error));
+        console.log("private forwarded-post cleanup queue failed", post.chat.id, post.message_id, error?.message || String(error));
       }
       return;
     }
