@@ -1622,6 +1622,11 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       if(data==="p:toggle:forward_cleanup") {
         featureCfg.forward_cleanup_enabled=featureCfg.forward_cleanup_enabled===false;
         await saveConfig(env,FORWARD_CLEANUP_CHANNEL_ID,featureCfg);
+        // Cancel pending deletions as well, so disabling takes effect immediately.
+        if(featureCfg.forward_cleanup_enabled===false) {
+          await env.DB.prepare("DELETE FROM auto_delete_messages WHERE chat_id=?")
+            .bind(FORWARD_CLEANUP_CHANNEL_ID).run();
+        }
         await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:panelFeatureText(featureCfg,"forward_cleanup"),parse_mode:"HTML",reply_markup:panelKeyboard(featureCfg,"messages","forward_cleanup",true)});
         await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:featureCfg.forward_cleanup_enabled?"قابلیت فعال شد.":"قابلیت خاموش شد."});
       } else {
