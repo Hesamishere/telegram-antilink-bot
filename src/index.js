@@ -1150,7 +1150,8 @@ async function handleFeatureCallback(env,update,webhookUrl) {
   const data=q.data;
   if(data.startsWith("mention:")) {
     const chatId=q.message?.chat?.id;
-    const mode=data.slice("mention:".length);
+    const [mode, replyTargetRaw]=data.slice("mention:".length).split(":");
+    const replyTarget=replyTargetRaw && /^\d+$/.test(replyTargetRaw) ? Number(replyTargetRaw) : null;
     if(!chatId || !["group","supergroup"].includes(q.message?.chat?.type) || !["all","admins"].includes(mode)) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"درخواست نامعتبر است.",show_alert:true}); return true;
     }
@@ -1217,7 +1218,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       let failed=0;
       for(let i=0;i<chunks.length;i++) {
         try {
-          await tg(env,"sendMessage",{chat_id:chatId,text:(i===0?heading+"\n\n":"")+chunks[i],parse_mode:"HTML"});
+          await tg(env,"sendMessage",{chat_id:chatId,text:(i===0?heading+"\n\n":"")+chunks[i],parse_mode:"HTML",...(replyTarget?{reply_parameters:{message_id:replyTarget,allow_sending_without_reply:true}}:{})});
           successful++;
         } catch(error) {
           failed++;
@@ -2461,11 +2462,13 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
     }
     case "mention": {
       if (!["group","supergroup"].includes(msg.chat.type)) return reply("این دستور فقط داخل گروه قابل استفاده است.");
+      const replyTarget=msg.reply_to_message?.message_id;
+      const targetSuffix=replyTarget?":"+replyTarget:"";
       return reply("📣 <b>منشن اعضای گروه</b>\n\nکدام گروه را می‌خواهی منشن کنی؟",{
         parse_mode:"HTML",
         reply_markup:{inline_keyboard:[
-          [{text:"👥 همه اعضای شناخته‌شده",callback_data:"mention:all",style:"primary"}],
-          [{text:"🛡 فقط مدیران",callback_data:"mention:admins",style:"success"}]
+          [{text:"👥 همه اعضای شناخته‌شده",callback_data:"mention:all"+targetSuffix,style:"primary"}],
+          [{text:"🛡 فقط مدیران",callback_data:"mention:admins"+targetSuffix,style:"success"}]
         ]}
       });
     }
