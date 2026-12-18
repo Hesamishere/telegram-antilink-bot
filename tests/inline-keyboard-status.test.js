@@ -19,9 +19,9 @@ const buttons = result.reply_markup.inline_keyboard[0];
 assert.equal(buttons[0].style, "success");
 assert.equal(buttons[1].style, "danger");
 assert.equal(buttons[2].style, "primary");
-assert.equal(buttons[3].style, undefined);
+assert.equal(buttons[3].style, "primary");
 assert.equal(buttons[4].style, "danger");
-assert.equal(buttons[5].style, undefined);
+assert.equal(buttons[5].style, "danger");
 
 const management = applyCustomEmojiPayload("sendMessage", { reply_markup: { inline_keyboard: [[
   { text: "خوش آمدگویی (فعال)", callback_data: "p:toggle:welcome" },
@@ -47,6 +47,6 @@ assert.equal(gameButtons[0].style, "primary");
 assert.equal(gameButtons[1].style, "primary");
 assert.equal(gameButtons[2].style, "primary");
 assert.equal(gameButtons[3].style, "primary");
-assert.equal(gameButtons[4].style, undefined);
+assert.equal(gameButtons[4].style, "danger");
 
 console.log("inline keyboard semantic-color tests passed");
