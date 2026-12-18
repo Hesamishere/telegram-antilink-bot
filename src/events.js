@@ -147,9 +147,9 @@ export async function handleEventCallback(env,q) {
   return true;
 }
 export async function runEventCountdown(env) {
-  await ensureEventTables(env);
   const p=localParts(new Date(),TZ(env));
   if(p.hour!=="00" || p.minute!=="00") return;
+  await ensureEventTables(env);
 
   const today=dateKey(p.year,p.month,p.day);
   const channel=await getChannel(env);

@@ -2068,15 +2068,22 @@ async function challengeNewMember(env,chatId,user) {
 }
 async function runScheduled(env) {
   await ensureFeatureTables(env);
-  await runEventCountdown(env);
   const now=Math.floor(Date.now()/1000);
+  const day=tehranDateKey(now), clock=tehranClock(now);
+  // Countdown announcements are daily at local midnight; the module checks the configured timezone.
+  await runEventCountdown(env);
   const due=await env.DB.prepare("SELECT id,chat_id,text FROM scheduled_messages WHERE send_at<=? ORDER BY send_at LIMIT 20").bind(now).all();
   for(const item of due.results||[]) {
     try { await send(env,item.chat_id,item.text); } catch(e) { console.log("scheduled send error",e?.message||String(e)); }
     await env.DB.prepare("DELETE FROM scheduled_messages WHERE id=?").bind(item.id).run();
   }
-  const groups=await env.DB.prepare("SELECT chat_id,config_json FROM group_settings").all();
-  const day=tehranDateKey(now), clock=tehranClock(now);
+  // Filter daily reports in SQL so ordinary cron ticks don't deserialize every group's settings.
+  const groups=await env.DB.prepare(
+    "SELECT chat_id,config_json FROM group_settings WHERE " +
+    "CASE WHEN json_valid(config_json) THEN json_extract(config_json,'$.dailyreport') END=1 " +
+    "AND COALESCE(CASE WHEN json_valid(config_json) THEN json_extract(config_json,'$.daily_report_time') END,'23:00')<=? " +
+    "AND COALESCE(CASE WHEN json_valid(config_json) THEN json_extract(config_json,'$.daily_report_date') END,'')<>?"
+  ).bind(clock,day).all();
   for(const row of groups.results||[]) {
     try {
       const cfg=safeJson(row.config_json||"{}",{}),reportTime=cfg.daily_report_time||"23:00";
