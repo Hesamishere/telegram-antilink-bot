@@ -1,3 +1,6 @@
+-- Bootstrap schema snapshot. Runtime table creation is authoritative in the source:
+-- ensureFeatureTables(), ensureQuizTables(), and feature-specific ensure*Tables() helpers.
+-- Keep this file aligned with those helpers when maintaining a fresh D1 database.
 CREATE TABLE IF NOT EXISTS group_settings (
   chat_id TEXT PRIMARY KEY,
   config_json TEXT NOT NULL
