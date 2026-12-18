@@ -228,9 +228,9 @@ function colorizeInlineKeyboard(payload) {
           return rest;
         };
         const state = /(?:^|[:_])(?:off|disable|disabled|inactive)(?:$|[:_])/i.test(callback) ||
-          /(?:غیرفعال|خاموش)(?:\s|‌|$)/u.test(label) ? "disabled" :
+          /(?:غیرفعال|خاموش)(?:\s|‌|\)|\]|$)/u.test(label) ? "disabled" :
           /(?:^|[:_])(?:on|enable|enabled|active)(?:$|[:_])/i.test(callback) ||
-          /(?:فعال|روشن)(?:\s|‌|$)/u.test(label) ? "enabled" : null;
+          /(?:فعال|روشن)(?:\s|‌|\)|\]|$)/u.test(label) ? "enabled" : null;
 
         let result = withBackSign;
         let iconKind = "generic";
