@@ -1158,15 +1158,19 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     }
     await ensureFeatureTables(env);
     const now=Math.floor(Date.now()/1000);
+    const cooldownExpiresAt=now+300;
     const cooldown=await env.DB.prepare("INSERT INTO mention_cooldowns(chat_id,expires_at) VALUES(?,?) ON CONFLICT(chat_id) DO UPDATE SET expires_at=excluded.expires_at WHERE mention_cooldowns.expires_at<=?")
-      .bind(String(chatId),now+300,now).run();
+      .bind(String(chatId),cooldownExpiresAt,now).run();
     if(Number(cooldown.meta?.changes||0)!==1) {
       const current=await env.DB.prepare("SELECT expires_at FROM mention_cooldowns WHERE chat_id=?").bind(String(chatId)).first();
       const remaining=Math.max(1,Number(current?.expires_at||now+300)-now);
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"منشن گروهی اخیراً اجرا شده؛ "+Math.ceil(remaining/60)+" دقیقه دیگر دوباره امتحان کن.",show_alert:true});
       return true;
     }
+    const clearUnusedCooldown=()=>env.DB.prepare("DELETE FROM mention_cooldowns WHERE chat_id=? AND expires_at=?")
+      .bind(String(chatId),cooldownExpiresAt).run();
     await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"در حال آماده‌سازی منشن…"});
+    let successful=0;
     try {
       let users=[];
       if(mode==="admins") {
@@ -1196,6 +1200,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       for(const user of users) if(user?.id&&!user.is_bot) unique.set(String(user.id),user);
       users=[...unique.values()];
       if(!users.length) {
+        await clearUnusedCooldown();
         await tg(env,"sendMessage",{chat_id:chatId,text:mode==="all"?"هنوز عضوی از این گروه توسط ربات شناسایی نشده. با فعالیت اعضا، فهرست به‌مرور تکمیل می‌شود.":"مدیری برای منشن پیدا نشد."});
         return true;
       }
@@ -1208,7 +1213,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
         chunk+=(chunk?"\n":"")+item;
       }
       if(chunk) chunks.push(chunk);
-      let failed=0,successful=0;
+      let failed=0;
       for(let i=0;i<chunks.length;i++) {
         try {
           await tg(env,"sendMessage",{chat_id:chatId,text:(i===0?heading+"\n\n":"")+chunks[i],parse_mode:"HTML"});
@@ -1219,9 +1224,13 @@ async function handleFeatureCallback(env,update,webhookUrl) {
         }
         if(i<chunks.length-1) await new Promise(resolve=>setTimeout(resolve,1200));
       }
+      if(successful===0) await clearUnusedCooldown();
       await tg(env,"editMessageReplyMarkup",{chat_id:chatId,message_id:q.message.message_id,reply_markup:{inline_keyboard:[]}});
       if(failed) await tg(env,"sendMessage",{chat_id:chatId,text:"⚠️ منشن تمام شد؛ "+successful+" بخش ارسال شد و "+failed+" بخش ناموفق بود."});
     } catch(error) {
+      if(successful===0) {
+        try { await clearUnusedCooldown(); } catch(cleanupError) { console.log("mention cooldown cleanup failed",cleanupError?.message||String(cleanupError)); }
+      }
       console.log("group mention command failed",error?.message||String(error));
       await tg(env,"sendMessage",{chat_id:chatId,text:mode==="admins"?"دریافت فهرست مدیران ناموفق بود.":"منشن اعضای شناخته‌شده ناموفق بود."});
     }
@@ -3038,10 +3047,10 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
         }
         if (offset + 100 < messageIds.length) await new Promise(resolve => setTimeout(resolve, 120));
       }
-      await audit(env, chatId, "پاکسازی گروهی؛ " + deleted + " پیام حذف شد و " + failed + " پیام حذف نشد.");
-      let resultText = "🧹 حذف‌شده: <b>" + faNumber(deleted) + "</b> پیام";
-      if (failed > 0) resultText += "\n⚠️ حذف‌نشده: <b>" + faNumber(failed) + "</b> پیام. ممکن است پیام‌ها قدیمی‌تر از ۴۸ ساعت باشند، شناسه‌ای وجود نداشته باشد یا محدودیت درخواست Worker اجازه fallback کامل نداده باشد.";
-      else resultText += "\nهمه پیام‌های انتخاب‌شده حذف شدند.";
+      await audit(env, chatId, "پاکسازی گروهی؛ حداکثر " + deleted + " پیام بررسی و برای حذف ارسال شد؛ " + failed + " پیام در تلاش تکی ناموفق بود.");
+      let resultText = "🧹 حداکثر <b>" + faNumber(deleted) + "</b> پیام بررسی و برای حذف ارسال شد.";
+      if (failed > 0) resultText += "\n⚠️ حذف برخی پیام‌ها ناموفق بود. ممکن است پیام‌ها قدیمی‌تر از ۴۸ ساعت باشند، شناسه‌ای وجود نداشته باشد یا محدودیت درخواست Worker اجازه fallback کامل نداده باشد.";
+      else resultText += "\nدرخواست پاکسازی برای همه پیام‌های انتخاب‌شده ارسال شد.";
       return schedulePurgeNotice(resultText);
     }
     case "joke": {
