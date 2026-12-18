@@ -1474,7 +1474,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     const session=await env.DB.prepare("SELECT * FROM quiz_sessions WHERE id=?").bind(sessionId).first();
     const round=await env.DB.prepare("SELECT question_id,answered_by FROM quiz_rounds WHERE session_id=? AND round_no=?").bind(sessionId,roundNo).first();
     const questionRow=round?await env.DB.prepare("SELECT question,choices_json,correct_index FROM quiz_questions WHERE id=?").bind(Number(round.question_id)).first():null;
-    const item=questionRow?[questionRow.question,safeJson(questionRow.choices_json),Number(questionRow.correct_index)]:null;
+    const item=questionRow?[questionRow.question,safeJson(questionRow.choices_json,[]),Number(questionRow.correct_index)]:null;
     if(!session || session.status!=="active" || !round || !item || choice<0 || choice>=item[1].length) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این سؤال معتبر یا فعال نیست.",show_alert:true}); return true; }
     if(round.answered_by) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این سؤال قبلاً پاسخ داده شده است."}); return true; }
     const attempt=await env.DB.prepare("INSERT OR IGNORE INTO quiz_attempts(session_id,round_no,user_id,attempted_at) VALUES(?,?,?,?)")
