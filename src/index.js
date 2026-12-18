@@ -343,6 +343,9 @@ for (const [name, aliases] of Object.entries(COMMAND_ALIASES)) {
 function commandOf(text = "", entities = [], hasReply = false) {
   const raw = String(text || "");
   const normalized = normalizeCommandText(raw);
+  // Explicitly recognize the Persian bulk-delete form before generic command parsing.
+  const purgeCount = normalized.match(/^(?:حذف|پاکسازی)\s+(\d+)$/u);
+  if (purgeCount) return { name: "purge", args: purgeCount[1], token: "حذف" };
   // Multi-word reset-warning command must be recognized before the generic
   // target-command scanner sees "اخطار" as the standalone warn command.
   const resetWarnings = normalized.match(/^(?:[/.])?(?:حذف|پاک\s+کردن|پاک)[ _]+اخطار(?:@\w+)?(?:\s+([\s\S]*))?$/u);
