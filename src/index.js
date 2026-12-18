@@ -2974,26 +2974,79 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       catch(e) { return reply("برداشتن سنجاق ناموفق بود."); }
     }
     case "purge": {
-      if(!args.length) {
-        if(!msg.reply_to_message) return reply("برای حذف یک پیام، روی آن ریپلای کن و «حذف» را بفرست. برای پاکسازی گروهی بدون ریپلای، «حذف ۲۰» را بفرست.");
-        let deleted=0;
-        for(const messageId of [msg.reply_to_message.message_id,msg.message_id]) {
-          try { await tg(env,"deleteMessage",{chat_id:chatId,message_id:messageId}); deleted++; } catch {}
+      const schedulePurgeNotice = async (text) => {
+        const sent = await reply(text, { parse_mode: "HTML" });
+        if (sent?.message_id) ctx.waitUntil((async () => {
+          await new Promise(resolve => setTimeout(resolve, 8000));
+          try { await tg(env, "deleteMessage", { chat_id: chatId, message_id: sent.message_id }); } catch {}
+        })());
+        return sent;
+      };
+      // Purging requires real Telegram delete permissions from both the caller and the bot.
+      let callerMember, botMember;
+      try {
+        if (!msg.from?.id || !["group", "supergroup"].includes(msg.chat?.type)) {
+          return schedulePurgeNotice("این دستور فقط در گروه و توسط ادمین دارای دسترسی حذف پیام قابل استفاده است.");
         }
-        await audit(env,chatId,"حذف پیام با ریپلای؛ "+deleted+" پیام حذف شد.");
+        const me = await tg(env, "getMe", {});
+        [callerMember, botMember] = await Promise.all([
+          tg(env, "getChatMember", { chat_id: chatId, user_id: msg.from.id }),
+          tg(env, "getChatMember", { chat_id: chatId, user_id: me.id })
+        ]);
+      } catch {
+        return schedulePurgeNotice("امکان بررسی دسترسی حذف پیام وجود ندارد؛ دسترسی ربات به مدیریت گروه را بررسی کن.");
+      }
+      const callerCanDelete = callerMember?.status === "creator" ||
+        (callerMember?.status === "administrator" && callerMember?.can_delete_messages === true);
+      const botCanDelete = botMember?.status === "creator" ||
+        (botMember?.status === "administrator" && botMember?.can_delete_messages === true);
+      if (!callerCanDelete) return schedulePurgeNotice("برای اجرای این دستور باید ادمین گروه با دسترسی «حذف پیام‌ها» باشی.");
+      if (!botCanDelete) return schedulePurgeNotice("ربات ادمین گروه نیست یا دسترسی «حذف پیام‌ها» ندارد.");
+
+      if (!args.length) {
+        if (!msg.reply_to_message) return schedulePurgeNotice("برای حذف یک پیام، روی آن ریپلای کن و «حذف» را بفرست. برای پاکسازی گروهی بنویس «حذف ۲۰».");
+        let deleted = 0;
+        for (const messageId of [msg.reply_to_message.message_id, msg.message_id]) {
+          try { await tg(env, "deleteMessage", { chat_id: chatId, message_id: messageId }); deleted++; } catch {}
+        }
+        await audit(env, chatId, "حذف پیام با ریپلای؛ " + deleted + " پیام حذف شد.");
         return;
       }
-      const requested=Number(String(args[0]).replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d)));
-      if(!Number.isInteger(requested)||requested<1||requested>50) return reply("تعداد باید بین ۱ تا ۵۰ باشد.");
-      const first=Math.max(1,msg.message_id-requested);
-      let deleted=0;
-      for(let id=first;id<msg.message_id;id++) {
-        try { await tg(env,"deleteMessage",{chat_id:chatId,message_id:id}); deleted++; } catch {}
+
+      const requested = Number(String(args[0]).replace(/[۰-۹]/g, d => "۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d)));
+      if (!Number.isInteger(requested) || requested < 1 || requested > 200) {
+        return schedulePurgeNotice("تعداد باید عددی بین ۱ تا ۲۰۰ باشد.");
       }
-      try { await tg(env,"deleteMessage",{chat_id:chatId,message_id:msg.message_id}); } catch {}
-      await audit(env,chatId,"پاکسازی پیام‌های اخیر؛ "+deleted+" پیام حذف شد.");
-      if (deleted > 0) return reply("🧹 با موفقیت <b>"+faNumber(deleted)+"</b> پیام حذف شد.");
-      return reply("⚠️ هیچ پیامی حذف نشد. ممکن است پیام‌ها قدیمی باشند یا ربات دسترسی حذف نداشته باشد.");
+
+      // Keep the same semantics as before: requested preceding IDs plus the command itself.
+      const first = Math.max(1, msg.message_id - requested);
+      const messageIds = [];
+      for (let id = first; id <= msg.message_id; id++) messageIds.push(id);
+      let deleted = 0, failed = 0, fallbackLimited = 0;
+      for (let offset = 0; offset < messageIds.length; offset += 100) {
+        const batch = messageIds.slice(offset, offset + 100);
+        try {
+          await tg(env, "deleteMessages", { chat_id: chatId, message_ids: batch });
+          deleted += batch.length;
+        } catch {
+          // A single invalid/too-old ID can reject the entire batch; retry individually.
+          for (let i = 0; i < batch.length; i++) {
+            // Leave room under Workers' subrequest budget for auth, audit and the result message.
+            if (fallbackLimited >= 40) { failed += batch.length - i; break; }
+            try {
+              await tg(env, "deleteMessage", { chat_id: chatId, message_id: batch[i] });
+              deleted++;
+            } catch { failed++; }
+            fallbackLimited++;
+          }
+        }
+        if (offset + 100 < messageIds.length) await new Promise(resolve => setTimeout(resolve, 120));
+      }
+      await audit(env, chatId, "پاکسازی گروهی؛ " + deleted + " پیام حذف شد و " + failed + " پیام حذف نشد.");
+      let resultText = "🧹 حذف‌شده: <b>" + faNumber(deleted) + "</b> پیام";
+      if (failed > 0) resultText += "\n⚠️ حذف‌نشده: <b>" + faNumber(failed) + "</b> پیام. ممکن است پیام‌ها قدیمی‌تر از ۴۸ ساعت باشند، شناسه‌ای وجود نداشته باشد یا محدودیت درخواست Worker اجازه fallback کامل نداده باشد.";
+      else resultText += "\nهمه پیام‌های انتخاب‌شده حذف شدند.";
+      return schedulePurgeNotice(resultText);
     }
     case "joke": {
       const fa = [
