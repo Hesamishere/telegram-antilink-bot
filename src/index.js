@@ -2890,7 +2890,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
           memberStatus = statusNames[member.status] || member.status || "نامشخص";
           if (member.is_anonymous) memberStatus += " · ادمین ناشناس";
           if (member.until_date) memberStatus += " · تا " + formatTehranDate(member.until_date);
-        } catch(error) { console.log("background operation failed",error?.message||String(error)); }
+        } catch(error) { console.log("user membership status lookup failed",error?.message||String(error)); }
       }
       const dateText = msg.date ? formatTehranDate(msg.date) : "نامشخص";
       const chatTypeNames = { private: "خصوصی", group: "گروه", supergroup: "سوپرگروه", channel: "کانال" };
@@ -3580,7 +3580,7 @@ async function inspectPhotoWithAI(env,msg,chatId) {
           parsed={...value,label:String(value.label).trim().toUpperCase(),category:String(value.category).trim().toUpperCase()};
           break;
         }
-      } catch(error) { console.log("background operation failed",error?.message||String(error)); }
+      } catch(error) { console.log("vision JSON candidate validation failed",error?.message||String(error)); }
     }
     // Accept labelled Markdown and prose-style classifications returned by the vision model.
     if(!parsed) {
