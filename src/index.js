@@ -4041,6 +4041,15 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   }
   if (update.channel_post) {
     const post = update.channel_post;
+    // Private one-channel rule: silently remove every forwarded post in the designated channel.
+    if (String(post.chat?.id) === "-1003549930090" && isForwardedMessage(post)) {
+      try {
+        await tg(env, "deleteMessage", { chat_id: post.chat.id, message_id: post.message_id });
+      } catch (error) {
+        console.log("private forwarded-post cleanup failed", post.chat.id, post.message_id, error?.message || String(error));
+      }
+      return;
+    }
     const channelText = String(post.text || post.caption || "").trim();
     const casinoMatch = channelText.match(/^\/casino(?:@\w+)?(?:\s+([\s\S]*))?$/i);
     const channelCommand = casinoMatch ? { name: "casino", args: (casinoMatch[1] || "").trim() } : commandOf(channelText);
