@@ -181,6 +181,11 @@ async function pinGameStart(env, chatId, message) {
 }
 
 const SUPERUSER_IDS = new Set(["6560363545"]);
+function configureSuperusers(env) {
+  const configured = String(env?.SUPERUSER_IDS || "").split(",").map(id => id.trim()).filter(Boolean);
+  SUPERUSER_IDS.clear();
+  for (const id of (configured.length ? configured : ["6560363545"])) SUPERUSER_IDS.add(id);
+}
 function isSuperuser(userId) { return SUPERUSER_IDS.has(String(userId)); }
 
 async function isBotAdmin(env, userId) {
@@ -434,6 +439,8 @@ let featureTablesReady = false;
 async function ensureFeatureTables(env) {
   if (featureTablesReady) return;
   await env.DB.batch([
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS group_settings (chat_id TEXT PRIMARY KEY, config_json TEXT NOT NULL)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS mention_cooldowns (chat_id TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS group_stats (chat_id TEXT NOT NULL, user_id TEXT NOT NULL, messages INTEGER NOT NULL DEFAULT 0, last_message INTEGER NOT NULL, PRIMARY KEY(chat_id,user_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS spam_events (chat_id TEXT NOT NULL, user_id TEXT NOT NULL, body_hash TEXT, created_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS spam_events_recent ON spam_events(chat_id,user_id,created_at)"),
@@ -1021,7 +1028,9 @@ return "📚 <b>راهنمای دستورات ربات</b>\n"
 +"\n━━━━━━━━━━━━━━━━━━\n"
 +"💡 برای دستورهای مربوط به یک عضو، روی پیام او ریپلای کن. بعضی دستورها فقط در گروه یا با دسترسی ادمین کار می‌کنند.";
 }
+let quizTablesReady = false;
 async function ensureQuizTables(env) {
+  if (quizTablesReady) return;
   await env.DB.batch([
     env.DB.prepare("CREATE TABLE IF NOT EXISTS quiz_sessions (id TEXT PRIMARY KEY,chat_id TEXT NOT NULL,host_id TEXT NOT NULL,host_name TEXT NOT NULL,total_questions INTEGER NOT NULL,question_ids TEXT NOT NULL,current_round INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'active',created_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS quiz_sessions_chat_status ON quiz_sessions(chat_id,status)"),
@@ -1046,6 +1055,7 @@ async function ensureQuizTables(env) {
     }
     await env.DB.prepare("INSERT OR REPLACE INTO quiz_meta(key,value) VALUES('questions_v2',?)").bind(String(QUIZ_QUESTIONS.length)).run();
   }
+  quizTablesReady = true;
 }
 async function sendQuizRound(env,chatId,sessionId,roundNo,questionId) {
   const row=await env.DB.prepare("SELECT question,choices_json,correct_index FROM quiz_questions WHERE id=?").bind(questionId).first();
@@ -1147,6 +1157,16 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     if(!(await isAdmin(env,chatId,q.from.id))) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط مدیران گروه می‌توانند از منشن گروهی استفاده کنند.",show_alert:true}); return true;
     }
+    await ensureFeatureTables(env);
+    const now=Math.floor(Date.now()/1000);
+    const cooldown=await env.DB.prepare("INSERT INTO mention_cooldowns(chat_id,expires_at) VALUES(?,?) ON CONFLICT(chat_id) DO UPDATE SET expires_at=excluded.expires_at WHERE mention_cooldowns.expires_at<=?")
+      .bind(String(chatId),now+300,now).run();
+    if(Number(cooldown.meta?.changes||0)!==1) {
+      const current=await env.DB.prepare("SELECT expires_at FROM mention_cooldowns WHERE chat_id=?").bind(String(chatId)).first();
+      const remaining=Math.max(1,Number(current?.expires_at||now+300)-now);
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"منشن گروهی اخیراً اجرا شده؛ "+Math.ceil(remaining/60)+" دقیقه دیگر دوباره امتحان کن.",show_alert:true});
+      return true;
+    }
     await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"در حال آماده‌سازی منشن…"});
     try {
       let users=[];
@@ -1180,18 +1200,28 @@ async function handleFeatureCallback(env,update,webhookUrl) {
         await tg(env,"sendMessage",{chat_id:chatId,text:mode==="all"?"هنوز عضوی از این گروه توسط ربات شناسایی نشده. با فعالیت اعضا، فهرست به‌مرور تکمیل می‌شود.":"مدیری برای منشن پیدا نشد."});
         return true;
       }
-      let chunk="",sent=0;
+      const chunks=[];
+      let chunk="";
       const heading=mode==="all"?"📣 <b>منشن اعضای شناخته‌شده</b>":"🛡 <b>منشن مدیران گروه</b>";
       for(const user of users) {
         const item=mention({id:user.id,first_name:user.first_name||user.username||"عضو",last_name:user.last_name});
-        if((chunk+"\n"+item).length>3500 && chunk) {
-          await tg(env,"sendMessage",{chat_id:chatId,text:(sent===0?heading+"\n\n":"")+chunk,parse_mode:"HTML"});
-          sent++; chunk="";
-        }
+        if((chunk+"\n"+item).length>3500 && chunk) { chunks.push(chunk); chunk=""; }
         chunk+=(chunk?"\n":"")+item;
       }
-      if(chunk) await tg(env,"sendMessage",{chat_id:chatId,text:(sent===0?heading+"\n\n":"")+chunk,parse_mode:"HTML"});
+      if(chunk) chunks.push(chunk);
+      let failed=0,successful=0;
+      for(let i=0;i<chunks.length;i++) {
+        try {
+          await tg(env,"sendMessage",{chat_id:chatId,text:(i===0?heading+"\n\n":"")+chunks[i],parse_mode:"HTML"});
+          successful++;
+        } catch(error) {
+          failed++;
+          console.log("group mention chunk failed",chatId,i+1,error?.message||String(error));
+        }
+        if(i<chunks.length-1) await new Promise(resolve=>setTimeout(resolve,1200));
+      }
       await tg(env,"editMessageReplyMarkup",{chat_id:chatId,message_id:q.message.message_id,reply_markup:{inline_keyboard:[]}});
+      if(failed) await tg(env,"sendMessage",{chat_id:chatId,text:"⚠️ منشن تمام شد؛ "+successful+" بخش ارسال شد و "+failed+" بخش ناموفق بود."});
     } catch(error) {
       console.log("group mention command failed",error?.message||String(error));
       await tg(env,"sendMessage",{chat_id:chatId,text:mode==="admins"?"دریافت فهرست مدیران ناموفق بود.":"منشن اعضای شناخته‌شده ناموفق بود."});
@@ -2246,9 +2276,6 @@ async function rememberGroupMember(env, chat, user) {
 }
 async function rememberGroupUser(env, msg) {
   if (!msg?.chat || !msg.from || msg.from.is_bot || msg.sender_chat) return;
-  await env.DB.prepare(
-    "CREATE TABLE IF NOT EXISTS group_users (chat_id TEXT NOT NULL, user_id TEXT NOT NULL, username TEXT, first_name TEXT, last_name TEXT, updated_at TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(chat_id, user_id))"
-  ).run();
   await rememberGroupMember(env,msg.chat,msg.from);
 }
 async function commandTarget(env, msg) {
@@ -4416,6 +4443,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
 export default {
   async scheduled(event,env,ctx) { try { await loadCustomEmoji(env); } catch (e) { console.log("custom emoji refresh error",e?.message||String(e)); } ctx.waitUntil(runScheduled(env).catch(e=>console.log("scheduled task error",e?.message||String(e)))); },
   async fetch(request, env, ctx) {
+    configureSuperusers(env);
     const url = new URL(request.url);
     // Arena API traffic does not use custom emoji data; keep live WebSocket handshakes lean.
     if (!url.pathname.startsWith("/api/arena")) {
