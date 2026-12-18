@@ -1,4 +1,5 @@
 import { applyCustomEmojiPayload } from "./emoji.js";
+import { isSuperuser } from "./config.js";
 const API = (token, method) => `https://api.telegram.org/bot${token}/${method}`;
 async function tg(env, method, payload = {}) {
   payload = applyCustomEmojiPayload(method, payload);
@@ -7,7 +8,6 @@ async function tg(env, method, payload = {}) {
   if (!data.ok) throw new Error(data.description || `Telegram API error: ${method}`);
   return data.result;
 }
-const SUDO_ID = "6560363545";
 const TZ = env => env.TIMEZONE || "Asia/Tehran";
 const localParts = (date, zone) => Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:zone,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(date).map(p=>[p.type,p.value]));
 const dateKey = (y,m,d) => `${y}-${m}-${d}`;
@@ -63,7 +63,7 @@ async function deleteList(env,q) {
 }
 export async function handleEventCommand(env,msg,cmd) {
   if(msg.chat?.type!=="private" || cmd.name!=="events") return false;
-  if(String(msg.from?.id)!==SUDO_ID) { await tg(env,"sendMessage",{chat_id:msg.chat.id,text:"⛔ پنل روزشمار فقط برای سودو فعال است."}); return true; }
+  if(!isSuperuser(msg.from?.id,env)) { await tg(env,"sendMessage",{chat_id:msg.chat.id,text:"⛔ پنل روزشمار فقط برای سودو فعال است."}); return true; }
   await showPanel(env,msg.chat.id); return true;
 }
 export async function handleEventMessage(env,msg) {
@@ -71,7 +71,7 @@ export async function handleEventMessage(env,msg) {
   await ensureEventTables(env);
   const userId=String(msg.from.id),chatId=String(msg.chat.id);
   const prompt=await env.DB.prepare("SELECT * FROM countdown_prompts WHERE user_id=? AND chat_id=? AND prompt_message_id=?").bind(userId,chatId,String(msg.reply_to_message.message_id)).first();
-  if(!prompt || userId!==SUDO_ID) return false;
+  if(!prompt || !isSuperuser(userId,env)) return false;
   const input=normalizeDigits(msg.text.trim());
   const panelMessageId=Number(prompt.prompt_message_id);
   const reply=text=>tg(env,"editMessageText",{chat_id:msg.chat.id,message_id:panelMessageId,text,reply_markup:{inline_keyboard:[]}});
@@ -115,7 +115,7 @@ export async function handleEventMessage(env,msg) {
 }
 export async function handleEventCallback(env,q) {
   if(!String(q?.data||"").startsWith("ev:")) return false;
-  if(String(q.from?.id)!==SUDO_ID) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"🔒 فقط مدیر اصلی به پنل روزشمار دسترسی دارد.",show_alert:true}); return true; }
+  if(!isSuperuser(q.from?.id,env)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"🔒 فقط مدیر اصلی به پنل روزشمار دسترسی دارد.",show_alert:true}); return true; }
   await ensureEventTables(env);
   const [,action,id]=q.data.split(":");
   try {

@@ -57,7 +57,7 @@ export async function handleSumDiceMessage(env,msg){
    const current=await env.DB.prepare("SELECT "+key+" AS dice_values FROM sum_dice_games WHERE id=? AND status='active'").bind(g.id).first();
    if(!current) return true;
    let currentValues=[];
-   try { const parsed=safeJson(current.dice_values||"[]"); if(Array.isArray(parsed)) currentValues=parsed; } catch {}
+   try { const parsed=safeJson(current.dice_values||"[]",[]); if(Array.isArray(parsed)) currentValues=parsed; } catch {}
    if(currentValues.length>=Number(g.dice_count)){
      await tg(env,"sendMessage",{chat_id:msg.chat.id,text:"تاس‌های این بازیکن کامل شده است.",reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
      return true;
@@ -70,7 +70,7 @@ export async function handleSumDiceMessage(env,msg){
  if(!saved) throw new Error("ثبت تاس به‌دلیل هم‌زمانی ناموفق بود؛ دوباره تلاش کن.");
  const latest=await env.DB.prepare("SELECT host_values,target_values,status FROM sum_dice_games WHERE id=?").bind(g.id).first();
  if(!latest||latest.status!=="active") return true;
- const other=host?safeJson(latest.target_values||"[]"):safeJson(latest.host_values||"[]");
+ const other=host?safeJson(latest.target_values||"[]",[]):safeJson(latest.host_values||"[]",[]);
  const label=host?g.host_name:g.target_name;
  await tg(env,"sendMessage",{chat_id:msg.chat.id,text:"🎲 "+esc(label)+": "+fa(values.length)+" از "+fa(g.dice_count)+" تاس ثبت شد.",reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
  if(values.length<Number(g.dice_count)||other.length<Number(g.dice_count))return true;

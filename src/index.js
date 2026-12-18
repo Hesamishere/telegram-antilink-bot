@@ -180,13 +180,9 @@ async function pinGameStart(env, chatId, message) {
   catch (error) { console.log("pin game start failed", chatId, message.message_id, error?.message || String(error)); }
 }
 
-const SUPERUSER_IDS = new Set(["6560363545"]);
-function configureSuperusers(env) {
-  const configured = String(env?.SUPERUSER_IDS || "").split(",").map(id => id.trim()).filter(Boolean);
-  SUPERUSER_IDS.clear();
-  for (const id of (configured.length ? configured : ["6560363545"])) SUPERUSER_IDS.add(id);
-}
-function isSuperuser(userId) { return SUPERUSER_IDS.has(String(userId)); }
+let superuserEnv = null;
+function configureSuperusers(env) { superuserEnv = env; }
+function isSuperuser(userId) { return sharedIsSuperuser(userId, superuserEnv); }
 
 async function isBotAdmin(env, userId) {
   if (!userId || isSuperuser(userId)) return false;
@@ -2444,7 +2440,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       const rawId = String(args[0] || "").trim();
       const target = u?.id ? String(u.id) : rawId;
       if (!/^\d{5,20}$/.test(target)) return reply("شناسه عددی کاربر را وارد کن یا روی پیام او ریپلای کن.\nمثال: /setbotadmin 123456789");
-      if (SUPERUSER_IDS.has(target)) return reply("این کاربر از قبل Owner/Sudo است و نیازی به Bot Admin ندارد.");
+      if (isSuperuser(target)) return reply("این کاربر از قبل Owner/Sudo است و نیازی به Bot Admin ندارد.");
       if (target === String(msg.from.id)) return reply("نمی‌توانی خودت را از طریق این دستور مدیریت کنی.");
       if (cmd.name === "setbotadmin") {
         await env.DB.prepare("INSERT INTO bot_admins(user_id,granted_by,granted_at) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET granted_by=excluded.granted_by,granted_at=excluded.granted_at").bind(target,String(msg.from.id),Math.floor(Date.now()/1000)).run();
