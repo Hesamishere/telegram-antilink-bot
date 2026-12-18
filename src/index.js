@@ -4183,6 +4183,23 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if(update.callback_query&&await handleFeatureCallback(env,update,webhookUrl)) return;
   const msg = update.message;
   if (!msg) return;
+  // Bulk deletion must run before game/echo handlers, which may consume ordinary group messages.
+  if (["group", "supergroup"].includes(msg.chat?.type)) {
+    const earlyCommand = commandOf(msg.text || "", msg.entities || [], !!msg.reply_to_message);
+    if (earlyCommand?.name === "purge") {
+      try {
+        return await handleCommand(env, ctx, msg, earlyCommand, new URL(webhookUrl).origin);
+      } catch (error) {
+        console.log("purge command error", error?.stack || error?.message || String(error));
+        try {
+          await send(env, msg.chat.id, "اجرای دستور حذف با خطا مواجه شد: " + escapeHtml(error?.message || "خطای نامشخص"), {
+            reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true }
+          });
+        } catch {}
+        return;
+      }
+    }
+  }
   // Remember group senders before any command/game handler can return early.
   if (["group","supergroup"].includes(msg.chat?.type)) {
     try { await rememberGroupUser(env, msg); }
