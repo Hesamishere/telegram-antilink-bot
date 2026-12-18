@@ -48,7 +48,6 @@ const BAD_WORDS = [
   "مادرجنده", "حرومزاده", "گاییدم", "پدرسگ", "fuck", "shit",
 ];
 const LINK_RE = /https?:\/\/|www\.|t\.me\/|telegram\.me\/|\b[\w-]+\.(com|ir|org|net|io|me|xyz|info)\b/i;
-const FORWARD_CLEANUP_CHANNEL_ID = "-1003549930090";
 const FULL_PERMISSIONS = {
   can_send_messages: true, can_send_audios: true, can_send_documents: true,
   can_send_photos: true, can_send_videos: true, can_send_video_notes: true,
@@ -732,7 +731,6 @@ async function mediaSizeReport(env,chatId,replyMsg,commandMessageId=null) {
 
 const PANEL_CATEGORIES = {
   security:{title:"🛡️ محافظت و امنیت",description:"قوانین تشخیص تخلف و واکنش خودکار",items:[["🔗 ضدلینک","antilink"],["🤬 ضد فحش","antiswear"],["📨 ضداسپم","antispam"],["🎣 ضد فیشینگ","antiphishing"],["🤖 ضدربات","antibot"],["👥 ضدریل","antiraid"],["↪️ ضد فوروارد","antiforward"],["✏️ ضد ادیت","antiedit"]]},
-  messages:{title:"💬 مدیریت پیام‌ها",description:"کنترل محتوا و رفتار پیام‌ها",items:[["🧹 حذف خودکار","autodelete"],["👋 خوش‌آمدگویی","welcome"],["🔐 قفل کپچا","captcha"],["↪️ حذف فوروارد کانال","forward_cleanup"]]},
   members:{title:"👤 مدیریت اعضا",description:"رسیدگی به اعضا و سوابق مدیریتی",items:[["⚖️ سیستم اخطار","warn_policy"],["⭐ اعضای ویژه","vip_manager"],["📋 سوابق مجازات","moderation_history"]]},
   join:{title:"🚪 عضویت اجباری",description:"تنظیم کانال الزامی برای اعضای گروه",items:[["📢 تنظیم عضویت اجباری","required_join"]]},
   smart:{title:"🧠 بررسی هوشمند مدیا",description:"بررسی مدیا و تنظیم نحوه برخورد",items:[["🧠 بررسی عکس و مدیا","nsfw_review"]]},
@@ -755,13 +753,11 @@ const PANEL_FEATURES = {
   captcha:"اعضای تازه‌وارد قبل از ارسال پیام باید تأیید بشن.",
   dailyreport:"گزارش فعالیت گروه هر روز ارسال می‌شه.",
   nsfw_review:"مدیای ارسالی با حساسیتی که انتخاب می‌کنی بررسی می‌شه.",
-  forward_cleanup:"پیام‌های فورواردشده در کانال اختصاصی پس از حدود ۱ تا ۲ دقیقه حذف می‌شن. این تنظیم فقط روی کانال تعیین‌شده اثر داره."
 };
 const PANEL_ACTIONS = [
   ["delete","🗑 فقط حذف پیام"],["warn","⚠️ ثبت اخطار"],["mute_10m","🔇 سکوت ۱۰ دقیقه"],["mute_1h","🔇 سکوت ۱ ساعت"],["mute_24h","🔇 سکوت ۲۴ ساعت"],["restrict_media","🚫 محدودیت ارسال مدیا"],["ban_1d","⛔ بن ۲۴ ساعت"],["ban_forever","⛔ بن دائمی"]
 ];
 function panelFeatureEnabled(cfg,key) {
-  if(key==="forward_cleanup") return cfg.forward_cleanup_enabled!==false;
   if(key==="nsfw_review") return cfg.nsfw_review===true;
   if(key==="welcome") return cfg.welcome!==false;
   return cfg[key]===true;
@@ -1614,22 +1610,6 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       return true;
     }
     if (data.startsWith("sudo:emoji")) { await handleEmojiPanelCallback(env, q, isSuperuser(q.from.id)); return true; }
-    // Global channel cleanup is Sudo-controlled and must not require admin
-    // status in the chat where the panel message is displayed.
-    if(data==="p:toggle:forward_cleanup" || data.startsWith("p:feature:forward_cleanup:")) {
-      if(!isSuperuser(q.from.id)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این تنظیم فقط برای Sudo است.",show_alert:true}); return true; }
-      const featureCfg=await config(env,FORWARD_CLEANUP_CHANNEL_ID);
-      if(data==="p:toggle:forward_cleanup") {
-        featureCfg.forward_cleanup_enabled=featureCfg.forward_cleanup_enabled===false;
-        await saveConfig(env,FORWARD_CLEANUP_CHANNEL_ID,featureCfg);
-        await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:panelFeatureText(featureCfg,"forward_cleanup"),parse_mode:"HTML",reply_markup:panelKeyboard(featureCfg,"messages","forward_cleanup",true)});
-        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:featureCfg.forward_cleanup_enabled?"قابلیت فعال شد.":"قابلیت خاموش شد."});
-      } else {
-        await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:panelFeatureText(featureCfg,"forward_cleanup"),parse_mode:"HTML",reply_markup:panelKeyboard(featureCfg,"messages","forward_cleanup",true)});
-        await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
-      }
-      return true;
-    }
     if(data.startsWith("sudo:")) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"دسترسی فقط برای Sudo است.",show_alert:true});
       return true;
@@ -1685,29 +1665,17 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       const section=data.slice(9);
       if(!PANEL_CATEGORIES[section]) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"دسته‌بندی نامعتبر است.",show_alert:true}); return true; }
       const cat=PANEL_CATEGORIES[section];
-      const folderCfg=section==="messages"&&isSuperuser(q.from.id)?{...cfg,...await config(env,FORWARD_CLEANUP_CHANNEL_ID)}:cfg;
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:cat.title+"\n"+cat.description+"\nیک قابلیت را انتخاب کن:",parse_mode:"HTML",reply_markup:panelKeyboard(folderCfg,section,null,isSuperuser(q.from.id))});
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:cat.title+"\n"+cat.description+"\nیک قابلیت را انتخاب کن:",parse_mode:"HTML",reply_markup:panelKeyboard(cfg,section,null,isSuperuser(q.from.id))});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data.startsWith("p:feature:")) {
       const parts=data.split(":"),key=parts[2],section=parts[3];
       if(!PANEL_FEATURES[key]) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"قابلیت نامعتبر است.",show_alert:true}); return true; }
-      if(key==="forward_cleanup"&&!isSuperuser(q.from.id)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این تنظیم فقط برای Sudo است.",show_alert:true}); return true; }
-      const featureCfg=key==="forward_cleanup"?await config(env,FORWARD_CLEANUP_CHANNEL_ID):cfg;
       if(key==="nsfw_review"&&Object.hasOwn(cfg,"punish_nsfw_review")) { delete cfg.punish_nsfw_review; await saveConfig(env,chatId,cfg); }
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:panelFeatureText(featureCfg,key),parse_mode:"HTML",reply_markup:panelKeyboard(featureCfg,section,key,isSuperuser(q.from.id))});
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:panelFeatureText(cfg,key),parse_mode:"HTML",reply_markup:panelKeyboard(featureCfg,section,key,isSuperuser(q.from.id))});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data.startsWith("p:toggle:")) {
       const key=data.slice(9);
       if(!PANEL_FEATURES[key]) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"قابلیت نامعتبر است.",show_alert:true}); return true; }
-      if(key==="forward_cleanup") {
-        if(!isSuperuser(q.from.id)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این تنظیم فقط برای Sudo است.",show_alert:true}); return true; }
-        const featureCfg=await config(env,FORWARD_CLEANUP_CHANNEL_ID);
-        featureCfg.forward_cleanup_enabled=featureCfg.forward_cleanup_enabled===false;
-        await saveConfig(env,FORWARD_CLEANUP_CHANNEL_ID,featureCfg);
-        await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:panelFeatureText(featureCfg,key),parse_mode:"HTML",reply_markup:panelKeyboard(featureCfg,"messages",key,true)});
-        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:featureCfg.forward_cleanup_enabled?"قابلیت فعال شد.":"قابلیت خاموش شد."});
-        return true;
-      }
       cfg[key]=!panelFeatureEnabled(cfg,key);
       await saveConfig(env,chatId,cfg);
       const section=(["antilink","antiswear","antispam","antiphishing","antibot","antiraid","antiforward","antiedit"].includes(key))?"security":(["autodelete","welcome","captcha"].includes(key)?"messages":"smart");
@@ -4072,18 +4040,6 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   }
   if (update.channel_post) {
     const post = update.channel_post;
-    // Private one-channel rule: silently remove every forwarded post in the designated channel.
-    const channelConfig=String(post.chat?.id)===FORWARD_CLEANUP_CHANNEL_ID?await config(env,FORWARD_CLEANUP_CHANNEL_ID):null;
-    if (channelConfig?.forward_cleanup_enabled!==false && String(post.chat?.id) === FORWARD_CLEANUP_CHANNEL_ID && isForwardedMessage(post)) {
-      try {
-        await env.DB.prepare(
-          "INSERT OR REPLACE INTO auto_delete_messages(chat_id,message_id,delete_at) VALUES(?,?,?)"
-        ).bind(String(post.chat.id), Number(post.message_id), Math.floor(Date.now() / 1000) + 60).run();
-      } catch (error) {
-        console.log("private forwarded-post cleanup queue failed", post.chat.id, post.message_id, error?.message || String(error));
-      }
-      return;
-    }
     const channelText = String(post.text || post.caption || "").trim();
     const casinoMatch = channelText.match(/^\/casino(?:@\w+)?(?:\s+([\s\S]*))?$/i);
     const channelCommand = casinoMatch ? { name: "casino", args: (casinoMatch[1] || "").trim() } : commandOf(channelText);
