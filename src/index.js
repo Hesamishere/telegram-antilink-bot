@@ -1614,6 +1614,22 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       return true;
     }
     if (data.startsWith("sudo:emoji")) { await handleEmojiPanelCallback(env, q, isSuperuser(q.from.id)); return true; }
+    // Global channel cleanup is Sudo-controlled and must not require admin
+    // status in the chat where the panel message is displayed.
+    if(data==="p:toggle:forward_cleanup" || data.startsWith("p:feature:forward_cleanup:")) {
+      if(!isSuperuser(q.from.id)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این تنظیم فقط برای Sudo است.",show_alert:true}); return true; }
+      const featureCfg=await config(env,FORWARD_CLEANUP_CHANNEL_ID);
+      if(data==="p:toggle:forward_cleanup") {
+        featureCfg.forward_cleanup_enabled=featureCfg.forward_cleanup_enabled===false;
+        await saveConfig(env,FORWARD_CLEANUP_CHANNEL_ID,featureCfg);
+        await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:panelFeatureText(featureCfg,"forward_cleanup"),parse_mode:"HTML",reply_markup:panelKeyboard(featureCfg,"messages","forward_cleanup",true)});
+        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:featureCfg.forward_cleanup_enabled?"قابلیت فعال شد.":"قابلیت خاموش شد."});
+      } else {
+        await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:panelFeatureText(featureCfg,"forward_cleanup"),parse_mode:"HTML",reply_markup:panelKeyboard(featureCfg,"messages","forward_cleanup",true)});
+        await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
+      }
+      return true;
+    }
     if(data.startsWith("sudo:")) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"دسترسی فقط برای Sudo است.",show_alert:true});
       return true;
