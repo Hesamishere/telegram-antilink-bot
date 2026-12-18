@@ -1814,13 +1814,6 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"پنل بسته شد."}); return true;
     } else if(data==="p:noop") {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
-    } else if(data==="p:home") {
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🛠 مرکز مدیریت گروه\nیکی از بخش‌های زیر را انتخاب کن.",reply_markup:panelKeyboard(cfg,null,null,isSuperuser(q.from.id))});
-    } else if(data.startsWith("p:folder:")) {
-      const section=data.slice("p:folder:".length);
-      if(!["security","messages","tools","games"].includes(section)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"پوشه نامعتبر است.",show_alert:true}); return true; }
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🛠 مرکز مدیریت گروه\nیکی از بخش‌های زیر را انتخاب کن.",reply_markup:panelKeyboard(cfg,section,null,isSuperuser(q.from.id))});
-      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data.startsWith("p:item:")) {
       const parts=data.split(":"), key=parts[2], section=parts[3];
       const allowed=["antilink","antiswear","antispam","antiraid","antiforward","autodelete","welcome","captcha","dailyreport","nsfw_review"];
