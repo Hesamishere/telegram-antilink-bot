@@ -1218,7 +1218,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       let failed=0;
       for(let i=0;i<chunks.length;i++) {
         try {
-          await tg(env,"sendMessage",{chat_id:chatId,text:(i===0?heading+"\n\n":"")+chunks[i],parse_mode:"HTML",...(replyTarget?{reply_parameters:{message_id:replyTarget,allow_sending_without_reply:true}}:{})});
+          await tg(env,"sendMessage",{chat_id:chatId,text:(i===0?heading+"\n\n":"")+chunks[i],parse_mode:"HTML",...(replyTarget?{reply_parameters:{message_id:replyTarget}}:{})});
           successful++;
         } catch(error) {
           failed++;
