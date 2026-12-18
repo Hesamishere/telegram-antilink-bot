@@ -34,6 +34,13 @@ npx wrangler secret put BOT_ID
 npx wrangler secret put WEBHOOK_SECRET
 ```
 
+### تنظیم Owner/Sudo
+برای تعیین Owner/Sudoها، در Cloudflare Worker یک Environment Variable با نام `SUPERUSER_IDS` تعریف کن و شناسه‌های عددی تلگرام را با کاما جدا کن؛ مثلاً:
+```text
+SUPERUSER_IDS=6560363545,123456789
+```
+اگر این متغیر تعریف نشده یا خالی باشد، ربات به شناسه پیش‌فرض فعلی `6560363545` برمی‌گردد. این مقدار را در بخش Variables تنظیم کن؛ نیازی به ثبت آن به‌عنوان Secret نیست.
+
 ## 5) Deploy
 ```bash
 npm run deploy
