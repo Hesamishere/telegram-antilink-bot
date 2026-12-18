@@ -83,7 +83,7 @@ async function config(env, chatId) {
     "SELECT config_json FROM group_settings WHERE chat_id = ?"
   ).bind(String(chatId)).first();
   if (!row) return {};
-  try { return JSON.parse(row.config_json); } catch { return {}; }
+  try { return safeJson(row.config_json); } catch { return {}; }
 }
 
 async function saveConfig(env, chatId, cfg) {
@@ -698,7 +698,7 @@ async function exportGroupDump(env,chatId) {
   const messages=(result.results||[]).reverse();
   if(!messages.length) return {empty:true,total:0};
   const cards=messages.map(m=>{
-    let media={}; try{media=JSON.parse(m.media_json||"{}");}catch{}
+    let media={}; try{media=safeJson(m.media_json||"{}");}catch{}
     const body=String(m.text_content||m.caption||"");
     const safeBody=escapeHtml(body).replace(/\r?\n/g,"<br>");
     const mediaInfo=media.type?[media.type,media.file_name||"",media.mime_type||"",media.file_size?formatBytes(media.file_size):"",media.width&&media.height?(media.width+"×"+media.height):"",media.duration?("مدت "+media.duration+" ثانیه"):""].filter(Boolean).join(" · "):"";
@@ -1062,7 +1062,7 @@ async function ensureQuizTables(env) {
 }
 async function sendQuizRound(env,chatId,sessionId,roundNo,questionId) {
   const row=await env.DB.prepare("SELECT question,choices_json,correct_index FROM quiz_questions WHERE id=?").bind(questionId).first();
-  const item=row?[row.question,JSON.parse(row.choices_json),Number(row.correct_index)]:null;
+  const item=row?[row.question,safeJson(row.choices_json),Number(row.correct_index)]:null;
   if(!item || !Array.isArray(item[1]) || item[1].length<2) throw new Error("سؤال کوییز نامعتبر است.");
   await env.DB.prepare("INSERT OR REPLACE INTO quiz_rounds(session_id,round_no,question_id,answered_by,answered_name) VALUES(?,?,?,NULL,NULL)").bind(sessionId,roundNo,questionId).run();
   const keyboard=item[1].map((choice,i)=>[{text:choice,callback_data:"q:"+sessionId+":"+roundNo+":"+i}]);
@@ -1075,7 +1075,7 @@ async function advanceQuizRound(env,session,next) {
   await env.DB.prepare("UPDATE quiz_sessions SET current_round=? WHERE id=? AND status='active'").bind(next,session.id).run();
   if(next>=Number(session.total_questions)) return finishQuiz(env,session);
   try {
-    const ids=JSON.parse(session.question_ids);
+    const ids=safeJson(session.question_ids);
     return await sendQuizRound(env,session.chat_id,session.id,next,ids[next]);
   } catch(error) {
     console.log("quiz next question send failed",error?.message||String(error));
@@ -1478,7 +1478,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     const session=await env.DB.prepare("SELECT * FROM quiz_sessions WHERE id=?").bind(sessionId).first();
     const round=await env.DB.prepare("SELECT question_id,answered_by FROM quiz_rounds WHERE session_id=? AND round_no=?").bind(sessionId,roundNo).first();
     const questionRow=round?await env.DB.prepare("SELECT question,choices_json,correct_index FROM quiz_questions WHERE id=?").bind(Number(round.question_id)).first():null;
-    const item=questionRow?[questionRow.question,JSON.parse(questionRow.choices_json),Number(questionRow.correct_index)]:null;
+    const item=questionRow?[questionRow.question,safeJson(questionRow.choices_json),Number(questionRow.correct_index)]:null;
     if(!session || session.status!=="active" || !round || !item || choice<0 || choice>=item[1].length) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این سؤال معتبر یا فعال نیست.",show_alert:true}); return true; }
     if(round.answered_by) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این سؤال قبلاً پاسخ داده شده است."}); return true; }
     const attempt=await env.DB.prepare("INSERT OR IGNORE INTO quiz_attempts(session_id,round_no,user_id,attempted_at) VALUES(?,?,?,?)")
@@ -2090,7 +2090,7 @@ async function runScheduled(env) {
   const day=tehranDateKey(now), clock=tehranClock(now);
   for(const row of groups.results||[]) {
     try {
-      const cfg=JSON.parse(row.config_json||"{}"),reportTime=cfg.daily_report_time||"23:00";
+      const cfg=safeJson(row.config_json||"{}"),reportTime=cfg.daily_report_time||"23:00";
       if(cfg.dailyreport===true && clock>=reportTime && cfg.daily_report_date!==day) {
         const report=await buildGroupStatsText(env,row.chat_id,"day");
         await send(env,row.chat_id,"🌙 <b>گزارش خودکار شبانه</b>\n\n"+report,{parse_mode:"HTML"});
@@ -3570,7 +3570,7 @@ async function inspectPhotoWithAI(env,msg,chatId) {
     const jsonCandidates=raw.match(/\{[^{}]*\}/g)||[];
     for(const candidate of jsonCandidates) {
       try {
-        const value=JSON.parse(candidate);
+        const value=safeJson(candidate);
         if(value&&typeof value==="object"&&["SAFE","REVIEW"].includes(String(value.label||"").trim().toUpperCase())&&categories.includes(String(value.category||"").trim().toUpperCase())&&Number.isFinite(Number(value.confidence))) {
           parsed={...value,label:String(value.label).trim().toUpperCase(),category:String(value.category).trim().toUpperCase()};
           break;
@@ -3663,7 +3663,7 @@ async function inspectPhotoWithAI(env,msg,chatId) {
         const raw=typeof value==="string"?value:JSON.stringify(value??"");
         const match=raw.match(/\{[^{}]*\}/);
         if(!match) continue;
-        const parsed=JSON.parse(match[0]);
+        const parsed=safeJson(match[0]);
         const confidence=Math.max(0,Math.min(100,Math.round(Number(parsed.confidence)||0)));
         if(parsed.match===true && confidence>=70) customMatches.push({id:Number(rule.id),prompt:String(rule.prompt),confidence,analysisOnly:isSensitiveAppearanceRule(rule.prompt)});
       } catch(error) { console.log("custom vision rule check failed",rule.id,error?.message||String(error)); }
@@ -4021,7 +4021,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
         const rows = await env.DB.prepare("SELECT chat_id,config_json FROM group_settings").all();
         let groupId = null;
         for (const row of rows.results || []) {
-          try { const cfg = JSON.parse(row.config_json || "{}"); if (String(cfg.channel || "") === String(post.chat.id)) { groupId = row.chat_id; break; } } catch {}
+          try { const cfg = safeJson(row.config_json || "{}"); if (String(cfg.channel || "") === String(post.chat.id)) { groupId = row.chat_id; break; } } catch {}
         }
         if (!groupId) { await send(env, post.chat.id, "برای این کانال هیچ گروه متصلی با دستور /setchannel ثبت نشده است."); return; }
         const me = await tg(env, "getMe");
@@ -4046,7 +4046,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
     if (channelCommand?.name === "sumdice") {
       try {
         const rows=await env.DB.prepare("SELECT chat_id,config_json FROM group_settings").all(); let groupId=null;
-        for(const row of rows.results||[]){try{const cfg=JSON.parse(row.config_json||"{}");if(String(cfg.channel||"")===String(post.chat.id)){groupId=row.chat_id;break;}}catch{}}
+        for(const row of rows.results||[]){try{const cfg=safeJson(row.config_json||"{}");if(String(cfg.channel||"")===String(post.chat.id)){groupId=row.chat_id;break;}}catch{}}
         if(!groupId){await send(env,post.chat.id,"برای این کانال هیچ گروه متصلی با دستور /setchannel ثبت نشده است.");return;}
         const bot=await tg(env,"getMe"),gm=await tg(env,"getChatMember",{chat_id:groupId,user_id:bot.id});
         if(["left","kicked"].includes(gm.status)||(gm.status==="restricted"&&gm.can_send_messages===false)){await send(env,post.chat.id,"ربات باید در گروه متصل عضو و دارای اجازه ارسال پیام باشد.");return;}
@@ -4062,7 +4062,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
         let linkedGroupId = null;
         for (const row of settingsRows.results || []) {
           try {
-            const groupConfig = JSON.parse(row.config_json || "{}");
+            const groupConfig = safeJson(row.config_json || "{}");
             if (String(groupConfig.channel || "") === String(post.chat.id)) { linkedGroupId = row.chat_id; break; }
           } catch {}
         }
