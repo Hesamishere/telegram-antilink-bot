@@ -48,17 +48,36 @@ export async function handleSumDiceMessage(env,msg){
  const replyId=Number(msg.reply_to_message?.message_id||0);if(!replyId||msg.dice?.emoji!=="🎲"||!msg.from||msg.from.is_bot)return false;
  await ensure(env);const g=await env.DB.prepare("SELECT * FROM sum_dice_games WHERE chat_id=? AND prompt_id=? AND status='active'").bind(String(msg.chat.id),replyId).first();if(!g)return false;
  const uid=String(msg.from.id),host=uid===String(g.host_id),target=uid===String(g.target_id);if(!host&&!target)return true;
- const key=host?"host_values":"target_values";let values=[];try{values=JSON.parse(g[key]||"[]");}catch{}
- if(values.length>=Number(g.dice_count)){await tg(env,"sendMessage",{chat_id:msg.chat.id,text:"تاس‌های این بازیکن کامل شده است.",reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});return true;}
- values.push(Number(msg.dice.value));await env.DB.prepare("UPDATE sum_dice_games SET "+key+"=? WHERE id=? AND status='active'").bind(JSON.stringify(values),g.id).run();
- const other=host?JSON.parse(g.target_values||"[]"):JSON.parse(g.host_values||"[]");
+ const key=host?"host_values":"target_values";
+ let values=[];
+ // Compare-and-swap prevents concurrent dice updates from overwriting one another.
+ let saved=false;
+ for(let attempt=0;attempt<8;attempt++){
+   const current=await env.DB.prepare("SELECT "+key+" AS dice_values FROM sum_dice_games WHERE id=? AND status='active'").bind(g.id).first();
+   if(!current) return true;
+   let currentValues=[];
+   try { const parsed=JSON.parse(current.dice_values||"[]"); if(Array.isArray(parsed)) currentValues=parsed; } catch {}
+   if(currentValues.length>=Number(g.dice_count)){
+     await tg(env,"sendMessage",{chat_id:msg.chat.id,text:"تاس‌های این بازیکن کامل شده است.",reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
+     return true;
+   }
+   const nextValues=[...currentValues,Number(msg.dice.value)];
+   const result=await env.DB.prepare("UPDATE sum_dice_games SET "+key+"=? WHERE id=? AND status='active' AND "+key+"=?")
+     .bind(JSON.stringify(nextValues),g.id,current.dice_values||"[]").run();
+   if(Number(result.meta?.changes||0)===1){ values=nextValues; saved=true; break; }
+ }
+ if(!saved) throw new Error("ثبت تاس به‌دلیل هم‌زمانی ناموفق بود؛ دوباره تلاش کن.");
+ const latest=await env.DB.prepare("SELECT host_values,target_values,status FROM sum_dice_games WHERE id=?").bind(g.id).first();
+ if(!latest||latest.status!=="active") return true;
+ const other=host?JSON.parse(latest.target_values||"[]"):JSON.parse(latest.host_values||"[]");
  const label=host?g.host_name:g.target_name;
  await tg(env,"sendMessage",{chat_id:msg.chat.id,text:"🎲 "+esc(label)+": "+fa(values.length)+" از "+fa(g.dice_count)+" تاس ثبت شد.",reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
  if(values.length<Number(g.dice_count)||other.length<Number(g.dice_count))return true;
  const hv=host?values:other,tv=target?values:other,hs=hv.reduce((a,b)=>a+b,0),ts=tv.reduce((a,b)=>a+b,0);
  const winner=hs>ts?"🏆 برنده: "+mention(g.host_id,g.host_name):ts>hs?"🏆 برنده: "+mention(g.target_id,g.target_name):"🤝 نتیجه: مساوی";
  const result=["🏁 <b>بازی مجموع تاس تمام شد</b>","","👤 "+mention(g.host_id,g.host_name)+": <b>"+hv.map(fa).join(" + ")+" = "+fa(hs)+"</b>","👤 "+mention(g.target_id,g.target_name)+": <b>"+tv.map(fa).join(" + ")+" = "+fa(ts)+"</b>","",winner].join("\n");
- await env.DB.prepare("UPDATE sum_dice_games SET status='done' WHERE id=? AND status='active'").bind(g.id).run();
+ const completed=await env.DB.prepare("UPDATE sum_dice_games SET status='done' WHERE id=? AND status='active'").bind(g.id).run();
+ if(Number(completed.meta?.changes||0)!==1) return true;
  const finalMessage=await tg(env,"sendMessage",{chat_id:msg.chat.id,text:result,parse_mode:"HTML"});
  try{await tg(env,"pinChatMessage",{chat_id:msg.chat.id,message_id:finalMessage.message_id,disable_notification:true});}catch(e){console.log("pin sum dice result failed",e?.message||String(e));}
  if(g.channel_id)try{
