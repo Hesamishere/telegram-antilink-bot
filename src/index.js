@@ -785,7 +785,7 @@ function panelKeyboard(cfg, section=null, feature=null, isSudo=false) {
       [{text:"✖️ بستن پنل",callback_data:"p:close",style:"danger"}]
     ]};
     const cat=PANEL_CATEGORIES[section], rows=[];
-    const visibleItems=section==="tools"&&!isSudo?cat.items.filter(([,key])=>!["dump","size"].includes(key)):section==="messages"&&!isSudo?cat.items.filter(([,key])=>key!=="forward_cleanup"):cat.items;
+    const visibleItems=section==="tools"&&!isSudo?cat.items.filter(([,key])=>!["dump","size"].includes(key)):cat.items;
     for(let i=0;i<visibleItems.length;i+=2) {
       rows.push(visibleItems.slice(i,i+2).map(([label,key])=>{
         if(PANEL_FEATURES[key]) { const enabled=panelFeatureEnabled(cfg,key); return {text:label+" "+(enabled?"(فعال)":"(خاموش)"),callback_data:"p:feature:"+key+":"+section,style:enabled?"success":"danger"}; }
