@@ -47,24 +47,23 @@ async function clearState(env, userId) {
 
 // Returns the emoji if the text is exactly one ordinary emoji, otherwise null.
 function singleEmoji(text) {
-  const value = String(text || "").trim();
+  const value = String(text || "")
+    .replace(/[\\u200B\\u200C\\u2060\\uFEFF]/gu, "")
+    .trim();
   if (!value) return null;
 
-  // Telegram clients commonly send a variation selector (U+FE0F) after
-  // symbols such as 🎛️. It is part of the same emoji, not a second character.
-  // Cloudflare runtimes without Intl.Segmenter must still accept that form.
+  // Remove presentation selectors for validation; they do not represent
+  // an additional emoji. Keep ZWJ and skin-tone modifiers for compound emoji.
   const normalized = value.replace(/[\\uFE0E\\uFE0F]/gu, "");
-  if (!normalized) return null;
+  const singleGraphemeEmoji =
+    /^(?:\\p{Extended_Pictographic}(?:\\p{Emoji_Modifier})?(?:\\u200D\\p{Extended_Pictographic}(?:\\p{Emoji_Modifier})?)*|\\p{Regional_Indicator}{2}|[0-9#*]\\u20E3)$/u;
 
   if (SEGMENTER) {
     const parts = [...SEGMENTER.segment(value)].map((part) => part.segment);
     if (parts.length !== 1) return null;
-    return EMOJI_RE.test(parts[0]) ? parts[0] : null;
   }
 
-  const singleGraphemeEmoji =
-    /^(?:\\p{Extended_Pictographic}(?:\\u200D\\p{Extended_Pictographic})*|\\p{Regional_Indicator}{2}|[0-9#*]\\u20E3)$/u;
-  return singleGraphemeEmoji.test(normalized) ? normalized : null;
+  return singleGraphemeEmoji.test(normalized) ? value : null;
 }
 
 function customEmojiEntity(msg) {
