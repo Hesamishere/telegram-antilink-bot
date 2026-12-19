@@ -852,7 +852,7 @@ function panelFeatureText(cfg,key) {
   const hasPunishment=["antilink","antiswear","antispam","antiphishing","antiforward","antibot","antiraid"].includes(key);
   const action=cfg["punish_"+key]||"warn";
   const actionLabel=PANEL_ACTIONS.find(x=>x[0]===action)?.[1]||"⚠️ ثبت اخطار";
-  return "🎛️ <b>تنظیمات "+title+"</b>\nوضعیت: <b>"+(panelFeatureEnabled(cfg,key)?"🟢 فعال":"⚪ خاموش")+"</b>\n"+(hasPunishment?"⚖️ واکنش به تخلف: <b>"+actionLabel+"</b>\n":"")+(PANEL_FEATURES[key]||"تنظیمات این بخش را از همین‌جا مدیریت کن.");
+  return customEmoji("🎛️")+" <b>تنظیمات "+title+"</b>\nوضعیت: <b>"+(panelFeatureEnabled(cfg,key)?"🟢 فعال":"⚪ خاموش")+"</b>\n"+(hasPunishment?"⚖️ واکنش به تخلف: <b>"+actionLabel+"</b>\n":"")+(PANEL_FEATURES[key]||"تنظیمات این بخش را از همین‌جا مدیریت کن.");
 }
 function panelPunishmentKeyboard(key,cfg) {
   const current=cfg["punish_"+key]||"warn";
