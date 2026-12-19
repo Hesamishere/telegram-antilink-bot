@@ -39,7 +39,13 @@ def require_key(authorization: str | None):
 def validate_tiktok_url(value: str):
     parsed = urlparse(value)
     host = (parsed.hostname or "").lower()
-    if (\n        parsed.scheme != "https"\n        or parsed.username is not None\n        or parsed.password is not None\n        or parsed.port not in (None, 443)\n        or not (host == "tiktok.com" or host.endswith(".tiktok.com"))\n    ):
+    if (
+        parsed.scheme != "https"
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.port not in (None, 443)
+        or not (host == "tiktok.com" or host.endswith(".tiktok.com"))
+    ):
         raise HTTPException(status_code=400, detail="Only TikTok URLs are accepted")
 
 
