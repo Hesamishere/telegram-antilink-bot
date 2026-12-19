@@ -26,17 +26,12 @@ jobs:
       - name: Run regression tests
         run: npm test
 
-      - name: Check Worker JavaScript syntax
+      - name: Check all Worker JavaScript syntax
         run: |
-          node --input-type=module --check < src/index.js
-          node --input-type=module --check < src/emoji.js
-          node --input-type=module --check < src/telegram.js
-          node --input-type=module --check < src/events.js
-          node --input-type=module --check < src/dice.js
-          node --input-type=module --check < src/sumdice.js
-          node --input-type=module --check < src/arena.js
-          node --input-type=module --check < src/wheel.js
-          node --input-type=module --check < src/slot.js
+          find src -type f -name '*.js' -print0 | while IFS= read -r -d '' file; do
+            echo "Checking $file"
+            node --check "$file"
+          done
 
       - name: Deploy to Cloudflare Workers
         run: npx wrangler deploy
