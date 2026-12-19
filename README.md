@@ -1,6 +1,6 @@
 # AntiLink Manager — Cloudflare Workers
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/MHDLabs/telegram-antilink-bot)
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Hesamishere/telegram-antilink-bot)
 
 > قبل از Deploy، دیتابیس D1 و Secretهای حساب خودتان را طبق [راهنمای استقرار](docs/DEPLOYMENT.md) تنظیم کنید. دکمه، سرویس‌های خارجی و Webhook تلگرام را به‌تنهایی پیکربندی نمی‌کند.
 
@@ -31,6 +31,10 @@ npx wrangler d1 create antilink-manager-db
 npx wrangler d1 execute antilink-manager-db --remote --file=./schema.sql
 ```
 
+> `schema.sql` طرح پایه را ایجاد می‌کند. جدول‌های اختصاصی قابلیت‌ها نیز هنگام اجرای Worker و از طریق توابع `ensure*Tables()` به‌صورت خودکار ایجاد می‌شوند؛ برای بررسی کامل، لاگ اولین اجرای Worker را کنترل کنید.
+```
+```
+
 ## 4) تنظیم Secretها
 مقادیر واقعی را در چت، GitHub یا فایل‌های عمومی قرار ندهید.
 ```bash
@@ -44,7 +48,7 @@ npx wrangler secret put WEBHOOK_SECRET
 ```text
 SUPERUSER_IDS=6560363545,123456789
 ```
-اگر این متغیر تعریف نشده یا خالی باشد، ربات به شناسه پیش‌فرض فعلی `6560363545` برمی‌گردد. این مقدار را در بخش Variables تنظیم کن؛ نیازی به ثبت آن به‌عنوان Secret نیست.
+اگر این متغیر تعریف نشده یا خالی باشد، هیچ شناسه‌ای به‌صورت پیش‌فرض Sudo نیست. حتماً شناسه مالک خودتان را صریحاً تنظیم کنید. این مقدار را در بخش Variables تنظیم کن؛ نیازی به ثبت آن به‌عنوان Secret نیست.
 
 ## 5) Deploy
 ```bash
