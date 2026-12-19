@@ -316,7 +316,9 @@ export async function handleEmojiPanelMessage(env, msg, isSudo) {
     await clearPickPanel(env,msg.from.id);
     if(pickedPanel) {
       try {
-        if (Number(pickedPanel.page) === -3) {\n          await showManage(env,pickedPanel.chat_id,pickedPanel.message_id,0);\n        } else if (Number(pickedPanel.page) === -1 || Number(pickedPanel.page) === -2) {
+        if (Number(pickedPanel.page) === -3) {
+          await showManage(env,pickedPanel.chat_id,pickedPanel.message_id,0);
+        } else if (Number(pickedPanel.page) === -1 || Number(pickedPanel.page) === -2) {
           await showList(env, pickedPanel.chat_id, pickedPanel.message_id);
         } else {
           await showMissing(env, pickedPanel.chat_id, pickedPanel.message_id, pickedPanel.page);
