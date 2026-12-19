@@ -39,6 +39,7 @@ await loadCustomEmoji({
   DB: {
     prepare(sql) {
       if (sql.startsWith("CREATE TABLE")) return { run: async () => ({ success: true }) };
+      if (sql.includes("SELECT fallback FROM premium_emoji_disabled")) return { all: async () => ({ results: [] }) };
       if (sql.includes("SELECT fallback, emoji_id")) return {
         all: async () => ({ results: [
           { fallback: "🟢", emoji_id: "premium-green-id" },
