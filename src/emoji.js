@@ -204,10 +204,11 @@ function premiumButtonIcon(button, kind, map) {
     stats: ["📊", "📈"],
     generic: [],
   };
-  const candidates = [...(choices[kind] || choices.generic)];
   const label = String(button?.text || "");
   const glyphs = label.match(/(?:\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?)*)|(?:\p{Regional_Indicator}{2})|(?:[0-9#*]\uFE0F?\u20E3)/gu) || [];
-  candidates.push(...glyphs);
+  // Prefer the emoji explicitly present in the button label; category defaults
+  // (such as the folder icon) are only fallbacks for labels without an emoji.
+  const candidates = [...glyphs, ...(choices[kind] || choices.generic)];
   for (const glyph of candidates) {
     const id = map[normalizeEmoji(glyph)];
     if (id) return { ...button, icon_custom_emoji_id: String(id) };
