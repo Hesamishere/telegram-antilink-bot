@@ -7,7 +7,7 @@
 //   4) the panel offers "register another" so the cycle can repeat.
 import {
   deleteCustomEmoji, ensureEmojiTable, listCustomEmoji,
-  loadCustomEmoji, normalizeEmoji, saveCustomEmoji,
+  loadCustomEmoji, normalizeEmoji, saveCustomEmoji, resetCustomEmoji, listKnownEmojiGlyphs, getCustomEmojiRegistry,
 } from "./emoji.js";
 import { telegramRequest } from "./telegram.js";
 
@@ -73,6 +73,7 @@ function customEmojiEntity(msg) {
 const BACK_ROW = [{ text: "⬅️ بازگشت به پنل", callback_data: "menu:admin" }];
 const BOT_EMOJI_CANDIDATES = ["🟢","🔴","✅","❌","➕","🗑️","⚙️","📁","⬅️","🎮","📋","📊","📢","🔗","⭐","🎲","🎰","🧠","❓","🔤","🔎","⚖️","🎯","🤫","🔕","⚔️","🏟️","🎡","🔄"];
 const MISSING_PAGE_SIZE = 20;
+const MANAGE_PAGE_SIZE = 18;
 async function ensurePickTable(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS emoji_panel_pick_state (user_id TEXT PRIMARY KEY, chat_id TEXT NOT NULL, message_id INTEGER NOT NULL, page INTEGER NOT NULL DEFAULT 0)").run();
 }
@@ -88,6 +89,35 @@ async function getPickPanel(env,userId) {
 async function clearPickPanel(env,userId) {
   await ensurePickTable(env);
   await env.DB.prepare("DELETE FROM emoji_panel_pick_state WHERE user_id=?").bind(String(userId)).run();
+}
+async function showManage(env,chatId,messageId,page=0) {
+  await loadCustomEmoji(env,{force:true});
+  const all=listKnownEmojiGlyphs();
+  const map=getCustomEmojiRegistry();
+  const pages=Math.max(1,Math.ceil(all.length/MANAGE_PAGE_SIZE));
+  const current=Math.max(0,Math.min(pages-1,Number(page)||0));
+  const slice=all.slice(current*MANAGE_PAGE_SIZE,(current+1)*MANAGE_PAGE_SIZE);
+  const keyboard=slice.map(glyph=>[{text:glyph+(map[normalizeEmoji(glyph)]?" 💎":""),callback_data:"sudo:emoji:manage:"+encodeURIComponent(glyph)}]);
+  const nav=[];
+  if(current>0) nav.push({text:"⬅️ قبلی",callback_data:"sudo:emoji:managepage:"+(current-1)});
+  if(current<pages-1) nav.push({text:"بعدی ➡️",callback_data:"sudo:emoji:managepage:"+(current+1)});
+  if(nav.length) keyboard.push(nav);
+  keyboard.push([{text:"➕ افزودن ایموجی دلخواه",callback_data:"sudo:emoji"}],BACK_ROW);
+  return tg(env,"editMessageText",{chat_id:chatId,message_id:messageId,parse_mode:"HTML",
+    text:"💎 <b>مدیریت ایموجی‌های ربات</b>\\n\\nایموجی موردنظر را انتخاب کن. 💎 یعنی نگاشت پرمیوم دارد.\\nصفحه "+(current+1)+" از "+pages+" · "+all.length+" ایموجی",
+    reply_markup:{inline_keyboard:keyboard}});
+}
+async function showEmojiDetail(env,chatId,messageId,glyph) {
+  await loadCustomEmoji(env,{force:true});
+  const map=getCustomEmojiRegistry();
+  const premium=Boolean(map[normalizeEmoji(glyph)]);
+  return tg(env,"editMessageText",{chat_id:chatId,message_id:messageId,parse_mode:"HTML",
+    text:"🧩 <b>مدیریت "+esc(glyph)+"</b>\\n\\nوضعیت: "+(premium?"💎 نسخهٔ پرمیوم فعال است":"نسخهٔ معمولی فعال است"),
+    reply_markup:{inline_keyboard:[
+      [{text:"✏️ تغییر نسخهٔ پرمیوم",callback_data:"sudo:emoji:managechange:"+encodeURIComponent(glyph)}],
+      ...(premium?[[{text:"🗑 حذف نگاشت پرمیوم",callback_data:"sudo:emoji:reset:"+encodeURIComponent(glyph)}]]:[]),
+      [{text:"📋 فهرست ایموجی‌ها",callback_data:"sudo:emoji:managepage:0"}],BACK_ROW
+    ]}});
 }
 async function showMissing(env,chatId,messageId,page=0) {
   const registered=new Set((await listCustomEmoji(env,500)).map(row=>normalizeEmoji(row.fallback)));
@@ -169,7 +199,7 @@ export async function handleEmojiPanelCallback(env, q, isSudo) {
     await tg(env,"editMessageText",{chat_id:chatId,message_id:messageId,parse_mode:"HTML",
       text: "🧩 ایموجی انتخاب‌شده: " + esc(fallback) + "\n\nحالا فقط نسخهٔ <b>کاستوم / پرمیوم</b> همین ایموجی را بفرست. پس از ثبت، همین پنل به‌روزرسانی می‌شود.",
       reply_markup:{inline_keyboard:[[{text:"❌ لغو",callback_data:"sudo:emoji:cancel"}],BACK_ROW]}});
-  } else if (data.startsWith("sudo:emoji:change:")) {
+  } else if (data.startsWith("sudo:emoji:managepage:")) {\n    await showManage(env,chatId,messageId,Number(data.split(":")[3]||0));\n  } else if (data.startsWith("sudo:emoji:manage:")) {\n    let glyph; try { glyph=decodeURIComponent(data.slice("sudo:emoji:manage:".length)); } catch {}\n    if(glyph) await showEmojiDetail(env,chatId,messageId,glyph);\n  } else if (data.startsWith("sudo:emoji:managechange:")) {\n    let glyph; try { glyph=decodeURIComponent(data.slice("sudo:emoji:managechange:".length)); } catch {}\n    if(!glyph) return true;\n    await setState(env,q.from.id,"await_custom",normalizeEmoji(glyph));\n    await setPickPanel(env,q.from.id,chatId,messageId,-3);\n    await tg(env,"editMessageText",{chat_id:chatId,message_id:messageId,parse_mode:"HTML",text:"✏️ نسخهٔ پرمیوم برای <b>"+esc(glyph)+"</b> را بفرست.",reply_markup:{inline_keyboard:[[{text:"❌ لغو",callback_data:"sudo:emoji:cancel"}],BACK_ROW]}});\n  } else if (data.startsWith("sudo:emoji:reset:")) {\n    let glyph; try { glyph=decodeURIComponent(data.slice("sudo:emoji:reset:".length)); } catch {}\n    if(glyph) { await resetCustomEmoji(env,glyph,q.from.id); await showEmojiDetail(env,chatId,messageId,glyph); }\n  } else if (data.startsWith("sudo:emoji:change:")) {
     const id = Number(data.slice("sudo:emoji:change:".length));
     const row = (await listCustomEmoji(env, 500)).find((item) => Number(item.id) === id);
     if (!row) {
@@ -192,7 +222,7 @@ export async function handleEmojiPanelCallback(env, q, isSudo) {
     await clearPickPanel(env, q.from.id);
     await tg(env, "editMessageText", {
       chat_id: chatId, message_id: messageId, text: "❌ ثبت ایموجی لغو شد.", parse_mode: "HTML",
-      reply_markup: { inline_keyboard: [[{ text: "➕ ثبت ایموجی", callback_data: "sudo:emoji" }], BACK_ROW] },
+      reply_markup: { inline_keyboard: [[{ text: "🧩 مدیریت ایموجی‌های ربات", callback_data: "sudo:emoji:managepage:0" }], [{ text: "➕ ثبت ایموجی", callback_data: "sudo:emoji" }], BACK_ROW] },
     });
   } else if (data === "sudo:emoji:list") {
     await showList(env, chatId, messageId);
@@ -272,7 +302,7 @@ export async function handleEmojiPanelMessage(env, msg, isSudo) {
     await clearPickPanel(env,msg.from.id);
     if(pickedPanel) {
       try {
-        if (Number(pickedPanel.page) === -1 || Number(pickedPanel.page) === -2) {
+        if (Number(pickedPanel.page) === -3) {\n          await showManage(env,pickedPanel.chat_id,pickedPanel.message_id,0);\n        } else if (Number(pickedPanel.page) === -1 || Number(pickedPanel.page) === -2) {
           await showList(env, pickedPanel.chat_id, pickedPanel.message_id);
         } else {
           await showMissing(env, pickedPanel.chat_id, pickedPanel.message_id, pickedPanel.page);
@@ -289,7 +319,7 @@ export async function handleEmojiPanelMessage(env, msg, isSudo) {
         reply_markup: {
           inline_keyboard: [
             [{ text: "➕ ثبت ایموجی دیگر", callback_data: "sudo:emoji" }],
-            [{ text: "📋 فهرست ایموجی‌ها", callback_data: "sudo:emoji:list" }],
+            [{ text: "🧩 مدیریت تمام ایموجی‌های ربات", callback_data: "sudo:emoji:managepage:0" }],\n            [{ text: "📋 فهرست ایموجی‌های پرمیوم", callback_data: "sudo:emoji:list" }],
             BACK_ROW,
           ],
         },
