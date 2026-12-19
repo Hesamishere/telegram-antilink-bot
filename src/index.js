@@ -97,6 +97,14 @@ async function config(env, chatId) {
     cfg.channel_username = linked.channel_username;
     cfg.channel_link = linked.channel_link;
   }
+  // Keep the private forwarded-post cleanup switch in its own row so panel
+  // navigation and unrelated config saves cannot reset its state.
+  if (String(chatId) === FORWARD_CLEANUP_CHANNEL_ID) {
+    const cleanupSetting = await env.DB.prepare(
+      "SELECT enabled FROM forward_cleanup_settings WHERE channel_id=?"
+    ).bind(FORWARD_CLEANUP_CHANNEL_ID).first();
+    if (cleanupSetting) cfg.forward_cleanup_enabled = Number(cleanupSetting.enabled) === 1;
+  }
   return cfg;
 }
 
@@ -478,6 +486,7 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE INDEX IF NOT EXISTS referral_events_referrer ON referral_events(referrer_id,joined_at)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS auto_delete_messages (chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,delete_at INTEGER NOT NULL,PRIMARY KEY(chat_id,message_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS forward_cleanup_ignore (chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,PRIMARY KEY(chat_id,message_id))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS forward_cleanup_settings (channel_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS group_daily_stats (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,day TEXT NOT NULL,messages INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(chat_id,user_id,day))"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS group_daily_stats_day ON group_daily_stats(chat_id,day)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS group_users (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,username TEXT,first_name TEXT,last_name TEXT,updated_at TEXT DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(chat_id,user_id))"),
@@ -1700,7 +1709,10 @@ async function handleFeatureCallback(env,update,webhookUrl) {
         if(!isSuperuser(q.from.id)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این تنظیم فقط برای Sudo است.",show_alert:true}); return true; }
         const featureCfg=await config(env,FORWARD_CLEANUP_CHANNEL_ID);
         featureCfg.forward_cleanup_enabled=featureCfg.forward_cleanup_enabled!==true;
-        await saveConfig(env,FORWARD_CLEANUP_CHANNEL_ID,featureCfg);
+        await env.DB.prepare(
+          "INSERT INTO forward_cleanup_settings(channel_id,enabled,updated_at) VALUES(?,?,?) " +
+          "ON CONFLICT(channel_id) DO UPDATE SET enabled=excluded.enabled,updated_at=excluded.updated_at"
+        ).bind(FORWARD_CLEANUP_CHANNEL_ID,featureCfg.forward_cleanup_enabled?1:0,Math.floor(Date.now()/1000)).run();
         if(featureCfg.forward_cleanup_enabled!==true) {
           await env.DB.prepare("DELETE FROM auto_delete_messages WHERE chat_id=?").bind(FORWARD_CLEANUP_CHANNEL_ID).run();
         }
