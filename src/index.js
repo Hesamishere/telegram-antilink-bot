@@ -297,6 +297,10 @@ function hasAllowedDomain(msg,cfg) {
   return urls.some(raw=>{try{const host=new URL(raw.startsWith("http")?raw:"https://"+raw).hostname.toLowerCase().replace(/^www\./,"");return allowed.some(d=>host===d||host.endsWith("."+d));}catch{return false;}});
 }
 function isForwardedMessage(msg) { return !!(msg.forward_origin || msg.forward_from || msg.forward_from_chat || msg.forward_sender_name || msg.forward_date); }
+async function ignoreForwardCleanupMessage(env,chatId,messageId) {
+  await env.DB.prepare("INSERT OR IGNORE INTO forward_cleanup_ignore(chat_id,message_id) VALUES(?,?)").bind(String(chatId),Number(messageId)).run();
+  await env.DB.prepare("DELETE FROM auto_delete_messages WHERE chat_id=? AND message_id=?").bind(String(chatId),Number(messageId)).run();
+}
 function isSuspiciousLink(text) {
   const urls=String(text||"").match(/https?:\/\/\S+|t\.me\/\S+|www\.\S+/giu)||[];
   return urls.some(raw=>{ let host=""; try { host=new URL(raw.startsWith("http")?raw:"https://"+raw).hostname.toLowerCase(); } catch { return true; }
@@ -473,6 +477,7 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS bot_admins (user_id TEXT PRIMARY KEY, granted_by TEXT NOT NULL, granted_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS referral_events_referrer ON referral_events(referrer_id,joined_at)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS auto_delete_messages (chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,delete_at INTEGER NOT NULL,PRIMARY KEY(chat_id,message_id))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS forward_cleanup_ignore (chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,PRIMARY KEY(chat_id,message_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS group_daily_stats (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,day TEXT NOT NULL,messages INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(chat_id,user_id,day))"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS group_daily_stats_day ON group_daily_stats(chat_id,day)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS group_users (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,username TEXT,first_name TEXT,last_name TEXT,updated_at TEXT DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(chat_id,user_id))"),
@@ -761,7 +766,7 @@ const PANEL_ACTIONS = [
   ["delete","🗑 فقط حذف پیام"],["warn","⚠️ ثبت اخطار"],["mute_10m","🔇 سکوت ۱۰ دقیقه"],["mute_1h","🔇 سکوت ۱ ساعت"],["mute_24h","🔇 سکوت ۲۴ ساعت"],["restrict_media","🚫 محدودیت ارسال مدیا"],["ban_1d","⛔ بن ۲۴ ساعت"],["ban_forever","⛔ بن دائمی"]
 ];
 function panelFeatureEnabled(cfg,key) {
-  if(key==="forward_cleanup") return cfg.forward_cleanup_enabled!==false;
+  if(key==="forward_cleanup") return cfg.forward_cleanup_enabled===true;
   if(key==="nsfw_review") return cfg.nsfw_review===true;
   if(key==="welcome") return cfg.welcome!==false;
   return cfg[key]===true;
@@ -1614,25 +1619,12 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       return true;
     }
     if (data.startsWith("sudo:emoji")) { await handleEmojiPanelCallback(env, q, isSuperuser(q.from.id)); return true; }
-    // Global channel cleanup is Sudo-controlled and must not require admin
-    // status in the chat where the panel message is displayed.
-    if(data==="p:toggle:forward_cleanup" || data.startsWith("p:feature:forward_cleanup:")) {
+    // Global channel cleanup status is Sudo-controlled and can be viewed from any panel.
+    if(data.startsWith("p:feature:forward_cleanup:")) {
       if(!isSuperuser(q.from.id)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این تنظیم فقط برای Sudo است.",show_alert:true}); return true; }
       const featureCfg=await config(env,FORWARD_CLEANUP_CHANNEL_ID);
-      if(data==="p:toggle:forward_cleanup") {
-        featureCfg.forward_cleanup_enabled=featureCfg.forward_cleanup_enabled===false;
-        await saveConfig(env,FORWARD_CLEANUP_CHANNEL_ID,featureCfg);
-        // Cancel pending deletions as well, so disabling takes effect immediately.
-        if(featureCfg.forward_cleanup_enabled===false) {
-          await env.DB.prepare("DELETE FROM auto_delete_messages WHERE chat_id=?")
-            .bind(FORWARD_CLEANUP_CHANNEL_ID).run();
-        }
-        await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:panelFeatureText(featureCfg,"forward_cleanup"),parse_mode:"HTML",reply_markup:panelKeyboard(featureCfg,"messages","forward_cleanup",true)});
-        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:featureCfg.forward_cleanup_enabled?"قابلیت فعال شد.":"قابلیت خاموش شد."});
-      } else {
-        await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:panelFeatureText(featureCfg,"forward_cleanup"),parse_mode:"HTML",reply_markup:panelKeyboard(featureCfg,"messages","forward_cleanup",true)});
-        await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
-      }
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:panelFeatureText(featureCfg,"forward_cleanup"),parse_mode:"HTML",reply_markup:panelKeyboard(featureCfg,"messages","forward_cleanup",true)});
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
       return true;
     }
     if(data.startsWith("sudo:")) {
@@ -1707,8 +1699,11 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       if(key==="forward_cleanup") {
         if(!isSuperuser(q.from.id)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این تنظیم فقط برای Sudo است.",show_alert:true}); return true; }
         const featureCfg=await config(env,FORWARD_CLEANUP_CHANNEL_ID);
-        featureCfg.forward_cleanup_enabled=featureCfg.forward_cleanup_enabled===false;
+        featureCfg.forward_cleanup_enabled=featureCfg.forward_cleanup_enabled!==true;
         await saveConfig(env,FORWARD_CLEANUP_CHANNEL_ID,featureCfg);
+        if(featureCfg.forward_cleanup_enabled!==true) {
+          await env.DB.prepare("DELETE FROM auto_delete_messages WHERE chat_id=?").bind(FORWARD_CLEANUP_CHANNEL_ID).run();
+        }
         await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:panelFeatureText(featureCfg,key),parse_mode:"HTML",reply_markup:panelKeyboard(featureCfg,"messages",key,true)});
         await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:featureCfg.forward_cleanup_enabled?"قابلیت فعال شد.":"قابلیت خاموش شد."});
         return true;
@@ -2177,7 +2172,14 @@ async function runScheduled(env) {
     }
   }
   const dueDeletes=await env.DB.prepare("SELECT chat_id,message_id FROM auto_delete_messages WHERE delete_at<=? ORDER BY delete_at LIMIT 100").bind(now).all();
-  for(const item of dueDeletes.results||[]) { try { await tg(env,"deleteMessage",{chat_id:item.chat_id,message_id:item.message_id}); } catch { /* Cleanup tolerates messages that are already missing or no longer deletable. */ } await env.DB.prepare("DELETE FROM auto_delete_messages WHERE chat_id=? AND message_id=?").bind(item.chat_id,item.message_id).run(); }
+  for(const item of dueDeletes.results||[]) {
+    const ignored=await env.DB.prepare("SELECT 1 AS ignored FROM forward_cleanup_ignore WHERE chat_id=? AND message_id=?").bind(String(item.chat_id),Number(item.message_id)).first();
+    if(!ignored) {
+      try { await tg(env,"deleteMessage",{chat_id:item.chat_id,message_id:item.message_id}); }
+      catch { /* Cleanup tolerates messages that are already missing or no longer deletable. */ }
+    }
+    await env.DB.prepare("DELETE FROM auto_delete_messages WHERE chat_id=? AND message_id=?").bind(item.chat_id,item.message_id).run();
+  }
   await env.DB.prepare("UPDATE moderation_records SET active=0,updated_at=? WHERE active=1 AND expires_at IS NOT NULL AND expires_at<=?").bind(now,now).run();
   const expired=await env.DB.prepare("SELECT token,chat_id,user_id FROM captcha_pending WHERE expires_at<=?").bind(now).all();
   for(const item of expired.results||[]) {
@@ -2589,10 +2591,12 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
             from_chat_id:chatId,
             message_id:msg.reply_to_message.message_id
           });
+          await ignoreForwardCleanupMessage(env,cfg.channel,published.message_id);
           return reply("پست با موفقیت در کانال منتشر شد. پیام کانال: "+published.message_id);
         }
         if (cleanArgs.trim()) {
           const published = await tg(env,"sendMessage",{chat_id:cfg.channel,text:cleanArgs.trim()});
+          await ignoreForwardCleanupMessage(env,cfg.channel,published.message_id);
           return reply("پست با موفقیت در کانال منتشر شد. پیام کانال: "+published.message_id);
         }
         return reply("برای انتشار، روی پیام موردنظر ریپلای کن و /post بزن؛ یا متن را مستقیم بنویس:\n/post متن پست");
@@ -4079,7 +4083,14 @@ async function processUpdate(env,ctx,update,webhookUrl) {
     const post = update.channel_post;
     // Private one-channel rule: silently remove every forwarded post in the designated channel.
     const channelConfig=String(post.chat?.id)===FORWARD_CLEANUP_CHANNEL_ID?await config(env,FORWARD_CLEANUP_CHANNEL_ID):null;
-    if (channelConfig?.forward_cleanup_enabled!==false && String(post.chat?.id) === FORWARD_CLEANUP_CHANNEL_ID && isForwardedMessage(post)) {
+    if(String(post.chat?.id)===FORWARD_CLEANUP_CHANNEL_ID) {
+      const ignored=await env.DB.prepare("SELECT 1 AS ignored FROM forward_cleanup_ignore WHERE chat_id=? AND message_id=?").bind(String(post.chat.id),Number(post.message_id)).first();
+      if(ignored) {
+        await env.DB.prepare("DELETE FROM auto_delete_messages WHERE chat_id=? AND message_id=?").bind(String(post.chat.id),Number(post.message_id)).run();
+        return;
+      }
+    }
+    if (channelConfig?.forward_cleanup_enabled===true && String(post.chat?.id) === FORWARD_CLEANUP_CHANNEL_ID && isForwardedMessage(post)) {
       try {
         await env.DB.prepare(
           "INSERT OR REPLACE INTO auto_delete_messages(chat_id,message_id,delete_at) VALUES(?,?,?)"
