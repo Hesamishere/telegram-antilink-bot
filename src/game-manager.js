@@ -1,3 +1,4 @@
+import { telegramRequest } from "./telegram.js";
 export async function cancelPreviousGames(env, chatId, nextGame = "بازی جدید") {
   const id = String(chatId);
   const now = Math.floor(Date.now() / 1000);
@@ -19,13 +20,9 @@ export async function cancelPreviousGames(env, chatId, nextGame = "بازی جد
     const cancelled = (results || []).reduce((total, result) => total + Number(result?.meta?.changes || 0), 0);
     if (cancelled > 0 && env.BOT_TOKEN) {
       try {
-        await fetch("https://api.telegram.org/bot" + env.BOT_TOKEN + "/sendMessage", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            chat_id: chatId,
-            text: "✖️ بازی قبلی به‌دلیل شروع «" + nextGame + "» به‌صورت خودکار لغو شد."
-          })
+        await telegramRequest(env, "sendMessage", {
+          chat_id: chatId,
+          text: "✖️ بازی قبلی به‌دلیل شروع «" + nextGame + "» به‌صورت خودکار لغو شد."
         });
       } catch (error) {
         console.log("previous game cancellation notice failed", error?.message || String(error));
