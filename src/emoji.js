@@ -53,10 +53,44 @@ function registry() {
   return map;
 }
 
+function fallbackPackedEmoji(glyph) {
+  const value = normalizeEmoji(glyph);
+  if (/[✔✅☑]/u.test(value)) return "✔";
+  if (/[✖❌⛔🚫]/u.test(value)) return "❌";
+  if (/[⚠🚨🛑]/u.test(value)) return "⚠";
+  if (/[⌚⏰⏱⏳🕒🕘📅]/u.test(value)) return "⌛";
+  if (/[⚙🛠🧰🔧🔨]/u.test(value)) return "⚙";
+  if (/[👤👥👮🧑👨👩]/u.test(value)) return "👑";
+  if (/[🎲🎯🎮🏆⚽🏀]/u.test(value)) return "🎮";
+  if (/[🔗🌐📡]/u.test(value)) return "🔗";
+  if (/[📊📈📉📋📝📚]/u.test(value)) return "📊";
+  if (/[🔒🔐🔓🗝🔑]/u.test(value)) return "🔒";
+  if (/[🐱🐶🐸🦊🐼🐍🐢🐉🦋]/u.test(value)) return "🥸";
+  if (/[🍎🍇🍋🍕🍔🍟🍰☕🥤]/u.test(value)) return "🎉";
+  if (/[🌙☀🌧❄🌈🌸🌹🌿🌳]/u.test(value)) return "✨";
+  if (/[➡⬅⬆⬇↩↪]/u.test(value)) return "➡";
+  if (/[\\u{1F600}-\\u{1F64F}]/u.test(value)) return "🙂";
+  return "✨";
+}
+
+function replaceUnmappedEmoji(value, map = registry()) {
+  return String(value ?? "").replace(
+    /(?:\\p{Extended_Pictographic}(?:\\uFE0F|\\uFE0E)?(?:\\u200D\\p{Extended_Pictographic}(?:\\uFE0F|\\uFE0E)?)*)|(?:\\p{Regional_Indicator}{2})|(?:[0-9#*]\\uFE0F?\\u20E3)/gu,
+    glyph => map[normalizeEmoji(glyph)] ? glyph : fallbackPackedEmoji(glyph)
+  );
+}
+
 function replaceLegacyControlEmoji(payload) {
-  const replace = value => typeof value === "string" ? value.replaceAll("🎛️", "⚙️").replaceAll("🎛", "⚙️") : value;
   const next = { ...payload };
-  for (const field of ["text", "caption"]) next[field] = replace(next[field]);
+  const map = registry();
+  const replace = (value, field) => {
+    if (typeof value !== "string") return value;
+    const result = value.replaceAll("🎛️", "⚙️").replaceAll("🎛", "⚙️");
+    if ((field === "text" && Array.isArray(payload.entities)) ||
+        (field === "caption" && Array.isArray(payload.caption_entities))) return result;
+    return replaceUnmappedEmoji(result, map);
+  };
+  for (const field of ["text", "caption"]) next[field] = replace(next[field], field);
   if (Array.isArray(next.entities) && typeof payload.text === "string" && payload.text !== next.text) delete next.entities;
   if (Array.isArray(next.caption_entities) && typeof payload.caption === "string" && payload.caption !== next.caption) delete next.caption_entities;
   if (next.reply_markup?.inline_keyboard) {
@@ -310,16 +344,15 @@ function colorizeInlineKeyboard(payload) {
 function cleanEmojiText(value, map = {}) {
   return String(value ?? "").replace(
     /(?:\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?)*)|(?:\p{Regional_Indicator}{2})|(?:[0-9#*]\uFE0F?\u20E3)/gu,
-    glyph => COMMON_EMOJI.has(glyph) || map[normalizeEmoji(glyph)] ? glyph : ""
+    glyph => map[normalizeEmoji(glyph)] ? glyph : fallbackPackedEmoji(glyph)
   );
 }
 function cleanInlineKeyboardLabels(payload) {
   const rows = payload?.reply_markup?.inline_keyboard;
   if (!Array.isArray(rows)) return payload;
-  const clean = value => String(value ?? "")
-    .replace(/(?:\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?)*)|(?:\p{Regional_Indicator}{2})|(?:[0-9#*]\uFE0F?\u20E3)/gu, "")
-    .replace(/[\uFE0F\u200D\u20E3]/gu, "")
-    .replace(/\s{2,}/g, " ").trim();
+  const map = registry();
+  const clean = value => replaceUnmappedEmoji(String(value ?? ""), map)
+    .replace(/\\s{2,}/g, " ").trim();
   return { ...payload, reply_markup: { ...payload.reply_markup,
     inline_keyboard: rows.map(row => row.map(button =>
       button && typeof button.text === "string" && !String(button.callback_data || "").startsWith("sudo:emoji")
@@ -327,6 +360,7 @@ function cleanInlineKeyboardLabels(payload) {
     ))
   }};
 }
+
 // Convert registered fallback glyphs in message text/captions to Telegram HTML.
 // Inline-keyboard labels and sendDice emoji parameters are intentionally untouched.
 const RTL_MARK = "\u200F";
