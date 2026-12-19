@@ -17,8 +17,8 @@ jobs:
     name: Worker tests and syntax
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
       - name: Install dependencies
@@ -39,11 +39,11 @@ jobs:
       run:
         working-directory: downloader
     env:
-      DOWNLOAD_API_KEY: ci-test-key
+      DOWNLOAD_API_KEY: test-download-key
       TMPDIR: /tmp/antilink-ci
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
@@ -59,7 +59,7 @@ jobs:
     name: Docker image build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Build downloader image
         run: docker build --tag antilink-downloader:ci downloader
 
@@ -67,8 +67,8 @@ jobs:
     name: Validate D1 bootstrap SQL
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: Parse schema with SQLite
