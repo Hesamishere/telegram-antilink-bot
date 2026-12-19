@@ -199,7 +199,21 @@ export async function handleEmojiPanelCallback(env, q, isSudo) {
     await tg(env,"editMessageText",{chat_id:chatId,message_id:messageId,parse_mode:"HTML",
       text: "🧩 ایموجی انتخاب‌شده: " + esc(fallback) + "\n\nحالا فقط نسخهٔ <b>کاستوم / پرمیوم</b> همین ایموجی را بفرست. پس از ثبت، همین پنل به‌روزرسانی می‌شود.",
       reply_markup:{inline_keyboard:[[{text:"❌ لغو",callback_data:"sudo:emoji:cancel"}],BACK_ROW]}});
-  } else if (data.startsWith("sudo:emoji:managepage:")) {\n    await showManage(env,chatId,messageId,Number(data.split(":")[3]||0));\n  } else if (data.startsWith("sudo:emoji:manage:")) {\n    let glyph; try { glyph=decodeURIComponent(data.slice("sudo:emoji:manage:".length)); } catch {}\n    if(glyph) await showEmojiDetail(env,chatId,messageId,glyph);\n  } else if (data.startsWith("sudo:emoji:managechange:")) {\n    let glyph; try { glyph=decodeURIComponent(data.slice("sudo:emoji:managechange:".length)); } catch {}\n    if(!glyph) return true;\n    await setState(env,q.from.id,"await_custom",normalizeEmoji(glyph));\n    await setPickPanel(env,q.from.id,chatId,messageId,-3);\n    await tg(env,"editMessageText",{chat_id:chatId,message_id:messageId,parse_mode:"HTML",text:"✏️ نسخهٔ پرمیوم برای <b>"+esc(glyph)+"</b> را بفرست.",reply_markup:{inline_keyboard:[[{text:"❌ لغو",callback_data:"sudo:emoji:cancel"}],BACK_ROW]}});\n  } else if (data.startsWith("sudo:emoji:reset:")) {\n    let glyph; try { glyph=decodeURIComponent(data.slice("sudo:emoji:reset:".length)); } catch {}\n    if(glyph) { await resetCustomEmoji(env,glyph,q.from.id); await showEmojiDetail(env,chatId,messageId,glyph); }\n  } else if (data.startsWith("sudo:emoji:change:")) {
+  } else if (data.startsWith("sudo:emoji:managepage:")) {
+    await showManage(env,chatId,messageId,Number(data.split(":")[3]||0));
+  } else if (data.startsWith("sudo:emoji:manage:")) {
+    let glyph; try { glyph=decodeURIComponent(data.slice("sudo:emoji:manage:".length)); } catch {}
+    if(glyph) await showEmojiDetail(env,chatId,messageId,glyph);
+  } else if (data.startsWith("sudo:emoji:managechange:")) {
+    let glyph; try { glyph=decodeURIComponent(data.slice("sudo:emoji:managechange:".length)); } catch {}
+    if(!glyph) return true;
+    await setState(env,q.from.id,"await_custom",normalizeEmoji(glyph));
+    await setPickPanel(env,q.from.id,chatId,messageId,-3);
+    await tg(env,"editMessageText",{chat_id:chatId,message_id:messageId,parse_mode:"HTML",text:"✏️ نسخهٔ پرمیوم برای <b>"+esc(glyph)+"</b> را بفرست.",reply_markup:{inline_keyboard:[[{text:"❌ لغو",callback_data:"sudo:emoji:cancel"}],BACK_ROW]}});
+  } else if (data.startsWith("sudo:emoji:reset:")) {
+    let glyph; try { glyph=decodeURIComponent(data.slice("sudo:emoji:reset:".length)); } catch {}
+    if(glyph) { await resetCustomEmoji(env,glyph,q.from.id); await showEmojiDetail(env,chatId,messageId,glyph); }
+  } else if (data.startsWith("sudo:emoji:change:")) {
     const id = Number(data.slice("sudo:emoji:change:".length));
     const row = (await listCustomEmoji(env, 500)).find((item) => Number(item.id) === id);
     if (!row) {
@@ -319,7 +333,8 @@ export async function handleEmojiPanelMessage(env, msg, isSudo) {
         reply_markup: {
           inline_keyboard: [
             [{ text: "➕ ثبت ایموجی دیگر", callback_data: "sudo:emoji" }],
-            [{ text: "🧩 مدیریت تمام ایموجی‌های ربات", callback_data: "sudo:emoji:managepage:0" }],\n            [{ text: "📋 فهرست ایموجی‌های پرمیوم", callback_data: "sudo:emoji:list" }],
+            [{ text: "🧩 مدیریت تمام ایموجی‌های ربات", callback_data: "sudo:emoji:managepage:0" }],
+            [{ text: "📋 فهرست ایموجی‌های پرمیوم", callback_data: "sudo:emoji:list" }],
             BACK_ROW,
           ],
         },
