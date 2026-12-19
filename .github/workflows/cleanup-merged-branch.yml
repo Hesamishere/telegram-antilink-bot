@@ -10,7 +10,6 @@ permissions:
 
 jobs:
   cleanup:
-    if: github.event.deleted == false
     runs-on: ubuntu-latest
     steps:
       - name: Checkout full history
