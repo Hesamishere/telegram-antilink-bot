@@ -4354,6 +4354,16 @@ async function processUpdate(env,ctx,update,webhookUrl) {
     if (isSuperuser(msg.from.id) && await handleEmojiPanelMessage(env, msg, true)) return;
     if(await handleEventMessage(env,msg)) return;
     const privateCommand=commandOf(msg.text||"");
+    if(privateCommand?.name==="emojipanel") {
+      if(!isSuperuser(msg.from.id)) return send(env,msg.chat.id,"⛔ این دستور فقط برای Sudo فعال است.");
+      return send(env,msg.chat.id,"💎 پنل مدیریت ایموجی‌های ربات",{
+        reply_markup:{inline_keyboard:[
+          [{text:"💎 مدیریت ایموجی‌های ربات",callback_data:"sudo:emoji:managepage:0"}],
+          [{text:"➕ افزودن ایموجی پرمیوم",callback_data:"sudo:emoji"}],
+          [{text:"⬅️ پنل مدیریت ربات",callback_data:"menu:admin"}]
+        ]}
+      });
+    }
     if(privateCommand && await handleEventCommand(env,msg,privateCommand)) return;
     if(privateCommand && ["dump","size"].includes(privateCommand.name)) {
       if(!isSuperuser(msg.from.id)) return send(env,msg.chat.id,"⛔ این دستور فقط برای Sudo فعال است.");
