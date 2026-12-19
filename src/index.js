@@ -16,7 +16,7 @@ const API = (token, method) => `https://api.telegram.org/bot${token}/${method}`;
 function panelTileMarkup(markup) {
   if (!markup?.inline_keyboard?.length) return markup;
   const buttons=markup.inline_keyboard.flat();
-  const panelPrefixes=["p:","nsfw:","media:","l:","ar:"];
+  const panelPrefixes=["p:","nsfw:","media:","l:","ar:","usr:"];
   const panelButtons=buttons.filter(button=>typeof button?.callback_data==="string"&&panelPrefixes.some(prefix=>button.callback_data.startsWith(prefix)));
   if (!panelButtons.length || panelButtons.length!==buttons.length) return markup;
 
