@@ -14,6 +14,8 @@ const BUILTIN_EMOJI = Object.freeze({
 });
 
 const VS16 = "\uFE0F";
+const PACK_EMOJI = Object.freeze({});
+
 const CACHE_MS = 30000;
 export const EMOJI_PANEL_CALLBACK = "sudo:emoji";
 const EMOJI_PANEL_BUTTON = "➕ افزودن ایموجی پرمیوم";
