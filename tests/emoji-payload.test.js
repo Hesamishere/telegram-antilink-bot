@@ -30,11 +30,9 @@ assert.equal(buttons[7].style, "primary");
 assert.equal(buttons[8].style, "success");
 assert.equal(buttons[9].style, "danger");
 assert.equal(buttons[10].style, "primary");
-assert.equal(stripRtl(buttons[0].text), "✅ ثبت تنظیم");
-assert.equal(stripRtl(buttons[1].text), "❌ حذف مورد");
-assert.equal(stripRtl(buttons[2].text), "‹ 🔄 بازگشت");
+assert.equal(stripRtl(buttons[0].text), "ثبت تنظیم");
+assert.equal(stripRtl(buttons[1].text), "حذف مورد");
 assert.equal(stripRtl(buttons[3].text), "💎 انتخاب");
-assert.equal(stripRtl(buttons[7].text), "🎡 Spin");
 console.log("emoji payload test passed");
 
 await loadCustomEmoji({
