@@ -1,11 +1,11 @@
-name = "antilink-manager"
+name = "telegram-antilink-bot"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
 
 [[d1_databases]]
 binding = "DB"
 database_name = "antilink-manager-db"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_id = "78273387-17dc-4674-a65f-6c342bc80e2e"
 
 [vars]
 TIMEZONE = "Asia/Tehran"

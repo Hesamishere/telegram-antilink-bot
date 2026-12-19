@@ -346,7 +346,7 @@ const COMMAND_ALIASES = {
   start: ["شروع"], help: ["راهنما","کمک"], ping: ["پینگ"], commands: ["دستورها","دستورات"], post: ["ارسال"], publish: ["انتشار"], cancel: ["لغو"], setbotadmin: ["تنظیم_ادمین_ربات"], unsetbotadmin: ["delbotadmin","حذف_ادمین_ربات"],
   groups: ["گروه‌ها","گروهها","گپ‌ها","گپها"], groupinfo: ["اطلاعات_گروه","گروه"],
   mute: ["سکوت","میوت","m"], unmute: ["رفع_سکوت","آنمیوت"], clearmutes: ["پاکسازی_سکوت","پاکسازی_لیست_سکوت","حذف_سکوت"],
-  lock: ["قفل"], unlock: ["بازکردن_قفل","رفع_قفل"], locksticker: ["قفل_استیکر","قفل_استیکرها"], unlocksticker: ["بازکردن_قفل_استیکر","رفع_قفل_استیکر"], lockgif: ["قفل_گیف"], unlockgif: ["بازکردن_قفل_گیف","رفع_قفل_گیف"], filtersticker: ["فیلتر_پک_استیکر"], unfiltersticker: ["حذف_فیلتر_پک_استیکر"], filtergif: ["فیلتر_گیف"], unfiltergif: ["حذف_فیلتر_گیف"],
+  lock: ["قفل","قفل_کردن_گروه"], unlock: ["باز","باز_کردن_گروه","بازکردن_قفل","رفع_قفل"], locksticker: ["قفل_استیکر","قفل_استیکرها"], unlocksticker: ["بازکردن_قفل_استیکر","رفع_قفل_استیکر"], lockgif: ["قفل_گیف"], unlockgif: ["بازکردن_قفل_گیف","رفع_قفل_گیف"], filtersticker: ["فیلتر_پک_استیکر"], unfiltersticker: ["حذف_فیلتر_پک_استیکر"], filtergif: ["فیلتر_گیف"], unfiltergif: ["حذف_فیلتر_گیف"],
   tag: ["لقب"], untag: ["حذف_لقب"], ban: ["بن","اخراج","b"], unban: ["آنبن","رفع_بن"], joke: ["جوک"], bio: ["بیو","بیوجنراتور"],
   vip: ["ویژه"], unvip: ["حذف_ویژه"], viplist: ["لیست_ویژه"],
   setwelcome: ["تنظیم_خوشامد"], setchannel: ["تنظیم_کانال"],
@@ -387,6 +387,14 @@ for (const [name, aliases] of Object.entries(COMMAND_ALIASES)) {
 function commandOf(text = "", entities = [], hasReply = false) {
   const raw = String(text || "");
   const normalized = normalizeCommandText(raw);
+  const groupLockCommand=normalized.match(/^(?:[/.])?(lock|unlock|قفل(?:\s+کردن\s+گروه)?|باز(?:\s+کردن\s+گروه)?)(?:@\w+)?(?:\s+([\s\S]*))?$/u);
+  if(groupLockCommand) {
+    const token=normalizeCommandToken(groupLockCommand[1]);
+    const name=token==="lock"||token==="قفل"||token==="قفلکردنگروه"?"lock":"unlock";
+    const args=(groupLockCommand[2]||"").trim();
+    if(args&&!/^[/.]/u.test(normalized)) return null;
+    return {name,args,token};
+  }
   // Explicitly recognize the Persian bulk-delete form before generic command parsing.
   const purgeCount = normalized.match(/^(?:[/.])?(?:حذف|پاکسازی)(?:@\w+)?\s+(\d+)(?:\s+پیام)?$/u);
   if (purgeCount) return { name: "purge", args: purgeCount[1], token: "حذف" };
@@ -468,6 +476,29 @@ function parseQuietDuration(input) {
   const n=Number(m[1]), unit=(m[2]||"m").toLowerCase();
   const seconds=n*(["h","hr","hrs","hour","hours","ساعت"].includes(unit)?3600:60);
   return Number.isSafeInteger(seconds)&&seconds>=60&&seconds<=7*86400?seconds:null;
+}
+function tehranTimeActionTimestamp(input,now=Math.floor(Date.now()/1000)) {
+  const raw=String(input||"").trim().replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d));
+  const duration=parseQuietDuration(raw);
+  if(duration!==null) return now+duration;
+  const m=raw.match(/^(?:([01]?\d|2[0-3])):([0-5]\d)$/);
+  if(!m) return null;
+  const current=tehranClock(now).split(":").map(Number),target=Number(m[1])*60+Number(m[2]),currentMinutes=current[0]*60+current[1];
+  let delta=target-currentMinutes;
+  if(delta<=0) delta+=1440;
+  return now+delta*60;
+}
+async function setTimedGroupAction(env,chatId,cfg,action,input) {
+  const value=String(input||"").trim(),now=Math.floor(Date.now()/1000);
+  const permissions=action==="lock"?{can_send_messages:false,can_send_audios:false,can_send_documents:false,can_send_photos:false,can_send_videos:false,can_send_video_notes:false,can_send_voice_notes:false,can_send_polls:false,can_send_other_messages:false,can_add_web_page_previews:false,can_invite_users:false}:FULL_PERMISSIONS;
+  const until=value?tehranTimeActionTimestamp(value,now):null;
+  if(value&&!until) return {error:"زمان نامعتبر است. از 2h، 30m یا ساعت ایران مانند 22:30 استفاده کن. بازه مجاز: ۱ دقیقه تا ۷ روز."};
+  await tg(env,"setChatPermissions",{chat_id:chatId,permissions});
+  cfg.locks={...permissions}; delete cfg.timer_game_locked;
+  if(until) { cfg.timed_group_action=action==="lock"?"unlock":"lock"; cfg.timed_group_action_at=until; }
+  else { delete cfg.timed_group_action; delete cfg.timed_group_action_at; }
+  await saveConfig(env,chatId,cfg);
+  return {until,label:until?new Date(until*1000).toLocaleString("fa-IR",{timeZone:"Asia/Tehran",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false}):null};
 }
 function parseDuration(input) {
   const raw = String(input || "").trim().toLowerCase()
@@ -772,7 +803,7 @@ const PANEL_CATEGORIES = {
   reports:{title:"📊 گزارش و آمار",description:"رتبه‌بندی اعضا، بازه‌های زمانی و گزارش خودکار",items:[["📈 آمار و برترین اعضا","group_stats"],["🌙 گزارش خودکار شبانه","dailyreport"],["🧾 کانال گزارش مدیریتی","audit_channel"]]},
   games:{title:"🎮 بازی‌ها",description:"بازی موردنظرت را انتخاب کن تا تنظیمات و شروع همان بازی باز شود.",items:[]},
 
-  tools:{title:"🧰 ابزارهای مدیریتی",description:"قفل‌ها و ابزارهای گروه",items:[["🔒 قفل انواع پیام","locks"],["💬 پاسخ خودکار","auto_responses"],["📦 آرشیو پیام‌ها","dump"],["📏 اطلاعات مدیا","size"],["🗓️ زمان‌بندی پیام","schedule"],["📜 قوانین گروه","rules"],["📣 کانال متصل","channel"]]}
+  tools:{title:"🧰 ابزارهای مدیریتی",description:"قفل‌ها و ابزارهای گروه",items:[["🔒 قفل انواع پیام","locks"],["⏱️ قفل زمان‌دار گروه","locktimer"],["💬 پاسخ خودکار","auto_responses"],["📦 آرشیو پیام‌ها","dump"],["📏 اطلاعات مدیا","size"],["🗓️ زمان‌بندی پیام","schedule"],["📜 قوانین گروه","rules"],["📣 کانال متصل","channel"]]}
 };
 const PANEL_FEATURES = {
   antilink:"پیام‌هایی که لینک دارن حذف می‌شن (به‌جز دامنه‌های مجاز).",
@@ -1044,7 +1075,9 @@ return "📚 <b>راهنمای دستورات ربات</b>\n"
 +"\n<b>🛡 امنیت و کنترل گروه</b> <i>(ادمین)</i>\n"
 +"/panel — پنل تنظیمات گروه\n"
 +"/locks — مشاهده قفل‌ها\n"
-+"/lock ، /unlock — قفل یا بازکردن نوع پیام\n"
++"/lock [2h|22:30] — قفل گروه؛ بازشدن خودکار پس از مدت یا ساعت ایران\n"
++"/unlock [2h|22:30] — بازکردن گروه؛ قفل خودکار پس از مدت یا ساعت ایران\n"
++"معادل فارسی: «قفل کردن گروه» و «باز کردن گروه»\n"
 +"/locksticker ، /unlocksticker — قفل استیکر\n"
 +"/lockgif ، /unlockgif — قفل گیف\n"
 +"/filtersticker ، /unfiltersticker — افزودن یا حذف فیلتر پک استیکر\n"
@@ -1889,11 +1922,11 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       return true;
     } else if(data.startsWith("p:tool:")) {
       const parts=data.split(":"),tool=parts[2],section=parts[3];
-      const routes={locks:"p:locks",auto_responses:"ar:list",group_stats:"p:stats",dailyreport:"p:reports",nsfw_review:"p:feature:nsfw_review:smart",dump:"p:dumpinfo",size:"p:sizeinfo",schedule:"p:scheduleinfo",rules:"p:rulesinfo",channel:"p:channelinfo",audit_channel:"p:loginfo",warn_policy:"p:warnpolicy",vip_manager:"p:vipinfo",moderation_history:"p:historyinfo",required_join:"p:join:home",game_spin:"p:game:spin",game_arena:"p:game:arena",game_quiz:"p:game:quiz",game_word:"p:game:word",game_oddeven:"p:game:oddeven",game_timer:"p:game:timer"};
+      const routes={locks:"p:locks",locktimer:"p:locktimer",auto_responses:"ar:list",group_stats:"p:stats",dailyreport:"p:reports",nsfw_review:"p:feature:nsfw_review:smart",dump:"p:dumpinfo",size:"p:sizeinfo",schedule:"p:scheduleinfo",rules:"p:rulesinfo",channel:"p:channelinfo",audit_channel:"p:loginfo",warn_policy:"p:warnpolicy",vip_manager:"p:vipinfo",moderation_history:"p:historyinfo",required_join:"p:join:home",game_spin:"p:game:spin",game_arena:"p:game:arena",game_quiz:"p:game:quiz",game_word:"p:game:word",game_oddeven:"p:game:oddeven",game_timer:"p:game:timer"};
       const target=routes[tool];
       if(target==="p:locks"){await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🔐 <b>تنظیم قفل انواع پیام</b>\nروی هر مورد بزن تا مجوز ارسال تغییر کند.",parse_mode:"HTML",reply_markup:locksKeyboard(cfg)});}
       else if(target==="ar:list"){const rows=await env.DB.prepare("SELECT id,trigger_word,response_type,enabled FROM auto_responses WHERE chat_id=? ORDER BY id DESC LIMIT 20").bind(String(chatId)).all();const keyboard=[];for(const row of rows.results||[]){const enabled=Number(row.enabled)!==0;keyboard.push([{text:String(row.trigger_word).slice(0,24)+" · "+row.response_type+(enabled?" (فعال)":" (خاموش)"),callback_data:"ar:toggle:"+row.id,style:enabled?"success":"danger"},{text:"حذف",callback_data:"ar:delete:"+row.id,style:"danger"}]);}keyboard.push([{text:"➕ افزودن پاسخ",callback_data:"ar:add"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:"+section}]);await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"💬 <b>پاسخ خودکار</b>\n\nبرای فعال/غیرفعال‌کردن روی ردیف بزن؛ برای حذف از 🗑 استفاده کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});}
-      else if(["p:join:home","p:stats","p:reports","p:loginfo","p:warnpolicy","p:channelinfo","p:rulesinfo","p:historyinfo","p:vipinfo","p:scheduleinfo","p:sizeinfo","p:dumpinfo"].includes(target) || String(target||"").startsWith("p:feature:") || String(target||"").startsWith("p:game:")) { q.data=target; return await handleFeatureCallback(env,{callback_query:q},webhookUrl); }
+      else if(["p:join:home","p:stats","p:reports","p:locktimer","p:loginfo","p:warnpolicy","p:channelinfo","p:rulesinfo","p:historyinfo","p:vipinfo","p:scheduleinfo","p:sizeinfo","p:dumpinfo"].includes(target) || String(target||"").startsWith("p:feature:") || String(target||"").startsWith("p:game:")) { q.data=target; return await handleFeatureCallback(env,{callback_query:q},webhookUrl); }
       else {const messages={group_stats:"آمار گروه از بخش /stats نیز در دسترس است.",dump:"برای دریافت آرشیو پیام‌ها از دستور /dump استفاده کن؛ دسترسی این ابزار محدود به Sudo است.",size:"برای مشاهده مشخصات مدیا، روی پیام موردنظر ریپلای و /size را اجرا کن.",schedule:"برای زمان‌بندی پیام از /schedule استفاده کن.",rules:"تنظیم قوانین با /setrules و نمایش آن با /rules انجام می‌شود.",channel:"اتصال کانال با /setchannel انجام می‌شود.",audit_channel:"کانال گزارش با /setlog تنظیم می‌شود.",warn_policy:"سیاست اخطار از /warnsettings قابل تنظیم است.",vip_manager:"مدیریت اعضای ویژه با /vip و /unvip انجام می‌شود.",moderation_history:"فهرست سکوت، محدودیت و بن از بخش مدیریت گروه قابل مشاهده است."};await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:messages[tool]||"این گزینه در دسترس نیست.",show_alert:true});return true;}
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     }
@@ -2066,6 +2099,9 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       const lines=(rows.results||[]).map((u,i)=>{const name=[u.first_name,u.last_name].filter(Boolean).join(" ")||(u.username?"@"+u.username:"عضو گروه");return (i+1)+". <a href=\"tg://user?id="+escapeHtml(u.user_id)+"\">"+escapeHtml(name)+"</a> — "+escapeHtml(({mute:"سکوت",restriction:"محدودیت",ban:"بن"}[u.kind]||u.kind))+(u.reason?" · "+escapeHtml(u.reason):"");});
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📋 <b>سوابق مدیریتی گروه</b>\n\n"+(lines.join("\n")||"هنوز سابقه‌ای ثبت نشده است."),parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"🔄 بروزرسانی",callback_data:"p:historyinfo"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:members"}]]}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
+    } else if(data==="p:locktimer") {
+      await promptInPanel(env,q,"group_lock_timer","قفل زمان‌دار گروه\n\nدر Reply همین پیام یکی از این قالب‌ها را بفرست:\n<code>قفل 2h</code> — قفل اکنون و بازشدن خودکار پس از ۲ ساعت\n<code>باز 30m</code> — بازشدن اکنون و قفل خودکار پس از ۳۰ دقیقه\nیا از ساعت ایران مثل <code>قفل 22:30</code> استفاده کن.");
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="p:scheduleinfo") {
       const rows=await env.DB.prepare("SELECT id,text,send_at FROM scheduled_messages WHERE chat_id=? AND send_at>? ORDER BY send_at LIMIT 10").bind(String(chatId),Math.floor(Date.now()/1000)).all();
       const lines=(rows.results||[]).map((x,i)=>(i+1)+". <b>"+escapeHtml(new Date(Number(x.send_at)*1000).toLocaleString("fa-IR",{timeZone:"Asia/Tehran"}))+"</b> — "+escapeHtml(String(x.text).slice(0,70)));
@@ -2157,6 +2193,19 @@ async function challengeNewMember(env,chatId,user) {
 async function runScheduled(env) {
   await ensureFeatureTables(env);
   const now=Math.floor(Date.now()/1000);
+  const timedGroups=await env.DB.prepare("SELECT chat_id,config_json FROM group_settings WHERE CASE WHEN json_valid(config_json) THEN json_extract(config_json,'$.timed_group_action_at') END IS NOT NULL AND CAST(json_extract(config_json,'$.timed_group_action_at') AS INTEGER)<=? LIMIT 50").bind(now).all();
+  for(const row of timedGroups.results||[]) {
+    try {
+      const cfg=safeJson(row.config_json||"{}",{}),action=cfg.timed_group_action;
+      if(!["lock","unlock"].includes(action)||Number(cfg.timed_group_action_at)>now) continue;
+      const permissions=action==="lock"?{can_send_messages:false,can_send_audios:false,can_send_documents:false,can_send_photos:false,can_send_videos:false,can_send_video_notes:false,can_send_voice_notes:false,can_send_polls:false,can_send_other_messages:false,can_add_web_page_previews:false,can_invite_users:false}:FULL_PERMISSIONS;
+      await tg(env,"setChatPermissions",{chat_id:row.chat_id,permissions});
+      cfg.locks={...permissions}; delete cfg.timed_group_action_at; delete cfg.timed_group_action;
+      await saveConfig(env,row.chat_id,cfg);
+      await send(env,row.chat_id,action==="lock"?"زمان تعیین‌شده رسید؛ گروه قفل شد.":"زمان تعیین‌شده رسید؛ قفل گروه باز شد.");
+      await audit(env,row.chat_id,action==="lock"?"قفل زمان‌دار گروه اجرا شد.":"بازشدن زمان‌دار گروه اجرا شد.");
+    } catch(e) { console.log("timed group permission action failed",row.chat_id,e?.message||String(e)); }
+  }
   const day=tehranDateKey(now), clock=tehranClock(now);
   // Countdown announcements are daily at local midnight; the module checks the configured timezone.
   await runEventCountdown(env);
@@ -2769,12 +2818,12 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       if(sent?.message_id) await env.DB.prepare("UPDATE quiet_timer_games SET prompt_message_id=? WHERE chat_id=? AND created_at=? AND status='active'").bind(Number(sent.message_id),String(chatId),now).run();
       return sent;
     }
-    case "lock":
-      cfg.locks={can_send_messages:false,can_send_audios:false,can_send_documents:false,can_send_photos:false,can_send_videos:false,can_send_video_notes:false,can_send_voice_notes:false,can_send_polls:false,can_send_other_messages:false,can_add_web_page_previews:false,can_invite_users:false};
-      await saveConfig(env,chatId,cfg);
-      await tg(env, "setChatPermissions", { chat_id: chatId, permissions: cfg.locks });
-      await audit(env,chatId,"همه ارسال‌ها در گروه قفل شد.");
-      return reply( "گروه قفل شد.");
+    case "lock": {
+      const result=await setTimedGroupAction(env,chatId,cfg,"lock",cleanArgs);
+      if(result.error) return reply(result.error);
+      await audit(env,chatId,"گروه قفل شد."+(result.until?"؛ اقدام بعدی در "+result.label:""));
+      return reply("گروه قفل شد."+(result.until?" و در "+result.label+" به وقت ایران خودکار باز می‌شود.":""));
+    }
     case "filtersticker": {
       const target=msg.reply_to_message?.sticker;
       if(!target) return reply("برای فیلتر یک پک، روی یکی از استیکرهای همان پک ریپلای کن و /filtersticker را بفرست.");
@@ -2820,13 +2869,12 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       await saveConfig(env,chatId,cfg);
       await audit(env,chatId,"قفل GIF غیرفعال شد.");
       return reply("قفل GIF باز شد.");
-    case "unlock":
-      cfg.locks={...FULL_PERMISSIONS}; await saveConfig(env,chatId,cfg);
-      await tg(env, "setChatPermissions", { chat_id: chatId, permissions: FULL_PERMISSIONS });
-      delete cfg.timer_game_locked;
-      await saveConfig(env,chatId,cfg);
-      await audit(env,chatId,"قفل کلی گروه باز شد.");
-      return reply( "قفل گروه باز شد.");
+    case "unlock": {
+      const result=await setTimedGroupAction(env,chatId,cfg,"unlock",cleanArgs);
+      if(result.error) return reply(result.error);
+      await audit(env,chatId,"قفل کلی گروه باز شد."+(result.until?"؛ اقدام بعدی در "+result.label:""));
+      return reply("قفل گروه باز شد."+(result.until?" و در "+result.label+" به وقت ایران خودکار قفل می‌شود.":""));
+    }
     case "tag": {
       const title = cleanArgs.trim();
       if (!u || !title) return reply("روی پیام کاربر ریپلای کن یا منشنش کن و بنویس: /tag @username لقب");
@@ -4493,6 +4541,15 @@ async function processUpdate(env,ctx,update,webhookUrl) {
           await editPanel("شروع مسابقه ناموفق بود: "+escapeHtml(error?.message||"خطای نامشخص"));
           return true;
         }
+      }
+      if(panelPending.action==="group_lock_timer") {
+        const match=raw.match(/^(قفل|باز|lock|unlock)\s+(.+)$/iu);
+        if(!match) { await editPanel("قالب نامعتبر است. نمونه: قفل 2h یا باز 30m یا قفل 22:30."); return true; }
+        const action=/^(قفل|lock)$/iu.test(match[1])?"lock":"unlock";
+        const cfg=await config(env,msg.chat.id),result=await setTimedGroupAction(env,msg.chat.id,cfg,action,match[2]);
+        if(result.error) { await editPanel(result.error); return true; }
+        await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
+        await editPanel((action==="lock"?"گروه قفل شد.":"قفل گروه باز شد.")+" اقدام بعدی در <b>"+escapeHtml(result.label)+"</b> به وقت ایران اجرا می‌شود."); return true;
       }
       if(panelPending.action==="report_time") {
         const normalized=raw.replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d));
