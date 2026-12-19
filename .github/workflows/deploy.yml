@@ -1,13 +1,19 @@
-name: Deploy AntiLink Manager
+name: Deploy to Cloudflare
 
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
+    inputs:
+      confirm_deploy:
+        description: "Type yes to deploy this revision to Cloudflare"
+        required: true
+        type: choice
+        options:
+          - "no"
+          - "yes"
 
 jobs:
   deploy:
+    if: ${{ inputs.confirm_deploy == 'yes' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -26,7 +32,7 @@ jobs:
       - name: Run regression tests
         run: npm test
 
-      - name: Check all Worker JavaScript syntax
+      - name: Check Worker JavaScript syntax
         run: |
           find src -type f -name '*.js' -print0 | while IFS= read -r -d '' file; do
             echo "Checking $file"
