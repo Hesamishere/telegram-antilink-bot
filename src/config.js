@@ -4,12 +4,13 @@ export function safeJson(value, fallback = null) {
   try { return JSON.parse(value); } catch { return fallback; }
 }
 
-const DEFAULT_SUPERUSER_IDS = ["6560363545"];
-
-// The Worker environment is the single source of truth for sudo IDs.
+// Superuser access is opt-in and configured per deployment.
+// An unset/empty SUPERUSER_IDS intentionally grants no global sudo access.
 export function isSuperuser(userId, env) {
   if (userId == null) return false;
-  const configured = String(env?.SUPERUSER_IDS || "").split(",").map(id => id.trim()).filter(Boolean);
-  const ids = configured.length ? configured : DEFAULT_SUPERUSER_IDS;
+  const ids = String(env?.SUPERUSER_IDS || "")
+    .split(",")
+    .map(id => id.trim())
+    .filter(Boolean);
   return ids.includes(String(userId));
 }
