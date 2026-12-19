@@ -17,7 +17,7 @@ Before the first production deployment:
 7. Set `DOWNLOADER_API_URL` and `DOWNLOADER_API_KEY` only when the optional downloader service is deployed.
 8. Deploy the Worker, then register its `/webhook` endpoint with Telegram using the same webhook secret.
 
-The GitHub Actions deployment workflow also deploys on pushes to `main`. It requires the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. A successful GitHub build is not proof that Telegram webhook registration or external services are configured.
+The GitHub Actions deployment workflow is manual-only and requires an explicit `yes` confirmation plus the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. A successful CI run is not proof that Telegram webhook registration or external services are configured.
 
 ## Optional Docker downloader
 
