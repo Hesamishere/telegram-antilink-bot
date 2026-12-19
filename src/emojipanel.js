@@ -49,9 +49,22 @@ async function clearState(env, userId) {
 function singleEmoji(text) {
   const value = String(text || "").trim();
   if (!value) return null;
-  const parts = SEGMENTER ? [...SEGMENTER.segment(value)].map((s) => s.segment) : [...value];
-  if (parts.length !== 1) return null;
-  return EMOJI_RE.test(parts[0]) ? parts[0] : null;
+
+  // Telegram clients commonly send a variation selector (U+FE0F) after
+  // symbols such as 🎛️. It is part of the same emoji, not a second character.
+  // Cloudflare runtimes without Intl.Segmenter must still accept that form.
+  const normalized = value.replace(/[\\uFE0E\\uFE0F]/gu, "");
+  if (!normalized) return null;
+
+  if (SEGMENTER) {
+    const parts = [...SEGMENTER.segment(value)].map((part) => part.segment);
+    if (parts.length !== 1) return null;
+    return EMOJI_RE.test(parts[0]) ? parts[0] : null;
+  }
+
+  const singleGraphemeEmoji =
+    /^(?:\\p{Extended_Pictographic}(?:\\u200D\\p{Extended_Pictographic})*|\\p{Regional_Indicator}{2}|[0-9#*]\\u20E3)$/u;
+  return singleGraphemeEmoji.test(normalized) ? normalized : null;
 }
 
 function customEmojiEntity(msg) {
