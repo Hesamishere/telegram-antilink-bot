@@ -71,7 +71,7 @@ MTProto does not guarantee unlimited uploads. Telegram account limits, destinati
 
 ## Railway hosting notes
 
-The downloader and MTProto uploader should be separate Railway services built from their own Dockerfiles. The HTTP service must listen on Railway's injected `PORT`; internal service communication should use private networking where available. Define health checks, bounded temporary storage, restart behavior, and cleanup. Persistent volumes should be used only for state that truly needs persistence; temporary media should be deleted after delivery.
+The downloader and MTProto uploader should be separate Railway services built from their own Dockerfiles. The HTTP service now listens on Railway's injected `PORT` (default 8000), exposes `/health`, and uses `/tmp/antilink` for temporary media. Internal service communication should use private networking where available. Validate actual Railway disk, memory, bandwidth, and request timeouts before advertising production limits. Persistent volumes should be used only for state that truly needs persistence; temporary media should be deleted after delivery.
 
 Railway is a hosting option, not a guarantee of free or unlimited storage/bandwidth. Measure real upload sizes and duration before setting advertised limits.
 
