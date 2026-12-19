@@ -393,15 +393,12 @@ export function applyCustomEmojiPayload(method, payload = {}) {
   payload = applyRtlToPayload(payload);
   const map = registry();
   if (payload.entities || payload.caption_entities) {
-    if (!payload.parse_mode || payload.parse_mode === "HTML") {
+    if (!payload.parse_mode) {
       if (typeof payload.text === "string") {
         payload.entities = addCustomEmojiEntities(payload.text, payload.entities, map);
       }
       if (typeof payload.caption === "string") {
         payload.caption_entities = addCustomEmojiEntities(payload.caption, payload.caption_entities, map);
-      }
-      if (payload.parse_mode === "HTML") {
-        delete payload.parse_mode;
       }
     }
     return payload;
