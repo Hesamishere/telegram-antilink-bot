@@ -23,11 +23,11 @@ The GitHub Actions deployment workflow also deploys on pushes to `main`. It requ
 
 The current downloader is a separate FastAPI + yt-dlp service in `downloader/`. Its current implementation accepts TikTok URLs only and enforces a 45 MB limit. It is not yet a general-purpose media service or an MTProto uploader.
 
-For a Docker host, configure `DOWNLOAD_API_KEY` and run the compose service from `downloader/`. The current compose file binds port 8000 to localhost, which is appropriate for a local reverse-proxy setup but is not a ready-made Railway configuration.
+For a Docker host, configure `DOWNLOAD_API_KEY` and run the compose service from `downloader/`. The compose file binds port 8000 to localhost for a local reverse-proxy setup. The Dockerfile now honors Railway's injected `PORT`, exposes `/health`, and stores temporary media under a bounded temporary directory. This makes it suitable for a Railway Docker service, subject to a real deployment smoke test and the platform's current resource limits.
 
-## Railway deployment (planned adaptation)
+## Railway deployment
 
-Railway can host the downloader as a separate Docker service using `downloader/Dockerfile`. Before calling this production-ready, adapt the container to listen on Railway's injected `PORT`, expose a health check, and define explicit temporary-storage limits and cleanup. Configure the resulting public HTTPS service URL and API key as Worker secrets.
+Railway can host the downloader as a separate Docker service using `downloader/Dockerfile`. The container listens on the injected `PORT` (default 8000), includes a `/health` Docker health check, and stores temporary downloads in `/tmp/antilink`. Set `DOWNLOAD_API_KEY` and `MAX_FILE_MB=45` in Railway variables. Configure the resulting public HTTPS service URL and API key as Worker secrets. A production deployment still needs a real Railway smoke test and monitoring of its disk, memory, bandwidth, and execution limits.
 
 Railway hosting, outbound bandwidth, storage, and usage may incur charges. Do not assume a permanently free or unlimited deployment.
 
