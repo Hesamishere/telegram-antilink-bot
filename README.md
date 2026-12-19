@@ -44,7 +44,7 @@ npx wrangler secret put WEBHOOK_SECRET
 ### تنظیم Owner/Sudo
 برای تعیین Owner/Sudoها، در Cloudflare Worker یک Environment Variable با نام `SUPERUSER_IDS` تعریف کن و شناسه‌های عددی تلگرام را با کاما جدا کن؛ مثلاً:
 ```text
-SUPERUSER_IDS=6560363545,123456789
+SUPERUSER_IDS=123456789,987654321
 ```
 اگر این متغیر تعریف نشده یا خالی باشد، هیچ شناسه‌ای به‌صورت پیش‌فرض Sudo نیست. حتماً شناسه مالک خودتان را صریحاً تنظیم کنید. این مقدار را در بخش Variables تنظیم کن؛ نیازی به ثبت آن به‌عنوان Secret نیست.
 
