@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout full history
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
       - name: Delete the consolidated feature branch
@@ -22,10 +22,14 @@ jobs:
         run: |
           set -euo pipefail
           branch="mhdlabs/docs-deploy-roadmap"
-          git fetch origin "refs/heads/$branch:refs/remotes/origin/$branch"
-          if git merge-base --is-ancestor "origin/$branch" "origin/main"; then
-            gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$branch"
-            echo "Deleted $branch after confirming it is fully contained in main."
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            git fetch origin "refs/heads/$branch:refs/remotes/origin/$branch"
+            if git merge-base --is-ancestor "origin/$branch" "origin/main"; then
+              gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$branch"
+              echo "Deleted $branch after confirming it is fully contained in main."
+            else
+              echo "Branch is not fully merged; keeping it."
+            fi
           else
-            echo "Branch is not fully merged; keeping it."
+            echo "$branch is already absent; nothing to clean up."
           fi
