@@ -20,7 +20,7 @@ try {
   assert.equal(result.message_id, 42);
   assert.ok(captured.init.body instanceof FormData);
   assert.equal(captured.init.body.get("parse_mode"), "HTML");
-  assert.match(captured.init.body.get("caption"), /<tg-emoji emoji-id="5341715473882955310">/);
+  assert.equal(captured.init.body.get("caption"), "⚙️ تنظیمات");
   assert.ok(captured.init.body.get("document") instanceof Blob);
 } finally {
   globalThis.fetch = originalFetch;
