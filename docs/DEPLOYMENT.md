@@ -1,0 +1,37 @@
+# Deployment Guide
+
+## Cloudflare Worker
+
+The README deploy button opens Cloudflare's deployment flow for this repository. It does not create every external resource or configure Telegram automatically.
+
+Before the first production deployment:
+
+1. Create a Cloudflare account and authorize the deployment flow.
+2. Create a **new D1 database in your own Cloudflare account**:
+   `npx wrangler d1 create antilink-manager-db`
+3. Copy the generated database ID into the `database_id` field in `wrangler.toml`. Never reuse a database ID copied from another deployment.
+4. Apply the bootstrap schema:
+   `npx wrangler d1 execute antilink-manager-db --remote --file=./schema.sql`
+5. Configure the Worker secrets: `BOT_TOKEN`, `BOT_ID`, and `WEBHOOK_SECRET`.
+6. Configure `SUPERUSER_IDS` as a Worker variable. Set `DOWNLOADER_API_URL` and `DOWNLOADER_API_KEY` only when the optional downloader service is deployed.
+7. Deploy the Worker, then register its `/webhook` endpoint with Telegram using the same webhook secret.
+
+The GitHub Actions deployment workflow also deploys on pushes to `main`. It requires the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. A successful GitHub build is not proof that Telegram webhook registration or external services are configured.
+
+## Optional Docker downloader
+
+The current downloader is a separate FastAPI + yt-dlp service in `downloader/`. Its current implementation accepts TikTok URLs only and enforces a 45 MB limit. It is not yet a general-purpose media service or an MTProto uploader.
+
+For a Docker host, configure `DOWNLOAD_API_KEY` and run the compose service from `downloader/`. The current compose file binds port 8000 to localhost, which is appropriate for a local reverse-proxy setup but is not a ready-made Railway configuration.
+
+## Railway deployment (planned adaptation)
+
+Railway can host the downloader as a separate Docker service using `downloader/Dockerfile`. Before calling this production-ready, adapt the container to listen on Railway's injected `PORT`, expose a health check, and define explicit temporary-storage limits and cleanup. Configure the resulting public HTTPS service URL and API key as Worker secrets.
+
+Railway hosting, outbound bandwidth, storage, and usage may incur charges. Do not assume a permanently free or unlimited deployment.
+
+## Upload-size expectations
+
+The Worker, Telegram Bot API, MTProto account, container memory/disk, and hosting provider each have independent limits. MTProto is not a universal limit bypass. A dedicated MTProto client generally uploads as its authenticated Telegram user account, so the resulting message identity and permissions differ from a Bot API bot.
+
+If preserving the bot's identity is mandatory, evaluate Telegram's official local Bot API server as a separate option before choosing an MTProto user-account uploader.
