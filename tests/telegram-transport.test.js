@@ -15,7 +15,7 @@ try {
   const form = new FormData();
   form.set("chat_id", "123");
   form.set("document", new Blob(["hello"], { type: "text/plain" }), "test.txt");
-  form.set("caption", "🎛️ تنظیمات");
+  form.set("caption", "⚙️ تنظیمات");
   const result = await telegramRequest({ BOT_TOKEN: "test-token" }, "sendDocument", form);
   assert.equal(result.message_id, 42);
   assert.ok(captured.init.body instanceof FormData);
