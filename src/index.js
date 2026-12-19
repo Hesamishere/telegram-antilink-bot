@@ -684,10 +684,7 @@ async function sendHtmlDocument(env,chatId,html,fileName,caption) {
   form.set("chat_id",String(chatId));
   form.set("document",new Blob([html],{type:"text/html;charset=utf-8"}),fileName);
   if(caption) form.set("caption",caption);
-  const res=await fetch(API(env.BOT_TOKEN,"sendDocument"),{method:"POST",body:form});
-  const data=await res.json();
-  if(!data.ok) throw new Error(data.description||"ارسال فایل HTML ناموفق بود");
-  return data.result;
+  return telegramRequest(env,"sendDocument",form);
 }
 
 function messageTextAsHtml(message) {
@@ -3447,12 +3444,10 @@ async function downloadTikTok(env, chatId, messageId, sourceUrl) {
       message_id: messageId,
       allow_sending_without_reply: true
     }));
-    const sent = await fetch(API(env.BOT_TOKEN, "sendVideo"), { method: "POST", body: upload });
-    const result = await sent.json();
-    if (!result.ok) throw new Error(result.description || "ارسال ویدئو به تلگرام ناموفق بود.");
+    const result = await telegramRequest(env,"sendVideo",upload);
 
     try { await tg(env, "deleteMessage", { chat_id: chatId, message_id: progress.message_id }); } catch { /* Cleanup tolerates messages that are already missing or no longer deletable. */ }
-    return result.result;
+    return result;
   } catch (e) {
     console.log("yt-dlp downloader error", e?.message || String(e));
     try {
