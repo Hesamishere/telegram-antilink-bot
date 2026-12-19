@@ -48,15 +48,15 @@ async function clearState(env, userId) {
 // Returns the emoji if the text is exactly one ordinary emoji, otherwise null.
 function singleEmoji(text) {
   const value = String(text || "")
-    .replace(/[\\u200B\\u200C\\u2060\\uFEFF]/gu, "")
+    .replace(/[\u200B\u200C\u2060\uFEFF]/gu, "")
     .trim();
   if (!value) return null;
 
   // Remove presentation selectors for validation; they do not represent
   // an additional emoji. Keep ZWJ and skin-tone modifiers for compound emoji.
-  const normalized = value.replace(/[\\uFE0E\\uFE0F]/gu, "");
+  const normalized = value.replace(/[\uFE0E\uFE0F]/gu, "");
   const singleGraphemeEmoji =
-    /^(?:\\p{Extended_Pictographic}(?:\\p{Emoji_Modifier})?(?:\\u200D\\p{Extended_Pictographic}(?:\\p{Emoji_Modifier})?)*|\\p{Regional_Indicator}{2}|[0-9#*]\\u20E3)$/u;
+    /^(?:\p{Extended_Pictographic}(?:\p{Emoji_Modifier})?(?:\u200D\p{Extended_Pictographic}(?:\p{Emoji_Modifier})?)*|\p{Regional_Indicator}{2}|[0-9#*]\u20E3)$/u;
 
   if (SEGMENTER) {
     const parts = [...SEGMENTER.segment(value)].map((part) => part.segment);
