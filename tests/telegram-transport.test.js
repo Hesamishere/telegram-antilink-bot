@@ -19,7 +19,7 @@ try {
   const result = await telegramRequest({ BOT_TOKEN: "test-token" }, "sendDocument", form);
   assert.equal(result.message_id, 42);
   assert.ok(captured.init.body instanceof FormData);
-  assert.equal(captured.init.body.get("parse_mode"), "HTML");
+  assert.equal(captured.init.body.get("parse_mode"), null);
   assert.equal(captured.init.body.get("caption"), "⚙️ تنظیمات");
   assert.ok(captured.init.body.get("document") instanceof Blob);
 } finally {
