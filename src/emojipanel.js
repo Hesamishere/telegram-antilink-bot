@@ -6,26 +6,15 @@
 //      occurrence of the normal emoji in bot messages is sent as the premium one.
 //   4) the panel offers "register another" so the cycle can repeat.
 import {
-  applyCustomEmojiPayload, deleteCustomEmoji, ensureEmojiTable, listCustomEmoji,
+  deleteCustomEmoji, ensureEmojiTable, listCustomEmoji,
   loadCustomEmoji, normalizeEmoji, saveCustomEmoji,
 } from "./emoji.js";
+import { telegramRequest } from "./telegram.js";
 
-const API = (token, method) => `https://api.telegram.org/bot${token}/${method}`;
 const EMOJI_RE = /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator}{2}|[0-9#*]\uFE0F?\u20E3)/u;
 const SEGMENTER = typeof Intl !== "undefined" && Intl.Segmenter
   ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
-
-async function tg(env, method, payload = {}) {
-  payload = applyCustomEmojiPayload(method, payload);
-  const res = await fetch(API(env.BOT_TOKEN, method), {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  const data = await res.json();
-  if (!data.ok) throw new Error(data.description || `Telegram API error: ${method}`);
-  return data.result;
-}
+const tg = telegramRequest;
 
 function esc(value) {
   return String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
