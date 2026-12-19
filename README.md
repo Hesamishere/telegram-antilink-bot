@@ -1,5 +1,10 @@
 # AntiLink Manager — Cloudflare Workers
 
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/MHDLabs/telegram-antilink-bot)
+
+> قبل از Deploy، دیتابیس D1 و Secretهای حساب خودتان را طبق [راهنمای استقرار](docs/DEPLOYMENT.md) تنظیم کنید. دکمه، سرویس‌های خارجی و Webhook تلگرام را به‌تنهایی پیکربندی نمی‌کند.
+
+
 نسخه اولیه مهاجرت ربات مدیریت گروه از Python/long polling به Cloudflare Workers/Webhook.
 
 ## پیش‌نیازها
@@ -83,7 +88,7 @@ curl "https://api.telegram.org/bot<BOT_TOKEN>/setWebhook" \
 
 1. مخزن را روی VPS دریافت کنید و وارد پوشه شوید:
    ```bash
-   git clone https://github.com/Hesamishere/telegram-antilink-bot.git
+   git clone https://github.com/MHDLabs/telegram-antilink-bot.git
    cd telegram-antilink-bot/downloader
    ```
 2. یک کلید تصادفی طولانی بسازید و در فایل خصوصی `.env` قرار دهید:
@@ -157,3 +162,12 @@ curl "https://api.telegram.org/bot<BOT_TOKEN>/setWebhook" \
 - برنده با انتخاب تصادفی سمت Worker مشخص می‌شود؛ مرورگر فقط انیمیشن را نمایش می‌دهد.
 
 اعتبارسنجی `Telegram.WebApp.initData` در Worker انجام می‌شود. هیچ توکن رباتی داخل صفحه GitHub Pages قرار نمی‌گیرد.
+
+
+## مستندات و نقشه راه
+
+- [راهنمای استقرار Cloudflare و Railway](docs/DEPLOYMENT.md)
+- [نقشه راه تقسیم کار ایجنت‌ها](docs/AGENT-ROADMAP.md)
+- [طرح توسعه yt-dlp و سرویس MTProto](docs/MEDIA-PIPELINE.md)
+
+موارد مربوط به yt-dlp عمومی، صف دانلود، آپلود MTProto و میزبانی Railway در این مرحله **پیشنهاد و برنامه آینده** هستند؛ نسخه فعلی دانلودر فقط TikTok را می‌پذیرد و سقف ۴۵ مگابایت دارد.
