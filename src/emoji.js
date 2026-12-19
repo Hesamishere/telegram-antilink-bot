@@ -352,7 +352,7 @@ function cleanInlineKeyboardLabels(payload) {
   if (!Array.isArray(rows)) return payload;
   const map = registry();
   const clean = value => replaceUnmappedEmoji(String(value ?? ""), map)
-    .replace(/\\s{2,}/g, " ").trim();
+    .replace(/\s{2,}/g, " ").trim();
   return { ...payload, reply_markup: { ...payload.reply_markup,
     inline_keyboard: rows.map(row => row.map(button =>
       button && typeof button.text === "string" && !String(button.callback_data || "").startsWith("sudo:emoji")
