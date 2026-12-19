@@ -114,5 +114,5 @@ def download_video(payload: DownloadRequest, authorization: str | None = Header(
         raise
     except Exception as exc:
         shutil.rmtree(workdir, ignore_errors=True)
-        message = str(exc).replace("\n", " ")[:300]
-        raise HTTPException(status_code=502, detail=message or "Download failed")
+        logger.exception("yt-dlp download failed")
+        raise HTTPException(status_code=502, detail="Download failed; please retry later")
