@@ -16,7 +16,8 @@ const BUILTIN_EMOJI = Object.freeze({
 const VS16 = "\uFE0F";
 const CACHE_MS = 30000;
 export const EMOJI_PANEL_CALLBACK = "sudo:emoji";
-const EMOJI_PANEL_BUTTON = "💎 افزودن ایموجی پرمیوم";
+const EMOJI_PANEL_BUTTON = "➕ افزودن ایموجی پرمیوم";
+const EMOJI_MANAGE_BUTTON = "💎 مدیریت تمام ایموجی‌های ربات";
 
 let dynamicEmoji = {};
 let disabledEmoji = new Set();
@@ -162,12 +163,15 @@ function injectSudoPanelButton(payload) {
   if (!Array.isArray(rows)) return payload;
   const flat = rows.flat();
   if (!flat.some((button) => button?.callback_data === "sudo:stats")) return payload;
-  if (flat.some((button) => button?.callback_data === EMOJI_PANEL_CALLBACK)) return payload;
+  const hasAdd = flat.some((button) => button?.callback_data === EMOJI_PANEL_CALLBACK);
+  const hasManage = flat.some((button) => button?.callback_data === "sudo:emoji:managepage:0");
+  if (hasAdd && hasManage) return payload;
   const next = [];
   for (const row of rows) {
     next.push(row);
     if (Array.isArray(row) && row.some((button) => button?.callback_data === "sudo:stats")) {
-      next.push([{ text: EMOJI_PANEL_BUTTON, callback_data: EMOJI_PANEL_CALLBACK }]);
+      if (!hasManage) next.push([{ text: EMOJI_MANAGE_BUTTON, callback_data: "sudo:emoji:managepage:0" }]);
+      if (!hasAdd) next.push([{ text: EMOJI_PANEL_BUTTON, callback_data: EMOJI_PANEL_CALLBACK }]);
     }
   }
   return { ...payload, reply_markup: { ...payload.reply_markup, inline_keyboard: next } };
@@ -248,7 +252,7 @@ function colorizeInlineKeyboard(payload) {
     reply_markup: {
       ...payload.reply_markup,
       inline_keyboard: rows.map(row => row.map(button => {
-        if (!button || typeof button !== "object" || callbackOf(button).startsWith("sudo:emoji:pick:")) return button;
+        if (!button || typeof button !== "object" || callbackOf(button).startsWith("sudo:emoji")) return button;
         if (button.url) return button;
 
         const callback = callbackOf(button);
@@ -312,7 +316,7 @@ function cleanInlineKeyboardLabels(payload) {
     .replace(/\s{2,}/g, " ").trim();
   return { ...payload, reply_markup: { ...payload.reply_markup,
     inline_keyboard: rows.map(row => row.map(button =>
-      button && typeof button.text === "string" && !String(button.callback_data || "").startsWith("sudo:emoji:pick:") && !String(button.callback_data || "").startsWith("sudo:emoji:manage:")
+      button && typeof button.text === "string" && !String(button.callback_data || "").startsWith("sudo:emoji")
         ? { ...button, text: (String(button.callback_data || "") === "p:game:casino" || /اسلات/u.test(button.text)) ? "اسلات" : (clean(button.text) || "انتخاب") } : button
     ))
   }};
