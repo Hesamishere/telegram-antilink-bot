@@ -31,7 +31,7 @@ function panelTileMarkup(markup) {
   let rowWidth=0;
   for(const button of buttons) {
     const width=labelWidth(button);
-    if(row.length && (row.length>=2 || rowWidth+width+2>30)) {
+    if(row.length && (row.length>=2 || rowWidth+width+2>42)) {
       tiled.push(row);
       row=[];
       rowWidth=0;
