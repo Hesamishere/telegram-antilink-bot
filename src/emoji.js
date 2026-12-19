@@ -38,7 +38,24 @@ export function normalizeEmoji(value) {
 }
 
 function registry() {
-  return { ...BUILTIN_EMOJI, ...dynamicEmoji };
+  const map = { ...BUILTIN_EMOJI, ...dynamicEmoji };
+  // Retire the broken control-knobs emoji even if an old D1 entry still exists.
+  delete map["🎛"];
+  return map;
+}
+
+function replaceLegacyControlEmoji(payload) {
+  const replace = value => typeof value === "string" ? value.replaceAll("🎛️", "⚙️").replaceAll("🎛", "⚙️") : value;
+  const next = { ...payload };
+  for (const field of ["text", "caption"]) next[field] = replace(next[field]);
+  if (Array.isArray(next.entities) && typeof payload.text === "string" && payload.text !== next.text) delete next.entities;
+  if (Array.isArray(next.caption_entities) && typeof payload.caption === "string" && payload.caption !== next.caption) delete next.caption_entities;
+  if (next.reply_markup?.inline_keyboard) {
+    next.reply_markup = { ...next.reply_markup, inline_keyboard: next.reply_markup.inline_keyboard.map(row => row.map(button =>
+      button && typeof button.text === "string" ? { ...button, text: replace(button.text) } : button
+    )) };
+  }
+  return next;
 }
 
 function registryPattern(map) {
@@ -374,6 +391,7 @@ function addCustomEmojiEntities(text, entities, map) {
 
 export function applyCustomEmojiPayload(method, payload = {}) {
   if (!payload || typeof payload !== "object") return payload;
+  payload = replaceLegacyControlEmoji(payload);
   payload = injectSudoPanelButton(payload);
   payload = colorizeInlineKeyboard(payload);
   payload = cleanInlineKeyboardLabels(payload);
