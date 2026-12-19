@@ -15,13 +15,36 @@ const API = (token, method) => `https://api.telegram.org/bot${token}/${method}`;
 
 function panelTileMarkup(markup) {
   if (!markup?.inline_keyboard?.length) return markup;
-  const rows=markup.inline_keyboard;
-  const buttons=rows.flat();
+  const buttons=markup.inline_keyboard.flat();
   const panelPrefixes=["p:","nsfw:","media:","l:","ar:"];
   const panelButtons=buttons.filter(button=>typeof button?.callback_data==="string"&&panelPrefixes.some(prefix=>button.callback_data.startsWith(prefix)));
   if (!panelButtons.length || panelButtons.length!==buttons.length) return markup;
+
+  // Telegram sizes inline buttons by their labels. Keep short choices paired,
+  // but give long labels a full-width row instead of squeezing them together.
+  const labelWidth=button=>Array.from(String(button?.text||"")).reduce((width,char)=>{
+    const code=char.codePointAt(0);
+    return width+(code>0xFFFF||(code>=0x2600&&code<=0x27BF)?2:1);
+  },0);
   const tiled=[];
-  for(let i=0;i<buttons.length;i+=2) tiled.push(buttons.slice(i,i+2));
+  let row=[];
+  let rowWidth=0;
+  for(const button of buttons) {
+    const width=labelWidth(button);
+    if(row.length && (row.length>=2 || rowWidth+width+2>30)) {
+      tiled.push(row);
+      row=[];
+      rowWidth=0;
+    }
+    row.push(button);
+    rowWidth+=width;
+    if(width>28) {
+      tiled.push(row);
+      row=[];
+      rowWidth=0;
+    }
+  }
+  if(row.length) tiled.push(row);
   return {...markup,inline_keyboard:tiled};
 }
 
