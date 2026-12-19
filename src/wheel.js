@@ -1,18 +1,6 @@
 import { cancelPreviousGames } from "./game-manager.js";
-import { applyCustomEmojiPayload } from "./emoji.js";
-const BOT_API = (token, method) => `https://api.telegram.org/bot${token}/${method}`;
-
-async function telegram(env, method, payload = {}) {
-  payload = applyCustomEmojiPayload(method, payload);
-  const response = await fetch(BOT_API(env.BOT_TOKEN, method), {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(payload)
-  });
-  const result = await response.json();
-  if (!result.ok) throw new Error(result.description || "Telegram API error");
-  return result.result;
-}
+import { telegramRequest } from "./telegram.js";
+const telegram = telegramRequest;
 
 async function ensureWheelTable(env) {
   await env.DB.prepare(`
