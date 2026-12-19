@@ -408,9 +408,30 @@ function addCustomEmojiEntities(text, entities, map) {
   return result.sort((a, b) => a.offset - b.offset);
 }
 
+function normalizePanelFooter(payload) {
+  const rows = payload?.reply_markup?.inline_keyboard;
+  if (!Array.isArray(rows)) return payload;
+  const flat = rows.flat();
+  const callbacks = flat.map(button => String(button?.callback_data || ""));
+  if (!callbacks.some(callback => callback.startsWith("p:"))) return payload;
+
+  // The main dashboard has many folder buttons and only needs the close row.
+  const isDashboard = callbacks.filter(callback => callback.startsWith("p:folder:")).length >= 5;
+  const kept = rows.map(row => row.filter(button => {
+    const callback = String(button?.callback_data || "");
+    return callback !== "p:home" && callback !== "p:close";
+  })).filter(row => row.length);
+
+  if (!isDashboard) kept.push([{ text: "⬅️ بازگشت به داشبورد", callback_data: "p:home" }]);
+  kept.push([{ text: "✖️ بستن پنل", callback_data: "p:close", style: "danger" }]);
+
+  return { ...payload, reply_markup: { ...payload.reply_markup, inline_keyboard: kept } };
+}
+
 export function applyCustomEmojiPayload(method, payload = {}) {
   if (!payload || typeof payload !== "object") return payload;
   payload = replaceLegacyControlEmoji(payload);
+  payload = normalizePanelFooter(payload);
   payload = colorizeInlineKeyboard(payload);
   payload = cleanInlineKeyboardLabels(payload);
   if (method === "answerCallbackQuery" && typeof payload.text === "string") {
