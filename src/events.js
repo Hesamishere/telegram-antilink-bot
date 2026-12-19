@@ -1,13 +1,7 @@
-import { applyCustomEmojiPayload } from "./emoji.js";
+import { telegramRequest } from "./telegram.js";
 import { isSuperuser } from "./config.js";
-const API = (token, method) => `https://api.telegram.org/bot${token}/${method}`;
-async function tg(env, method, payload = {}) {
-  payload = applyCustomEmojiPayload(method, payload);
-  const res = await fetch(API(env.BOT_TOKEN, method), {method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload)});
-  const data = await res.json();
-  if (!data.ok) throw new Error(data.description || `Telegram API error: ${method}`);
-  return data.result;
-}
+const tg = telegramRequest;
+
 const TZ = env => env.TIMEZONE || "Asia/Tehran";
 const localParts = (date, zone) => Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:zone,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(date).map(p=>[p.type,p.value]));
 const dateKey = (y,m,d) => `${y}-${m}-${d}`;
