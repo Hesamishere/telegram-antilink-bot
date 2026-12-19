@@ -4,7 +4,7 @@ export function safeJson(value, fallback = null) {
   try { return JSON.parse(value); } catch { return fallback; }
 }
 
-const DEFAULT_SUPERUSER_IDS = ["6560363545"];
+const DEFAULT_SUPERUSER_IDS = [];
 
 // The Worker environment is the single source of truth for sudo IDs.
 export function isSuperuser(userId, env) {
