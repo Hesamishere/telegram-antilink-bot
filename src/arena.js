@@ -1,16 +1,7 @@
 import { cancelPreviousGames } from "./game-manager.js";
-import { applyCustomEmojiPayload } from "./emoji.js";
-const BOT_API = (token, method) => `https://api.telegram.org/bot${token}/${method}`;
+import { telegramRequest } from "./telegram.js";
+const tg = telegramRequest;
 
-async function tg(env, method, payload = {}) {
-  payload = applyCustomEmojiPayload(method, payload);
-  const response = await fetch(BOT_API(env.BOT_TOKEN, method), {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload)
-  });
-  const result = await response.json();
-  if (!result.ok) throw new Error(result.description || "Telegram API error");
-  return result.result;
-}
 function esc(s) { return String(s ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;"); }
 function b64url(s) { const bytes=new TextEncoder().encode(s);let binary="";for(const b of bytes)binary+=String.fromCharCode(b);return btoa(binary).replaceAll("+","-").replaceAll("/","_").replace(/=+$/g,""); }
 async function launchLink(env,id,origin) {
