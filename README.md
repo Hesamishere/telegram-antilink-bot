@@ -169,6 +169,7 @@ curl "https://api.telegram.org/bot<BOT_TOKEN>/setWebhook" \
 ## مستندات و نقشه راه
 
 - [راهنمای استقرار Cloudflare و Railway](docs/DEPLOYMENT.md)
+- [سیاست شاخه‌ها و ادغام](docs/BRANCHING.md)
 - [نقشه راه تقسیم کار ایجنت‌ها](docs/AGENT-ROADMAP.md)
 - [طرح توسعه yt-dlp و سرویس MTProto](docs/MEDIA-PIPELINE.md)
 
