@@ -11,7 +11,6 @@ import { handleArenaApi, createArenaSession, createChannelArenaSession } from ".
 import { startDiceGame, startDiceChannelGame, handleDiceCallback, handleDiceMessage } from "./dice.js";
 import { startSumDiceGame, startSumDiceChannelGame, handleSumDiceMessage, handleSumDiceCallback } from "./sumdice.js";
 // Arena and Spin creation commands are restricted to group admins.
-const API = (token, method) => `https://api.telegram.org/bot${token}/${method}`;
 
 function panelTileMarkup(markup) {
   if (!markup?.inline_keyboard?.length) return markup;
