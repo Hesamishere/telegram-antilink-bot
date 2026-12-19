@@ -17,7 +17,9 @@ function preparePayload(method, payload) {
     }
     const prepared = applyCustomEmojiPayload(method, plain);
     const form = new FormData();
+    const seen = new Set();
     for (const [key, value] of entries) {
+      seen.add(key);
       if (typeof value !== "string") {
         form.append(key, value);
       } else if (Object.hasOwn(prepared, key)) {
@@ -26,6 +28,10 @@ function preparePayload(method, payload) {
       } else {
         form.append(key, value);
       }
+    }
+    for (const [key, value] of Object.entries(prepared)) {
+      if (seen.has(key) || value == null) continue;
+      form.append(key, JSON_FIELDS.has(key) && typeof value !== "string" ? JSON.stringify(value) : String(value));
     }
     return { body: form };
   }
