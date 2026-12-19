@@ -19,6 +19,7 @@ export const EMOJI_PANEL_CALLBACK = "sudo:emoji";
 const EMOJI_PANEL_BUTTON = "💎 افزودن ایموجی پرمیوم";
 
 let dynamicEmoji = {};
+let disabledEmoji = new Set();
 let loadedAt = 0;
 let tableReady = false;
 let patternCache = { key: "", pattern: null };
@@ -41,6 +42,7 @@ function registry() {
   const map = { ...BUILTIN_EMOJI, ...dynamicEmoji };
   // Retire the broken control-knobs emoji even if an old D1 entry still exists.
   delete map["🎛"];
+  for (const glyph of disabledEmoji) delete map[glyph];
   return map;
 }
 
@@ -78,6 +80,7 @@ export async function ensureEmojiTable(env) {
     "id INTEGER PRIMARY KEY AUTOINCREMENT, fallback TEXT NOT NULL UNIQUE, " +
     "emoji_id TEXT NOT NULL, created_by TEXT, created_at INTEGER NOT NULL)"
   ).run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS premium_emoji_disabled (fallback TEXT PRIMARY KEY, created_by TEXT, created_at INTEGER NOT NULL)").run();
   tableReady = true;
 }
 
@@ -88,6 +91,8 @@ export async function loadCustomEmoji(env, { force = false } = {}) {
   try {
     await ensureEmojiTable(env);
     const rows = await env.DB.prepare("SELECT fallback, emoji_id FROM premium_emojis").all();
+    const disabledRows = await env.DB.prepare("SELECT fallback FROM premium_emoji_disabled").all();
+    disabledEmoji = new Set((disabledRows.results || []).map(row => normalizeEmoji(row.fallback)));
     const next = {};
     for (const row of rows.results || []) {
       const fallback = normalizeEmoji(row.fallback);
@@ -113,6 +118,7 @@ export async function listCustomEmoji(env, limit = 30) {
 
 export async function saveCustomEmoji(env, fallback, emojiId, userId) {
   await ensureEmojiTable(env);
+  await env.DB.prepare("DELETE FROM premium_emoji_disabled WHERE fallback=?").bind(normalizeEmoji(fallback)).run();
   await env.DB.prepare(
     "INSERT INTO premium_emojis(fallback, emoji_id, created_by, created_at) VALUES(?,?,?,?) " +
     "ON CONFLICT(fallback) DO UPDATE SET emoji_id=excluded.emoji_id, created_by=excluded.created_by, created_at=excluded.created_at"
@@ -123,6 +129,15 @@ export async function saveCustomEmoji(env, fallback, emojiId, userId) {
 export async function deleteCustomEmoji(env, id) {
   await ensureEmojiTable(env);
   await env.DB.prepare("DELETE FROM premium_emojis WHERE id=?").bind(Number(id)).run();
+  await loadCustomEmoji(env, { force: true });
+}
+
+export async function resetCustomEmoji(env, fallback, userId) {
+  await ensureEmojiTable(env);
+  const glyph = normalizeEmoji(fallback);
+  await env.DB.prepare("DELETE FROM premium_emojis WHERE fallback=?").bind(glyph).run();
+  await env.DB.prepare("INSERT INTO premium_emoji_disabled(fallback,created_by,created_at) VALUES(?,?,?) ON CONFLICT(fallback) DO UPDATE SET created_by=excluded.created_by,created_at=excluded.created_at")
+    .bind(glyph, String(userId ?? ""), Math.floor(Date.now()/1000)).run();
   await loadCustomEmoji(env, { force: true });
 }
 
@@ -297,7 +312,7 @@ function cleanInlineKeyboardLabels(payload) {
     .replace(/\s{2,}/g, " ").trim();
   return { ...payload, reply_markup: { ...payload.reply_markup,
     inline_keyboard: rows.map(row => row.map(button =>
-      button && typeof button.text === "string" && !String(button.callback_data || "").startsWith("sudo:emoji:pick:")
+      button && typeof button.text === "string" && !String(button.callback_data || "").startsWith("sudo:emoji:pick:") && !String(button.callback_data || "").startsWith("sudo:emoji:manage:")
         ? { ...button, text: (String(button.callback_data || "") === "p:game:casino" || /اسلات/u.test(button.text)) ? "اسلات" : (clean(button.text) || "انتخاب") } : button
     ))
   }};
@@ -441,10 +456,14 @@ export function applyCustomEmojiPayload(method, payload = {}) {
 
 // Read-only snapshot for channel-post custom emoji conversion.
 export function getCustomEmojiRegistry() {
-  return { ...BUILTIN_EMOJI, ...dynamicEmoji };
+  return registry();
+}
+
+export function listKnownEmojiGlyphs() {
+  return [...new Set([...COMMON_EMOJI, ...Object.keys(BUILTIN_EMOJI), ...Object.keys(dynamicEmoji)])].sort((a,b)=>a.localeCompare(b));
 }
 
 // Database-only mappings, excluding the built-in hard-coded game emoji.
 export function getDatabaseCustomEmojiRegistry() {
-  return { ...dynamicEmoji };
+  return Object.fromEntries(Object.entries(dynamicEmoji).filter(([glyph]) => !disabledEmoji.has(glyph)));
 }
