@@ -353,6 +353,26 @@ function applyRtlToPayload(payload) {
   return next;
 }
 
+function addCustomEmojiEntities(text, entities, map) {
+  const pattern = registryPattern(map);
+  if (!pattern || typeof text !== "string") return entities || [];
+  const result = [...(entities || [])];
+  const occupied = result.filter(entity => Number.isInteger(entity.offset) && Number.isInteger(entity.length))
+    .map(entity => [entity.offset, entity.offset + entity.length]);
+  pattern.lastIndex = 0;
+  for (const match of text.matchAll(pattern)) {
+    const glyph = match[1];
+    const offset = match.index;
+    const length = match[0].length; // Telegram entity offsets use UTF-16 code units.
+    if (occupied.some(([start, end]) => offset < end && offset + length > start)) continue;
+    const id = map[normalizeEmoji(glyph)];
+    if (!id) continue;
+    result.push({ type: "custom_emoji", offset, length, custom_emoji_id: String(id) });
+    occupied.push([offset, offset + length]);
+  }
+  return result.sort((a, b) => a.offset - b.offset);
+}
+
 export function applyCustomEmojiPayload(method, payload = {}) {
   if (!payload || typeof payload !== "object") return payload;
   payload = injectSudoPanelButton(payload);
@@ -371,9 +391,22 @@ export function applyCustomEmojiPayload(method, payload = {}) {
   // Callback popups are plain Bot API text: never convert them to HTML/custom emoji.
   if (method === "answerCallbackQuery") return applyRtlToPayload(payload);
   payload = applyRtlToPayload(payload);
-  if (payload.entities || payload.caption_entities) return payload;
-  if (payload.parse_mode && payload.parse_mode !== "HTML") return payload;
   const map = registry();
+  if (payload.entities || payload.caption_entities) {
+    if (!payload.parse_mode || payload.parse_mode === "HTML") {
+      if (typeof payload.text === "string") {
+        payload.entities = addCustomEmojiEntities(payload.text, payload.entities, map);
+      }
+      if (typeof payload.caption === "string") {
+        payload.caption_entities = addCustomEmojiEntities(payload.caption, payload.caption_entities, map);
+      }
+      if (payload.parse_mode === "HTML") {
+        delete payload.parse_mode;
+      }
+    }
+    return payload;
+  }
+  if (payload.parse_mode && payload.parse_mode !== "HTML") return payload;
   const pattern = registryPattern(map);
   if (!pattern) return payload;
 
