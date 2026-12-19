@@ -250,7 +250,15 @@ function premiumButtonIcon(button, kind, map) {
   const candidates = [...glyphs, ...(choices[kind] || choices.generic)];
   for (const glyph of candidates) {
     const id = map[normalizeEmoji(glyph)];
-    if (id) return { ...button, icon_custom_emoji_id: String(id) };
+    if (!id) continue;
+
+    // Telegram renders icon_custom_emoji_id in a dedicated slot before the
+    // label. Remove the matching ordinary emoji from the label to avoid
+    // showing the same icon twice (or leaving the standard emoji visible).
+    const text = typeof button?.text === "string" && glyphs.includes(glyph)
+      ? button.text.replace(glyph, "").replace(/\\s{2,}/g, " ").trim()
+      : button.text;
+    return { ...button, ...(typeof text === "string" ? { text } : {}), icon_custom_emoji_id: String(id) };
   }
   return button;
 }
