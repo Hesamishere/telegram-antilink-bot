@@ -69,13 +69,13 @@ function fallbackPackedEmoji(glyph) {
   if (/[🍎🍇🍋🍕🍔🍟🍰☕🥤]/u.test(value)) return "🎉";
   if (/[🌙☀🌧❄🌈🌸🌹🌿🌳]/u.test(value)) return "✨";
   if (/[➡⬅⬆⬇↩↪]/u.test(value)) return "➡";
-  if (/[\\u{1F600}-\\u{1F64F}]/u.test(value)) return "🙂";
+  if (/[\u{1F600}-\u{1F64F}]/u.test(value)) return "🙂";
   return "✨";
 }
 
 function replaceUnmappedEmoji(value, map = registry()) {
   return String(value ?? "").replace(
-    /(?:\\p{Extended_Pictographic}(?:\\uFE0F|\\uFE0E)?(?:\\u200D\\p{Extended_Pictographic}(?:\\uFE0F|\\uFE0E)?)*)|(?:\\p{Regional_Indicator}{2})|(?:[0-9#*]\\uFE0F?\\u20E3)/gu,
+    /(?:\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?)*)|(?:\p{Regional_Indicator}{2})|(?:[0-9#*]\uFE0F?\u20E3)/gu,
     glyph => map[normalizeEmoji(glyph)] ? glyph : fallbackPackedEmoji(glyph)
   );
 }
