@@ -1563,7 +1563,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     const action=data.slice(5), chatId=q.message?.chat?.id;
     await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
     if(!chatId) return true;
-    if(action==="admin") { if(!isSuperuser(q.from.id)) return send(env,chatId,"این بخش فقط برای سودوی ربات فعال است."); return tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🛠 <b>پنل مدیریت آنتی‌لینک</b>\n\nیکی از بخش‌های مدیریتی را انتخاب کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"💎 مدیریت تمام ایموجی‌های ربات",callback_data:"sudo:emoji:managepage:0"}],[{text:"➕ افزودن ایموجی پرمیوم",callback_data:"sudo:emoji"}],...privateMenuKeyboard(q.from.id).inline_keyboard]}}); }
+    if(action==="admin") { if(!isSuperuser(q.from.id)) return send(env,chatId,"این بخش فقط برای سودوی ربات فعال است."); return tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🛠 <b>پنل مدیریت آنتی‌لینک</b>\n\nیکی از بخش‌های مدیریتی را انتخاب کن.",parse_mode:"HTML",reply_markup:privateMenuKeyboard(q.from.id)}); }
     if(action==="home") return tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🏠 <b>منوی اصلی آنتی‌لینک</b>\n\nیکی از امکانات را انتخاب کن.",parse_mode:"HTML",reply_markup:privateMenuKeyboard(q.from.id)});
     if(action==="managegroups")return tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🛠 <b>مدیریت گروه‌ها</b>\n\nگروهی را انتخاب کن که در آن ادمین هستی.",parse_mode:"HTML",reply_markup:{inline_keyboard:await manageGroupsKeyboard(env,q.from.id)}});
     if(action==="help")return tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:fullHelpText(),parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"🛠 مدیریت گروه‌ها",callback_data:"menu:managegroups"}],[{text:"⬅️ بازگشت",callback_data:"menu:home"}]]}});
@@ -3993,7 +3993,7 @@ async function welcome(env,msg) {
     if(cfg.welcome_photo) await tg(env,"sendPhoto",{chat_id:msg.chat.id,photo:cfg.welcome_photo,caption:text.slice(0,1024),...extra}); else await send(env,msg.chat.id,text,extra);
   }
 }
-function privateMenuKeyboard(userId,botUsername=null){const rows=[[{text:"📖 راهنمای کامل ربات",callback_data:"menu:help"}],[{text:"🛠 مدیریت گروه‌ها",callback_data:"menu:managegroups"}]];if(botUsername)rows.push([{text:"🟣 افزودن ربات به گروه",url:"https://t.me/"+botUsername+"?startgroup=true",style:"primary"}]);if(isSuperuser(userId))rows.push([{text:"🛠 پنل مدیریت ربات",callback_data:"menu:admin"}],[{text:"👥 فهرست گروه‌های شناخته‌شده",callback_data:"menu:groups"},{text:"📢 انتشار پست",callback_data:"menu:post"}],[{text:"📊 داشبورد مصرف و آمار",callback_data:"sudo:stats"}]);return{inline_keyboard:rows};}
+function privateMenuKeyboard(userId,botUsername=null){const rows=[[{text:"📖 راهنمای کامل ربات",callback_data:"menu:help"}],[{text:"🛠 مدیریت گروه‌ها",callback_data:"menu:managegroups"}]];if(botUsername)rows.push([{text:"🟣 افزودن ربات به گروه",url:"https://t.me/"+botUsername+"?startgroup=true",style:"primary"}]);if(isSuperuser(userId))rows.push([{text:"👥 فهرست گروه‌های شناخته‌شده",callback_data:"menu:groups"},{text:"📢 انتشار پست",callback_data:"menu:post"}],[{text:"📊 داشبورد مصرف و آمار",callback_data:"sudo:stats"}],);return{inline_keyboard:rows};}
 const REQUIRED_CHANNEL_ID = "-1003208880881";
 
 async function isRequiredChannelMember(env,userId) {
@@ -4354,16 +4354,6 @@ async function processUpdate(env,ctx,update,webhookUrl) {
     if (isSuperuser(msg.from.id) && await handleEmojiPanelMessage(env, msg, true)) return;
     if(await handleEventMessage(env,msg)) return;
     const privateCommand=commandOf(msg.text||"");
-    if(privateCommand?.name==="emojipanel") {
-      if(!isSuperuser(msg.from.id)) return send(env,msg.chat.id,"⛔ این دستور فقط برای Sudo فعال است.");
-      return send(env,msg.chat.id,"💎 پنل مدیریت ایموجی‌های ربات",{
-        reply_markup:{inline_keyboard:[
-          [{text:"💎 مدیریت ایموجی‌های ربات",callback_data:"sudo:emoji:managepage:0"}],
-          [{text:"➕ افزودن ایموجی پرمیوم",callback_data:"sudo:emoji"}],
-          [{text:"⬅️ پنل مدیریت ربات",callback_data:"menu:admin"}]
-        ]}
-      });
-    }
     if(privateCommand && await handleEventCommand(env,msg,privateCommand)) return;
     if(privateCommand && ["dump","size"].includes(privateCommand.name)) {
       if(!isSuperuser(msg.from.id)) return send(env,msg.chat.id,"⛔ این دستور فقط برای Sudo فعال است.");
