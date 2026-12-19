@@ -90,7 +90,7 @@ curl "https://api.telegram.org/bot<BOT_TOKEN>/setWebhook" \
 
 1. مخزن را روی VPS دریافت کنید و وارد پوشه شوید:
    ```bash
-   git clone https://github.com/MHDLabs/telegram-antilink-bot.git
+   git clone https://github.com/Hesamishere/telegram-antilink-bot.git
    cd telegram-antilink-bot/downloader
    ```
 2. یک کلید تصادفی طولانی بسازید و در فایل خصوصی `.env` قرار دهید:
