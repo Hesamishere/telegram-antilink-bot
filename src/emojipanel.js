@@ -120,9 +120,10 @@ async function showEmojiDetail(env,chatId,messageId,glyph) {
     ]}});
 }
 async function showMissing(env,chatId,messageId,page=0) {
-  const registered=new Set((await listCustomEmoji(env,500)).map(row=>normalizeEmoji(row.fallback)));
-  for (const builtin of ["♟","🎰","🎯","7⃣"]) registered.add(normalizeEmoji(builtin));
-  const missing=[...new Set(BOT_EMOJI_CANDIDATES.map(normalizeEmoji))].filter(glyph=>!registered.has(glyph));
+  await loadCustomEmoji(env,{force:true});
+  const registered=new Set(Object.keys(getCustomEmojiRegistry()).map(normalizeEmoji));
+  const missing=[...new Set(listKnownEmojiGlyphs().map(normalizeEmoji))]
+    .filter(glyph=>glyph && !registered.has(glyph));
   const pages=Math.max(1,Math.ceil(missing.length/MISSING_PAGE_SIZE));
   const current=Math.max(0,Math.min(pages-1,Number(page)||0));
   const slice=missing.slice(current*MISSING_PAGE_SIZE,(current+1)*MISSING_PAGE_SIZE);
