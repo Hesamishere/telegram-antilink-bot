@@ -204,11 +204,10 @@ function premiumButtonIcon(button, kind, map) {
     stats: ["📊", "📈"],
     generic: [],
   };
+  const candidates = [...(choices[kind] || choices.generic)];
   const label = String(button?.text || "");
   const glyphs = label.match(/(?:\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?)*)|(?:\p{Regional_Indicator}{2})|(?:[0-9#*]\uFE0F?\u20E3)/gu) || [];
-  // Prefer the emoji explicitly present in the button label; category defaults
-  // (such as the folder icon) are only fallbacks for labels without an emoji.
-  const candidates = [...glyphs, ...(choices[kind] || choices.generic)];
+  candidates.push(...glyphs);
   for (const glyph of candidates) {
     const id = map[normalizeEmoji(glyph)];
     if (id) return { ...button, icon_custom_emoji_id: String(id) };
@@ -414,6 +413,7 @@ export function applyCustomEmojiPayload(method, payload = {}) {
   payload = replaceLegacyControlEmoji(payload);
   payload = injectSudoPanelButton(payload);
   payload = colorizeInlineKeyboard(payload);
+  payload = cleanInlineKeyboardLabels(payload);
   if (method === "answerCallbackQuery" && typeof payload.text === "string") {
     const text = payload.text.trim();
     if (text && !/^[✅⚠️🔒🎉⏳🔕🗑️🚫⚡🏁]/u.test(text)) {
