@@ -161,7 +161,7 @@ export class ArenaRoom {
     const claim=await this.env.DB.prepare("UPDATE arena_sessions SET winner_notified=-1 WHERE id=? AND status='finished' AND winner_notified=0").bind(row.id).run();
     if(!claim.meta||claim.meta.changes!==1)return;
     try{
-      const sent=await telegramRequest(this.env,"sendMessage",{chat_id:row.chat_id,text:"🏆 برنده Arena!\\n\\n🎉 "+name+" برنده این دور شد!\\n\\n🏟️ پخش زنده بازی به پایان رسید."});
+      const sent=await telegramRequest(this.env,"sendMessage",{chat_id:row.chat_id,text:"🏆 برنده Arena!\n\n🎉 "+name+" برنده این دور شد!\n\n🏟️ پخش زنده بازی به پایان رسید."});
       await telegramRequest(this.env,"pinChatMessage",{chat_id:row.chat_id,message_id:sent.message_id,disable_notification:true}).catch(()=>{});
       await this.env.DB.prepare("UPDATE arena_sessions SET winner_notified=1 WHERE id=?").bind(row.id).run();
     }catch(e){await this.env.DB.prepare("UPDATE arena_sessions SET winner_notified=0 WHERE id=? AND winner_notified=-1").bind(row.id).run();console.log("Arena notify failed",e?.message||String(e));}
