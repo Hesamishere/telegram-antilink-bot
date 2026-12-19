@@ -837,8 +837,7 @@ function panelKeyboard(cfg, section=null, feature=null, isSudo=false) {
     [{text:"🛡️ محافظت و امنیت",callback_data:"p:folder:security"},{text:"💬 مدیریت پیام‌ها",callback_data:"p:folder:messages"}],
     [{text:"👤 مدیریت اعضا",callback_data:"p:folder:members"},{text:"🚪 ورود و عضویت",callback_data:"p:folder:join"}],
     [{text:"🧠 بررسی هوشمند مدیا",callback_data:"p:folder:smart"},{text:"📊 گزارش و آمار",callback_data:"p:folder:reports"}],
-    [{text:"🧰 ابزارهای مدیریتی",callback_data:"p:folder:tools"}],
-    [{text:"🎮 بازی‌ها و سرگرمی",callback_data:"p:folder:games"}],
+    [{text:"🧰 ابزارهای مدیریتی",callback_data:"p:folder:tools"},{text:"🎮 بازی‌ها و سرگرمی",callback_data:"p:folder:games"}],
     [{text:"✖️ بستن پنل",callback_data:"p:close",style:"danger"}]
   ];
   return {inline_keyboard:rows};
