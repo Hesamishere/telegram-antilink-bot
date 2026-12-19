@@ -93,3 +93,25 @@ const rtlEntities = applyCustomEmojiPayload("sendMessage", {
 });
 assert.equal(rtlEntities.entities[0].offset, 4);
 assert.ok(rtlEntities.text.startsWith(rtlMark));
+
+
+const entityPayload = applyCustomEmojiPayload("sendMessage", {
+  text: "تنظیمات 🎛️ حذف خودکار",
+  entities: [{ type: "bold", offset: 0, length: 8 }]
+});
+const controlOffset = entityPayload.text.indexOf("🎛️");
+const controlEntity = entityPayload.entities.find(entity =>
+  entity.type === "custom_emoji" && entity.custom_emoji_id === "5341715473882955310"
+);
+assert.ok(controlEntity, "registered custom emoji should be added alongside existing entities");
+assert.equal(controlEntity.offset, controlOffset);
+assert.equal(controlEntity.length, "🎛️".length);
+assert.equal(entityPayload.entities.some(entity => entity.type === "bold"), true);
+
+const captionEntityPayload = applyCustomEmojiPayload("sendPhoto", {
+  caption: "تنظیمات 🎛️",
+  caption_entities: [{ type: "italic", offset: 0, length: 8 }]
+});
+assert.ok(captionEntityPayload.caption_entities.some(entity =>
+  entity.type === "custom_emoji" && entity.custom_emoji_id === "5341715473882955310"
+), "caption custom emoji should be preserved alongside caption entities");
