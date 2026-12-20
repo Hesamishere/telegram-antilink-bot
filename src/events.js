@@ -5,6 +5,7 @@ const tg = telegramRequest;
 const TZ = env => env.TIMEZONE || "Asia/Tehran";
 const localParts = (date, zone) => Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:zone,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(date).map(p=>[p.type,p.value]));
 const dateKey = (y,m,d) => `${y}-${m}-${d}`;
+export const escapeEventHtml = value => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll("\"", "&quot;");
 const dayNumber = value => Math.floor(Date.parse(value+"T00:00:00Z")/86400000);
 const normalizeDigits = s => String(s||"").replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d));
 async function ensureEventTables(env) {
@@ -23,7 +24,7 @@ async function showPanel(env,chatId,messageId=null) {
   const lines=["📅 <b>مرکز مدیریت روزشمار</b>","","📣 کانال مقصد: "+(channel||"تنظیم نشده"),"🕘 ساعت اعلان: ۰۰:۰۰ · "+TZ(env),"📌 تعداد ایونت‌ها: "+events.length,"","<b>ایونت‌های آینده</b>"];
   const upcoming=events.filter(e=>daysLeft(e.event_date,today)>=0);
   if(!upcoming.length) lines.push("📭 فعلاً رویداد آینده‌ای ثبت نشده است.");
-  for(const e of upcoming.slice(0,8)) lines.push("",`• <b>${e.title}</b>\n  ${e.event_date} · ${e.event_time} · ${daysLeft(e.event_date,today)} روز مانده`);
+  for(const e of upcoming.slice(0,8)) lines.push("",`• <b>${escapeEventHtml(e.title)}</b>\n  ${e.event_date} · ${e.event_time} · ${daysLeft(e.event_date,today)} روز مانده`);
   if(events.length>8) lines.push("",`📚 و ${events.length-8} رویداد دیگر…`);
   const keyboard=[
     [{text:"➕ ثبت ایونت",callback_data:"ev:add"},{text:"📋 فهرست ایونت‌ها",callback_data:"ev:list"}],
