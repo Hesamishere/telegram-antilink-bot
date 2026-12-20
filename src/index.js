@@ -537,7 +537,7 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS bot_users (user_id TEXT PRIMARY KEY, first_name TEXT, username TEXT, first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS bot_admins (user_id TEXT PRIMARY KEY, granted_by TEXT NOT NULL, granted_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS referral_events_referrer ON referral_events(referrer_id,joined_at)"),
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS auto_delete_messages (chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,delete_at INTEGER NOT NULL,PRIMARY KEY(chat_id,message_id))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS auto_delete_messages (chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,delete_at INTEGER NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,claimed_at INTEGER,PRIMARY KEY(chat_id,message_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS forward_cleanup_ignore (chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,PRIMARY KEY(chat_id,message_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS forward_cleanup_settings (channel_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS group_daily_stats (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,day TEXT NOT NULL,messages INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(chat_id,user_id,day))"),
@@ -561,6 +561,7 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS ai_usage_daily (day TEXT NOT NULL,model TEXT NOT NULL,calls INTEGER NOT NULL DEFAULT 0,retries INTEGER NOT NULL DEFAULT 0,frames INTEGER NOT NULL DEFAULT 0,input_tokens_est INTEGER NOT NULL DEFAULT 0,output_tokens_est INTEGER NOT NULL DEFAULT 0,input_tokens_reported INTEGER NOT NULL DEFAULT 0,output_tokens_reported INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(day,model))")
   ]);
   try { await env.DB.prepare("ALTER TABLE scheduled_messages ADD COLUMN claimed_at INTEGER").run(); } catch(error) { if(!/duplicate column name/i.test(String(error?.message||error))) console.log("scheduled_messages schema migration failed",error?.message||String(error)); }
+  for (const column of ["attempts INTEGER NOT NULL DEFAULT 0","claimed_at INTEGER"]) { try { await env.DB.prepare("ALTER TABLE auto_delete_messages ADD COLUMN "+column).run(); } catch(error) { if(!/duplicate column name/i.test(String(error?.message||error))) console.log("auto_delete_messages schema migration failed",error?.message||String(error)); } }
   for (const column of ["joined_first_name TEXT","joined_last_name TEXT","joined_username TEXT","status TEXT NOT NULL DEFAULT 'approved'"]) { try { await env.DB.prepare("ALTER TABLE referral_events ADD COLUMN "+column).run(); } catch(error) { if(!/duplicate column name/i.test(String(error?.message||error))) console.log("referral_events schema migration failed",error?.message||String(error)); } }
   try { await env.DB.prepare("ALTER TABLE nsfw_feedback_stats ADD COLUMN missed_count INTEGER NOT NULL DEFAULT 0").run(); } catch(error) { if(!/duplicate column name/i.test(String(error?.message||error))) console.log("referral_events schema migration failed",error?.message||String(error)); }
   try { await env.DB.prepare("ALTER TABLE quiet_timer_games ADD COLUMN prompt_message_id INTEGER").run(); } catch(error) { if(!/duplicate column name/i.test(String(error?.message||error))) console.log("referral_events schema migration failed",error?.message||String(error)); }
@@ -2275,14 +2276,31 @@ async function runScheduled(env) {
       console.log("quiet timer finish error",e?.message||String(e));
     }
   }
-  const dueDeletes=await env.DB.prepare("SELECT chat_id,message_id FROM auto_delete_messages WHERE delete_at<=? ORDER BY delete_at LIMIT 100").bind(now).all();
+  const dueDeletes=await env.DB.prepare("SELECT chat_id,message_id,attempts FROM auto_delete_messages WHERE delete_at<=? AND (claimed_at IS NULL OR claimed_at<=?) ORDER BY delete_at LIMIT 100")
+    .bind(now,now-300).all();
   for(const item of dueDeletes.results||[]) {
+    const claim=await env.DB.prepare("UPDATE auto_delete_messages SET claimed_at=? WHERE chat_id=? AND message_id=? AND (claimed_at IS NULL OR claimed_at<=?)")
+      .bind(now,item.chat_id,item.message_id,now-300).run();
+    if(Number(claim.meta?.changes||0)!==1) continue;
     const ignored=await env.DB.prepare("SELECT 1 AS ignored FROM forward_cleanup_ignore WHERE chat_id=? AND message_id=?").bind(String(item.chat_id),Number(item.message_id)).first();
-    if(!ignored) {
-      try { await tg(env,"deleteMessage",{chat_id:item.chat_id,message_id:item.message_id}); }
-      catch { /* Cleanup tolerates messages that are already missing or no longer deletable. */ }
+    if(ignored) {
+      await env.DB.prepare("DELETE FROM auto_delete_messages WHERE chat_id=? AND message_id=? AND claimed_at=?").bind(item.chat_id,item.message_id,now).run();
+      continue;
     }
-    await env.DB.prepare("DELETE FROM auto_delete_messages WHERE chat_id=? AND message_id=?").bind(item.chat_id,item.message_id).run();
+    try {
+      await tg(env,"deleteMessage",{chat_id:item.chat_id,message_id:item.message_id});
+      await env.DB.prepare("DELETE FROM auto_delete_messages WHERE chat_id=? AND message_id=? AND claimed_at=?").bind(item.chat_id,item.message_id,now).run();
+    } catch(error) {
+      const attempts=Number(item.attempts||0)+1;
+      if(attempts>=5) {
+        await env.DB.prepare("DELETE FROM auto_delete_messages WHERE chat_id=? AND message_id=? AND claimed_at=?").bind(item.chat_id,item.message_id,now).run();
+      } else {
+        const retryAt=now+Math.min(3600,60*(2**attempts));
+        await env.DB.prepare("UPDATE auto_delete_messages SET attempts=?,delete_at=?,claimed_at=NULL WHERE chat_id=? AND message_id=? AND claimed_at=?")
+          .bind(attempts,retryAt,item.chat_id,item.message_id,now).run();
+      }
+      console.log("auto-delete failed; retry scheduled",item.chat_id,item.message_id,attempts,error?.message||String(error));
+    }
   }
   await env.DB.prepare("UPDATE moderation_records SET active=0,updated_at=? WHERE active=1 AND expires_at IS NOT NULL AND expires_at<=?").bind(now,now).run();
   const expired=await env.DB.prepare("SELECT token,chat_id,user_id FROM captcha_pending WHERE expires_at<=?").bind(now).all();
