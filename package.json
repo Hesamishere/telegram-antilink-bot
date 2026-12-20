@@ -10,5 +10,21 @@
   "devDependencies": {
     "wrangler": "^4.0.0"
   },
-  "type": "module"
+  "type": "module",
+  "cloudflare": {
+    "bindings": {
+      "BOT_TOKEN": {
+        "description": "Telegram bot token from BotFather. Use your own bot token."
+      },
+      "BOT_ID": {
+        "description": "Numeric ID of your own Telegram bot."
+      },
+      "WEBHOOK_SECRET": {
+        "description": "Generate a random secret used when registering the Telegram webhook."
+      },
+      "SUPERUSER_IDS": {
+        "description": "Your own Telegram numeric user ID(s) for global Sudo access. Separate multiple IDs with commas. No maintainer ID is built in."
+      }
+    }
+  }
 }
