@@ -60,7 +60,6 @@ const premiumStatus = applyCustomEmojiPayload("sendMessage", {
 assert.equal(premiumStatus[0].icon_custom_emoji_id, "premium-green-id");
 assert.equal(premiumStatus[1].icon_custom_emoji_id, "premium-red-id");
 
-
 const popup = applyCustomEmojiPayload("answerCallbackQuery", {
   callback_query_id: "1",
   text: "تنظیم ذخیره شد."
@@ -72,8 +71,15 @@ const rtlMessage = applyCustomEmojiPayload("sendMessage", {
   chat_id: 1,
   text: "🎉 نتیجه بازی عالی شد!\n📌 بازیکن: Hesam"
 });
-assert.equal(rtlMessage.text.split("\n")[0], rtlMark + "🎉 نتیجه بازی عالی شد!" + rtlMark);
-assert.equal(rtlMessage.text.split("\n")[1], rtlMark + "📌 بازیکن: Hesam" + rtlMark);
+assert.equal(rtlMessage.parse_mode, "HTML");
+assert.equal(
+  rtlMessage.text.split("\n")[0],
+  rtlMark + '<tg-emoji emoji-id="5461151367559141950">🎉</tg-emoji> نتیجه بازی عالی شد!' + rtlMark
+);
+assert.equal(
+  rtlMessage.text.split("\n")[1],
+  rtlMark + '<tg-emoji emoji-id="5397782960512444700">📌</tg-emoji> بازیکن: Hesam' + rtlMark
+);
 
 const rtlButtons = applyCustomEmojiPayload("editMessageText", {
   text: "پنل مدیریت",
@@ -92,9 +98,15 @@ const rtlEntities = applyCustomEmojiPayload("sendMessage", {
   text: "🎉 سلام",
   entities: [{ type: "bold", offset: 3, length: 4 }]
 });
-assert.equal(rtlEntities.entities[0].offset, 4);
+const rtlBoldEntity = rtlEntities.entities.find(entity => entity.type === "bold");
+const rtlCustomEmojiEntity = rtlEntities.entities.find(entity =>
+  entity.type === "custom_emoji" && entity.custom_emoji_id === "5461151367559141950"
+);
+assert.ok(rtlBoldEntity, "existing bold entity should be preserved");
+assert.equal(rtlBoldEntity.offset, 4);
+assert.ok(rtlCustomEmojiEntity, "registered emoji should receive a custom_emoji entity");
+assert.equal(rtlCustomEmojiEntity.offset, 1);
 assert.ok(rtlEntities.text.startsWith(rtlMark));
-
 
 const entityPayload = applyCustomEmojiPayload("sendMessage", {
   text: "تنظیمات 🎰 حذف خودکار",

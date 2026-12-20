@@ -1,4 +1,5 @@
 import hmac
+import logging
 import os
 import shutil
 import tempfile
@@ -11,10 +12,15 @@ from pydantic import BaseModel, HttpUrl
 from starlette.background import BackgroundTask
 from yt_dlp import YoutubeDL
 
-app = FastAPI(title="AntiLink yt-dlp Downloader", version="1.0.0")
+logger = logging.getLogger("antilink.downloader")
+app = FastAPI(title="AntiLink yt-dlp Downloader", version="1.1.0")
 API_KEY = os.environ.get("DOWNLOAD_API_KEY", "")
 MAX_FILE_MB = int(os.environ.get("MAX_FILE_MB", "45"))
+if not 1 <= MAX_FILE_MB <= 45:
+    raise RuntimeError("MAX_FILE_MB must be between 1 and 45")
 MAX_FILE_BYTES = MAX_FILE_MB * 1024 * 1024
+TEMP_DIR = Path(os.environ.get("TMPDIR", "/tmp/antilink"))
+TEMP_DIR.mkdir(parents=True, exist_ok=True)
 
 if not API_KEY:
     raise RuntimeError("DOWNLOAD_API_KEY must be configured")
@@ -33,7 +39,13 @@ def require_key(authorization: str | None):
 def validate_tiktok_url(value: str):
     parsed = urlparse(value)
     host = (parsed.hostname or "").lower()
-    if parsed.scheme != "https" or not (host == "tiktok.com" or host.endswith(".tiktok.com")):
+    if (
+        parsed.scheme != "https"
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.port not in (None, 443)
+        or not (host == "tiktok.com" or host.endswith(".tiktok.com"))
+    ):
         raise HTTPException(status_code=400, detail="Only TikTok URLs are accepted")
 
 
@@ -48,7 +60,7 @@ def download_video(payload: DownloadRequest, authorization: str | None = Header(
     source_url = str(payload.url)
     validate_tiktok_url(source_url)
 
-    workdir = tempfile.mkdtemp(prefix="antilink-")
+    workdir = tempfile.mkdtemp(prefix="antilink-", dir=str(TEMP_DIR))
     options = {
         "outtmpl": str(Path(workdir) / "%(id)s.%(ext)s"),
         "format": "best[ext=mp4]/best",
@@ -102,5 +114,5 @@ def download_video(payload: DownloadRequest, authorization: str | None = Header(
         raise
     except Exception as exc:
         shutil.rmtree(workdir, ignore_errors=True)
-        message = str(exc).replace("\n", " ")[:300]
-        raise HTTPException(status_code=502, detail=message or "Download failed")
+        logger.exception("yt-dlp download failed")
+        raise HTTPException(status_code=502, detail="Download failed; please retry later")

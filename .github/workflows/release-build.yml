@@ -1,0 +1,46 @@
+name: Build Cloudflare Dashboard Release
+
+on:
+  release:
+    types:
+      - published
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dashboard-release-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and attach worker.js
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the released tag
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          fetch-depth: 0
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: Install build dependencies
+        run: npm install
+
+      - name: Build standalone Cloudflare Worker bundle
+        run: npm run build:dashboard
+
+      - name: Verify the release bundle
+        run: |
+          test -s dist/cloudflare-dashboard/worker.js
+          node --check dist/cloudflare-dashboard/worker.js
+
+      - name: Attach dashboard deployment files to the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$RELEASE_TAG" dist/cloudflare-dashboard/* --clobber
