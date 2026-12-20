@@ -2605,7 +2605,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
   switch (cmd.name) {
     case "setbotadmin":
     case "unsetbotadmin": {
-      if (!msg.from || !isSuperuser(msg.from.id)) return reply("⛔ فقط Owner و Sudo می‌توانند ادمین ربات تعیین کنند.");
+      if (!msg.from || !isSuperuser(msg.from.id)) return;
       const rawId = String(args[0] || "").trim();
       const target = u?.id ? String(u.id) : rawId;
       if (!/^\d{5,20}$/.test(target)) return reply("شناسه عددی کاربر را وارد کن یا روی پیام او ریپلای کن.\nمثال: /setbotadmin 123456789");
@@ -2744,7 +2744,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       } catch(e) { console.log("sudo dump error",e?.message||String(e)); return reply("ساخت فایل Dump ناموفق بود: "+escapeHtml(e?.message||"خطای نامشخص")); }
     }
     case "size": {
-      if(!msg.from || !isSuperuser(msg.from.id)) return reply("⛔ این دستور فقط برای Sudo فعال است.");
+      if(!msg.from || !isSuperuser(msg.from.id)) return;
       return mediaSizeReport(env,chatId,msg.reply_to_message,msg.message_id);
     }
     case "start": {
@@ -4434,7 +4434,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
     const privateCommand=commandOf(msg.text||"");
     if(privateCommand && await handleEventCommand(env,msg,privateCommand)) return;
     if(privateCommand && ["dump","size"].includes(privateCommand.name)) {
-      if(!isSuperuser(msg.from.id)) return send(env,msg.chat.id,"⛔ این دستور فقط برای Sudo فعال است.");
+      if(!isSuperuser(msg.from.id)) return;
       if(privateCommand.name==="dump") {
         const targetChatId=(privateCommand.args||"").trim();
         if(!/^-?\d+$/.test(targetChatId)) return send(env,msg.chat.id,"برای Dump در پیوی، شناسه عددی گروه را بنویس: /dump <chat_id>");
@@ -4494,7 +4494,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
       return showPrivateMenu(env,msg.chat.id,msg.from.id,msg.from.first_name,!prior);
     }
     if (cmd && ["groups","groupinfo"].includes(cmd.name)) {
-      if (!isSuperuser(msg.from.id)) return send(env,msg.chat.id,"این دستور فقط برای سودوی ربات فعال است.");
+      if (!isSuperuser(msg.from.id)) return;
       try {
         if (cmd.name === "groups") return send(env,msg.chat.id,await sudoGroupsText(env),{parse_mode:"HTML"});
         const targetId = (cmd.args||"").trim() || (msg.reply_to_message?.text||"").trim();
