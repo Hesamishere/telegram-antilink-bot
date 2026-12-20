@@ -4,12 +4,12 @@ export function safeJson(value, fallback = null) {
   try { return JSON.parse(value); } catch { return fallback; }
 }
 
-// Global Owner/Sudo access is granted only through the deployment's SUPERUSER_IDS setting.
+// Superuser identities are deployment-specific and must never be hard-coded.
 export function isSuperuser(userId, env) {
   if (userId == null) return false;
-  const ids = String(env?.SUPERUSER_IDS ?? "")
+  const configured = String(env?.SUPERUSER_IDS || "")
     .split(",")
     .map(id => id.trim())
     .filter(Boolean);
-  return ids.includes(String(userId));
+  return configured.includes(String(userId));
 }
