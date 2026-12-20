@@ -894,21 +894,24 @@ function panelPunishmentKeyboard(key,cfg) {
 }
 function nsfwSettingsKeyboard(cfg) {
   const current=[25,50,75,100].includes(Number(cfg.nsfw_sensitivity))?Number(cfg.nsfw_sensitivity):50;
+  const enabled=cfg.nsfw_review===true;
   return {inline_keyboard:[
-    [{text:"وضعیت بررسی: "+(cfg.nsfw_review===true?"روشن (فعال)":"خاموش (غیرفعال)"),callback_data:"nsfw:toggle",style:cfg.nsfw_review===true?"success":"danger"}],
-    [25,50,75,100].map(v=>({text:v+"٪"+(v===current?" (فعلی)":""),callback_data:"nsfw:set:"+v,...(v===current?{style:"success"}:{})})),
-    [{text:"🎯 قوانین اختصاصی مدیا",callback_data:"nsfw:rules"}],
-    [{text:"⚙️ تنظیم واکنش به تخلف",callback_data:"nsfw:media"}],
-    [{text:"⬅️ بازگشت به بررسی هوشمند",callback_data:"p:folder:smart"}]
+    [{text:enabled?"🟢 بررسی هوشمند: روشن":"🔴 بررسی هوشمند: خاموش",callback_data:"nsfw:toggle",style:enabled?"success":"danger"}],
+    [{text:"🎚 حساسیت بررسی · "+current+"٪",callback_data:"nsfw:sensitivity",style:"primary"}],
+    [{text:"🎯 قوانین اختصاصی مدیا",callback_data:"nsfw:rules",style:"primary"}],
+    [{text:"⚙️ واکنش به تخلف",callback_data:"nsfw:media",style:"primary"}],
+    [{text:"⬅️ بازگشت به دسته‌بندی پنل",callback_data:"p:folder:smart"}]
   ]};
 }
 function customVisionRulesKeyboard(rows=[]) {
-  const keyboard=(rows||[]).slice(0,12).map(row=>[
-    {text:(Number(row.enabled)?"🟢 ":"⚪ ")+String(row.prompt).trim().slice(0,24),callback_data:"nsfw:rule:toggle:"+row.id,style:Number(row.enabled)?"success":"danger"},
+  const list=(rows||[]).slice(0,12);
+  const keyboard=list.map(row=>[
+    {text:(Number(row.enabled)?"🟢 ":"⚪ ")+String(row.prompt).trim().slice(0,28),callback_data:"nsfw:rule:toggle:"+row.id,style:Number(row.enabled)?"success":"primary"},
     {text:"🗑 حذف",callback_data:"nsfw:rule:delete:"+row.id,style:"danger"}
   ]);
-  keyboard.push([{text:"➕ افزودن قانون جدید",callback_data:"nsfw:rule:add"}]);
-  keyboard.push([{text:"⬅️ بازگشت به تنظیمات بررسی",callback_data:"nsfw:home"}]);
+  if(!list.length) keyboard.push([{text:"هنوز قانونی ثبت نشده است",callback_data:"nsfw:rules",style:"primary"}]);
+  keyboard.push([{text:"➕ افزودن قانون جدید",callback_data:"nsfw:rule:add",style:"success"}]);
+  keyboard.push([{text:"⬅️ بازگشت به بررسی هوشمند",callback_data:"nsfw:home"}]);
   return {inline_keyboard:keyboard};
 }
 function isAllowedCustomVisionPrompt(value) {
@@ -924,52 +927,56 @@ async function customVisionRulesText(env,chatId) {
   return rows.results||[];
 }
 function mediaSettingsKeyboard(cfg) {
-  const action=cfg.media_action==="delete_restrict"?"حذف پیام + محدودیت":"فقط حذف پیام";
+  const action=cfg.media_action==="delete_restrict"?"حذف + محدودیت":"فقط حذف";
+  const report=cfg.media_report!==false;
   const punishment={ban:"بن دائمی",mute_forever:"محدودیت دائمی",mute_timed:"محدودیت زمان‌دار"}[cfg.media_punishment||"ban"]||"بن دائمی";
   const duration={3600:"۱ ساعت",21600:"۶ ساعت",43200:"۱۲ ساعت",86400:"۱ روز",604800:"۷ روز",2592000:"۳۰ روز"}[Number(cfg.media_duration)]||"۱ روز";
   return {inline_keyboard:[
-    [{text:"🧹 اقدام اصلی",callback_data:"media:folder:action"}],
-    [{text:"📣 گزارش به مدیران · "+(cfg.media_report!==false?"روشن":"خاموش"),callback_data:"media:folder:report"}],
-    [{text:"⛔ نوع محدودیت · "+punishment,callback_data:"media:folder:punishment"}],
-    [{text:"⏱ مدت محدودیت · "+duration,callback_data:"media:folder:duration"}],
-    [{text:"⬅️ بازگشت به بررسی هوشمند مدیا",callback_data:"nsfw:home"}]
+    [{text:"🧹 اقدام هنگام تشخیص · "+action,callback_data:"media:folder:action",style:"primary"}],
+    [{text:(report?"🟢":"🔴")+" گزارش به مدیران · "+(report?"روشن":"خاموش"),callback_data:"media:folder:report",style:report?"success":"danger"}],
+    [{text:"⛔ نوع محدودیت · "+punishment,callback_data:"media:folder:punishment",style:"primary"}],
+    [{text:"⏱ مدت محدودیت · "+duration,callback_data:"media:folder:duration",style:"primary"}],
+    [{text:"⬅️ بازگشت به بررسی هوشمند",callback_data:"nsfw:home"}]
   ]};
 }
 function mediaSettingsSectionKeyboard(cfg,section) {
-  const selected=(value,current)=>value===current?{style:"success"}:{};
   const rows=[];
+  const choice=(label,value,current,callback)=>({text:(value===current?"🟢 ":"")+label+(value===current?" ✓":""),callback_data:callback,style:value===current?"success":"primary"});
   if(section==="action") {
     const current=cfg.media_action==="delete_restrict"?"delete_restrict":"delete";
-    rows.push([{text:"فقط حذف پیام"+(current==="delete"?" ✓":""),callback_data:"media:action:delete",...selected("delete",current)}]);
-    rows.push([{text:"حذف پیام + اعمال محدودیت"+(current==="delete_restrict"?" ✓":""),callback_data:"media:action:delete_restrict",...selected("delete_restrict",current)}]);
+    rows.push([choice("فقط حذف پیام","delete",current,"media:action:delete")]);
+    rows.push([choice("حذف پیام + اعمال محدودیت","delete_restrict",current,"media:action:delete_restrict")]);
   } else if(section==="report") {
-    rows.push([{text:"گزارش به مدیران: "+(cfg.media_report!==false?"روشن ✓":"خاموش"),callback_data:"media:report:toggle",style:cfg.media_report!==false?"success":"danger"}]);
+    const enabled=cfg.media_report!==false;
+    rows.push([{text:enabled?"🟢 گزارش به مدیران روشن":"🔴 گزارش به مدیران خاموش",callback_data:"media:report:toggle",style:enabled?"success":"danger"}]);
+    rows.push([{text:"با روشن بودن، گزارش تخلف برای مدیران ارسال می‌شود.",callback_data:"media:folder:report",style:"primary"}]);
   } else if(section==="punishment") {
     const current=cfg.media_punishment||"ban";
-    for(const [value,label] of [["ban","بن دائمی"],["mute_forever","محدودیت دائمی"],["mute_timed","محدودیت زمان‌دار"]]) rows.push([{text:label+(current===value?" ✓":""),callback_data:"media:punishment:"+value,...selected(value,current)}]);
+    for(const [value,label] of [["ban","بن دائمی"],["mute_forever","محدودیت دائمی"],["mute_timed","محدودیت زمان‌دار"]]) rows.push([choice(label,value,current,"media:punishment:"+value)]);
   } else if(section==="duration") {
     const current=[3600,21600,43200,86400,604800,2592000].includes(Number(cfg.media_duration))?Number(cfg.media_duration):86400;
     const labels={3600:"۱ ساعت",21600:"۶ ساعت",43200:"۱۲ ساعت",86400:"۱ روز",604800:"۷ روز",2592000:"۳۰ روز"};
-    for(const value of [3600,21600,43200,86400,604800,2592000]) rows.push([{text:labels[value]+(current===value?" ✓":""),callback_data:"media:duration:"+value,...selected(value,current)}]);
+    for(const value of [3600,21600,43200,86400,604800,2592000]) rows.push([choice(labels[value],value,current,"media:duration:"+value)]);
   }
   rows.push([{text:"⬅️ بازگشت به تنظیمات واکنش",callback_data:"media:folder:home"}]);
   return {inline_keyboard:rows};
 }
 function mediaSettingsSectionText(cfg,section) {
   const descriptions={
-    action:"🧹 <b>اقدام اصلی</b>\n\nمشخص کن هنگام تشخیص تخلف چه کاری انجام شود.",
-    report:"📣 <b>گزارش به مدیران</b>\n\nروشن باشد، نتیجه بررسی برای مدیران گروه گزارش می‌شود.",
-    punishment:"⛔ <b>نوع محدودیت</b>\n\nنوع محدودیتی را که همراه با حذف پیام اعمال می‌شود انتخاب کن.",
-    duration:"⏱ <b>مدت محدودیت</b>\n\nمدت محدودیت زمان‌دار را انتخاب کن."
+    action:"🧹 <b>اقدام هنگام تشخیص تخلف</b>\\n\\nیکی از دو رفتار را انتخاب کن. گزینه فعال با رنگ سبز و علامت ✓ مشخص است.",
+    report:"📣 <b>گزارش به مدیران</b>\\n\\nبا روشن بودن این گزینه، گزارش تشخیص تخلف برای مدیران گروه ارسال می‌شود. این گزینه مستقل از حذف پیام است.",
+    punishment:"⛔ <b>نوع محدودیت کاربر</b>\\n\\nاین محدودیت زمانی اعمال می‌شود که «حذف پیام + اعمال محدودیت» را به‌عنوان اقدام اصلی انتخاب کرده باشی.",
+    duration:"⏱ <b>مدت محدودیت زمان‌دار</b>\\n\\nاین مدت فقط وقتی کاربرد دارد که نوع محدودیت روی «محدودیت زمان‌دار» باشد."
   };
   return descriptions[section]||mediaSettingsText(cfg);
 }
 function mediaSettingsText(cfg) {
-  const punishmentLabel={ban:"بن دائمی",mute_forever:"میوت دائمی",mute_timed:"میوت زمان‌دار"};
+  const punishmentLabel={ban:"بن دائمی",mute_forever:"محدودیت دائمی",mute_timed:"محدودیت زمان‌دار"};
   const durationLabel={3600:"۱ ساعت",21600:"۶ ساعت",43200:"۱۲ ساعت",86400:"۱ روز",604800:"۷ روز",2592000:"۳۰ روز"};
   const duration=[3600,21600,43200,86400,604800,2592000].includes(Number(cfg.media_duration))?Number(cfg.media_duration):86400;
-  const actionLabel=cfg.media_action==="delete_restrict"?"حذف پیام و اعمال محدودیت":"فقط حذف پیام";
-  return "⚙️ <b>واکنش به تشخیص مشکوک</b>\n\nاقدام اصلی: <b>"+actionLabel+"</b>\nگزارش به مدیران: <b>"+(cfg.media_report!==false?"روشن":"خاموش")+"</b>\nنوع محدودیت: <b>"+(punishmentLabel[cfg.media_punishment||"ban"]||punishmentLabel.ban)+"</b>\nمدت محدودیت زمان‌دار: <b>"+durationLabel[duration]+"</b>\n\nتنظیمات انتخاب‌شده با علامت ✓ مشخص می‌شوند.";
+  const actionLabel=cfg.media_action==="delete_restrict"?"حذف پیام + اعمال محدودیت":"فقط حذف پیام";
+  const report=cfg.media_report!==false;
+  return "⚙️ <b>واکنش به تخلف</b>\\n\\n🧹 اقدام اصلی: <b>"+actionLabel+"</b>\\n📣 گزارش مدیران: <b>"+(report?"🟢 روشن":"🔴 خاموش")+"</b>\\n⛔ نوع محدودیت: <b>"+(punishmentLabel[cfg.media_punishment||"ban"]||"بن دائمی")+"</b>\\n⏱ مدت محدودیت: <b>"+durationLabel[duration]+"</b>\\n\\nهر دسته را جداگانه باز کن و گزینه موردنظر را انتخاب کن. انتخاب فعلی با ✓ مشخص می‌شود.";
 }
 function locksKeyboard(cfg) {
   const items=[["can_send_messages","متن"],["can_send_photos","عکس"],["can_send_videos","ویدئو"],["can_send_audios","صوت"],["can_send_documents","فایل"],["can_send_polls","نظرسنجی"],["can_send_other_messages","استیکر و گیف"],["can_add_web_page_previews","پیش‌نمایش لینک"],["can_invite_users","دعوت عضو"]];
@@ -2007,7 +2014,15 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:mediaSettingsText(cfg),parse_mode:"HTML",reply_markup:mediaSettingsKeyboard(cfg)});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="nsfw:home") {
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🧠 <b>بررسی هوشمند مدیا</b>\n\nحساسیت فعلی: <b>"+([25,50,75,100].includes(Number(cfg.nsfw_sensitivity))?Number(cfg.nsfw_sensitivity):50)+"٪</b>\nعدد بالاتر یعنی تصاویر بیشتری برای بررسی گزارش می‌شوند.",parse_mode:"HTML",reply_markup:nsfwSettingsKeyboard(cfg)});
+      const current=[25,50,75,100].includes(Number(cfg.nsfw_sensitivity))?Number(cfg.nsfw_sensitivity):50;
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🧠 <b>بررسی هوشمند مدیا</b>\\n\\nوضعیت: <b>"+(cfg.nsfw_review===true?"🟢 روشن":"🔴 خاموش")+"</b>\\nحساسیت: <b>"+current+"٪</b>\\n\\nاز دسته‌های زیر برای تنظیم قابلیت استفاده کن.",parse_mode:"HTML",reply_markup:nsfwSettingsKeyboard(cfg)});
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
+    } else if(data==="nsfw:sensitivity") {
+      const current=[25,50,75,100].includes(Number(cfg.nsfw_sensitivity))?Number(cfg.nsfw_sensitivity):50;
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🎚 <b>حساسیت بررسی مدیا</b>\\n\\nمقدار فعلی: <b>"+current+"٪</b>\\n\\nدرصد بالاتر یعنی موارد بیشتری برای بررسی انتخاب می‌شوند.",parse_mode:"HTML",reply_markup:{inline_keyboard:[
+        [25,50,75,100].map(v=>({text:(v===current?"🟢 ":"")+v+"٪"+(v===current?" ✓":""),callback_data:"nsfw:set:"+v,style:v===current?"success":"primary"}))],
+        [{text:"⬅️ بازگشت به بررسی هوشمند",callback_data:"nsfw:home"}]
+      ]}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data.startsWith("media:folder:")) {
       const section=data.split(":")[2];
