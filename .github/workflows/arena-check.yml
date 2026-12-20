@@ -1,0 +1,28 @@
+name: Arena WebSocket checks
+
+on:
+  push:
+    branches:
+      - arena-websocket-main-integration
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "src/arena.js"
+      - "src/arena-room.js"
+      - "src/index.js"
+      - "wrangler.toml"
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Check Worker JavaScript syntax
+        run: |
+          node --input-type=module --check < src/index.js
+          node --input-type=module --check < src/arena.js
+          node --input-type=module --check < src/arena-room.js

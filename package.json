@@ -1,0 +1,30 @@
+{
+  "name": "antilink-manager-cloudflare",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node --test tests/*.test.js"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  },
+  "type": "module",
+  "cloudflare": {
+    "bindings": {
+      "BOT_TOKEN": {
+        "description": "Telegram bot token from BotFather. Use your own bot token."
+      },
+      "BOT_ID": {
+        "description": "Numeric ID of your own Telegram bot."
+      },
+      "WEBHOOK_SECRET": {
+        "description": "Generate a random secret used when registering the Telegram webhook."
+      },
+      "SUPERUSER_IDS": {
+        "description": "Your own Telegram numeric user ID(s) for global Sudo access. This overrides the existing default owner for this deployment. Separate multiple IDs with commas."
+      }
+    }
+  }
+}
