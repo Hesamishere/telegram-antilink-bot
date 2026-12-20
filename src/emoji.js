@@ -321,10 +321,24 @@ function premiumButtonIcon(button, kind, map) {
     const id = map[normalizeEmoji(glyph)];
     if (!id) continue;
 
-    // Keep the ordinary fallback glyph in the label as well as the
-    // premium icon field. Telegram clients or bot accounts that cannot render
-    // custom button icons will still show the intended emoji.
-    return { ...button, icon_custom_emoji_id: String(id) };
+    // Telegram renders icon_custom_emoji_id beside the button label.
+    // Remove the matching ordinary glyph from the label to avoid showing it twice.
+    let removed = false;
+    const cleanText = label.replace(
+      /(?:\\p{Extended_Pictographic}(?:\\uFE0F|\\uFE0E)?(?:\\u200D\\p{Extended_Pictographic}(?:\\uFE0F|\\uFE0E)?)*)|(?:\\p{Regional_Indicator}{2})|(?:[0-9#*]\\uFE0F?\\u20E3)/gu,
+      current => {
+        if (!removed && normalizeEmoji(current) === normalizeEmoji(glyph)) {
+          removed = true;
+          return "";
+        }
+        return current;
+      }
+    ).replace(/\\s{2,}/g, " ").trim();
+    return {
+      ...button,
+      ...(removed ? { text: cleanText } : {}),
+      icon_custom_emoji_id: String(id),
+    };
   }
   return button;
 }
