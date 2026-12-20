@@ -963,10 +963,10 @@ function mediaSettingsSectionKeyboard(cfg,section) {
 }
 function mediaSettingsSectionText(cfg,section) {
   const descriptions={
-    action:"🧹 <b>اقدام هنگام تشخیص تخلف</b>\\n\\nیکی از دو رفتار را انتخاب کن. گزینه فعال با رنگ سبز و علامت ✓ مشخص است.",
-    report:"📣 <b>گزارش به مدیران</b>\\n\\nبا روشن بودن این گزینه، گزارش تشخیص تخلف برای مدیران گروه ارسال می‌شود. این گزینه مستقل از حذف پیام است.",
-    punishment:"⛔ <b>نوع محدودیت کاربر</b>\\n\\nاین محدودیت زمانی اعمال می‌شود که «حذف پیام + اعمال محدودیت» را به‌عنوان اقدام اصلی انتخاب کرده باشی.",
-    duration:"⏱ <b>مدت محدودیت زمان‌دار</b>\\n\\nاین مدت فقط وقتی کاربرد دارد که نوع محدودیت روی «محدودیت زمان‌دار» باشد."
+    action:"🧹 <b>اقدام هنگام تشخیص تخلف</b>\n\nیکی از دو رفتار را انتخاب کن. گزینه فعال با رنگ سبز و علامت ✓ مشخص است.",
+    report:"📣 <b>گزارش به مدیران</b>\n\nبا روشن بودن این گزینه، گزارش تشخیص تخلف برای مدیران گروه ارسال می‌شود. این گزینه مستقل از حذف پیام است.",
+    punishment:"⛔ <b>نوع محدودیت کاربر</b>\n\nاین محدودیت زمانی اعمال می‌شود که «حذف پیام + اعمال محدودیت» را به‌عنوان اقدام اصلی انتخاب کرده باشی.",
+    duration:"⏱ <b>مدت محدودیت زمان‌دار</b>\n\nاین مدت فقط وقتی کاربرد دارد که نوع محدودیت روی «محدودیت زمان‌دار» باشد."
   };
   return descriptions[section]||mediaSettingsText(cfg);
 }
@@ -976,7 +976,7 @@ function mediaSettingsText(cfg) {
   const duration=[3600,21600,43200,86400,604800,2592000].includes(Number(cfg.media_duration))?Number(cfg.media_duration):86400;
   const actionLabel=cfg.media_action==="delete_restrict"?"حذف پیام + اعمال محدودیت":"فقط حذف پیام";
   const report=cfg.media_report!==false;
-  return "⚙️ <b>واکنش به تخلف</b>\\n\\n🧹 اقدام اصلی: <b>"+actionLabel+"</b>\\n📣 گزارش مدیران: <b>"+(report?"🟢 روشن":"🔴 خاموش")+"</b>\\n⛔ نوع محدودیت: <b>"+(punishmentLabel[cfg.media_punishment||"ban"]||"بن دائمی")+"</b>\\n⏱ مدت محدودیت: <b>"+durationLabel[duration]+"</b>\\n\\nهر دسته را جداگانه باز کن و گزینه موردنظر را انتخاب کن. انتخاب فعلی با ✓ مشخص می‌شود.";
+  return "⚙️ <b>واکنش به تخلف</b>\n\n🧹 اقدام اصلی: <b>"+actionLabel+"</b>\n📣 گزارش مدیران: <b>"+(report?"🟢 روشن":"🔴 خاموش")+"</b>\n⛔ نوع محدودیت: <b>"+(punishmentLabel[cfg.media_punishment||"ban"]||"بن دائمی")+"</b>\n⏱ مدت محدودیت: <b>"+durationLabel[duration]+"</b>\n\nهر دسته را جداگانه باز کن و گزینه موردنظر را انتخاب کن. انتخاب فعلی با ✓ مشخص می‌شود.";
 }
 function locksKeyboard(cfg) {
   const items=[["can_send_messages","متن"],["can_send_photos","عکس"],["can_send_videos","ویدئو"],["can_send_audios","صوت"],["can_send_documents","فایل"],["can_send_polls","نظرسنجی"],["can_send_other_messages","استیکر و گیف"],["can_add_web_page_previews","پیش‌نمایش لینک"],["can_invite_users","دعوت عضو"]];
@@ -2015,11 +2015,11 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="nsfw:home") {
       const current=[25,50,75,100].includes(Number(cfg.nsfw_sensitivity))?Number(cfg.nsfw_sensitivity):50;
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🧠 <b>بررسی هوشمند مدیا</b>\\n\\nوضعیت: <b>"+(cfg.nsfw_review===true?"🟢 روشن":"🔴 خاموش")+"</b>\\nحساسیت: <b>"+current+"٪</b>\\n\\nاز دسته‌های زیر برای تنظیم قابلیت استفاده کن.",parse_mode:"HTML",reply_markup:nsfwSettingsKeyboard(cfg)});
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🧠 <b>بررسی هوشمند مدیا</b>\n\nوضعیت: <b>"+(cfg.nsfw_review===true?"🟢 روشن":"🔴 خاموش")+"</b>\nحساسیت: <b>"+current+"٪</b>\n\nاز دسته‌های زیر برای تنظیم قابلیت استفاده کن.",parse_mode:"HTML",reply_markup:nsfwSettingsKeyboard(cfg)});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="nsfw:sensitivity") {
       const current=[25,50,75,100].includes(Number(cfg.nsfw_sensitivity))?Number(cfg.nsfw_sensitivity):50;
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🎚 <b>حساسیت بررسی مدیا</b>\\n\\nمقدار فعلی: <b>"+current+"٪</b>\\n\\nدرصد بالاتر یعنی موارد بیشتری برای بررسی انتخاب می‌شوند.",parse_mode:"HTML",reply_markup:{inline_keyboard:[
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🎚 <b>حساسیت بررسی مدیا</b>\n\nمقدار فعلی: <b>"+current+"٪</b>\n\nدرصد بالاتر یعنی موارد بیشتری برای بررسی انتخاب می‌شوند.",parse_mode:"HTML",reply_markup:{inline_keyboard:[
         [25,50,75,100].map(v=>({text:(v===current?"🟢 ":"")+v+"٪"+(v===current?" ✓":""),callback_data:"nsfw:set:"+v,style:v===current?"success":"primary"}))],
         [{text:"⬅️ بازگشت به بررسی هوشمند",callback_data:"nsfw:home"}]
       ]}});
