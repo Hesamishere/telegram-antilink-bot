@@ -2,28 +2,42 @@
 
 ## Cloudflare Worker
 
-The README deploy button intentionally opens Cloudflare's deployment flow for the upstream project `Hesamishere/telegram-antilink-bot`. Review the upstream source and its deployment settings before authorizing deployment. It does not create every external resource or configure Telegram automatically.
+The README Deploy to Cloudflare button targets the upstream repository, `Hesamishere/telegram-antilink-bot`. Cloudflare creates a repository in the deployer's GitHub account, provisions the required Worker resources (including a D1 database), and starts a Workers Builds deployment.
 
-Before the first production deployment:
+The repository includes `.dev.vars.example` so the setup flow can request values that belong to the deployer:
 
-1. Create a Cloudflare account and authorize the deployment flow.
-2. Create a **new D1 database in your own Cloudflare account**:
-   `npx wrangler d1 create antilink-manager-db`
-3. Copy the generated database ID into the `database_id` field in `wrangler.toml`. Never reuse a database ID copied from another deployment.
-4. Apply the bootstrap schema:
-   `npx wrangler d1 execute antilink-manager-db --remote --file=./schema.sql`
-5. Configure the Worker secrets: `BOT_TOKEN`, `BOT_ID`, and `WEBHOOK_SECRET`.
-6. Configure `SUPERUSER_IDS` with your own Telegram numeric user ID(s). An unset or empty value grants no global Sudo access; never rely on an inherited maintainer ID.
-7. Set `DOWNLOADER_API_URL` and `DOWNLOADER_API_KEY` only when the optional downloader service is deployed.
-8. Deploy the Worker, then register its `/webhook` endpoint with Telegram using the same webhook secret.
+- `BOT_TOKEN`: token for the deployer's Telegram bot.
+- `BOT_ID`: numeric ID of that bot.
+- `WEBHOOK_SECRET`: a newly generated secret for Telegram webhook validation.
+- `SUPERUSER_IDS`: the deployer's own Telegram numeric user ID(s), comma-separated.
 
-The GitHub Actions deployment workflow is manual-only and requires an explicit `yes` confirmation plus the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. A successful CI run is not proof that Telegram webhook registration or external services are configured.
+Never put real values in the repository. The setup flow stores these values for the newly created Worker. After deployment, register the Worker `/webhook` endpoint with Telegram using the same webhook secret.
+
+### Existing production deployment migration
+
+The current production D1 binding and database ID in `wrangler.toml` must remain unchanged. Do not replace the ID, create a replacement database, reset it, or run the bootstrap schema against the production database as part of this contribution.
+
+The source no longer contains a hard-coded Sudo account. Before the first deployment of this revision to an existing Worker, the maintainer must add `SUPERUSER_IDS` to that Worker's Cloudflare **Settings → Variables and Secrets** using the current owner's Telegram numeric ID. Verify that the variable is present before allowing the new revision to deploy. Do not put that value in source control.
+
+`keep_vars = true` is enabled in `wrangler.toml` so Wrangler deployments preserve variables configured through the Cloudflare dashboard. Cloudflare Worker secrets are retained across deployments as well.
+
+The existing GitHub Actions deployment remains automatic on pushes to `main`. It runs the Node regression tests and Worker syntax checks, then deploys with the existing `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository secrets. No new GitHub secret is required for `SUPERUSER_IDS`; that value belongs to the Worker runtime configuration.
+
+### Manual setup outside the Deploy button
+
+For a manually managed deployment, create or select a D1 database in your own Cloudflare account, put its ID in your own `wrangler.toml`, and apply the bootstrap schema:
+
+```bash
+npx wrangler d1 execute antilink-manager-db --remote --file=./schema.sql
+```
+
+Configure `BOT_TOKEN`, `BOT_ID`, and `WEBHOOK_SECRET` as Worker secrets and `SUPERUSER_IDS` as a Worker variable or secret. Set `DOWNLOADER_API_URL` and `DOWNLOADER_API_KEY` only when the optional downloader service is deployed.
 
 ## Optional Docker downloader
 
 The current downloader is a separate FastAPI + yt-dlp service in `downloader/`. Its current implementation accepts TikTok URLs only and enforces a 45 MB limit. It is not yet a general-purpose media service or an MTProto uploader.
 
-For a Docker host, configure `DOWNLOAD_API_KEY` and run the compose service from `downloader/`. The compose file binds port 8000 to localhost for a local reverse-proxy setup. The Dockerfile now honors Railway's injected `PORT`, exposes `/health`, and stores temporary media under a bounded temporary directory. This makes it suitable for a Railway Docker service, subject to a real deployment smoke test and the platform's current resource limits.
+For a Docker host, configure `DOWNLOAD_API_KEY` and run the compose service from `downloader/`. The compose file binds port 8000 to localhost for a local reverse-proxy setup. The Dockerfile honors Railway's injected `PORT`, exposes `/health`, and stores temporary media under a bounded temporary directory. This makes it suitable for a Railway Docker service, subject to a real deployment smoke test and the platform's current resource limits.
 
 ## Railway deployment
 
@@ -37,11 +51,10 @@ The Worker, Telegram Bot API, MTProto account, container memory/disk, and hostin
 
 If preserving the bot's identity is mandatory, evaluate Telegram's official local Bot API server as a separate option before choosing an MTProto user-account uploader.
 
-
 ## Database bootstrap notes
 
-`schema.sql` is a bootstrap snapshot, not a complete migration ledger for every optional feature table. The Worker creates feature-specific tables through its `ensure*Tables()` helpers at runtime. Apply the bootstrap SQL first, deploy the Worker, then inspect the first startup/update logs and exercise each enabled feature against a fresh D1 database. Keep schema changes backward-compatible and add explicit migrations when a table or column change cannot be handled by the runtime helpers.
+`schema.sql` is a bootstrap snapshot, not a complete migration ledger for every optional feature table. The Worker creates feature-specific tables through its `ensure*Tables()` helpers at runtime. Apply the bootstrap SQL first for a fresh database, then inspect startup logs and exercise each enabled feature. Keep schema changes backward-compatible and add explicit migrations when a table or column change cannot be handled by the runtime helpers.
 
 ## CI and deployment separation
 
-`.github/workflows/ci.yml` runs regression tests, JavaScript syntax checks, Python downloader tests, Docker build validation, and SQLite schema parsing without deploying. Cloudflare deployment is manual through the `Deploy to Cloudflare` workflow and requires the repository's Cloudflare secrets. A push or merge to `main` must never trigger a production deployment automatically.
+`.github/workflows/ci.yml` runs regression tests, JavaScript syntax checks, Python downloader tests, Docker build validation, and SQLite schema parsing without deploying. `.github/workflows/deploy.yml` preserves the existing production behavior: pushes to `main` trigger Node tests and Worker syntax checks, followed by automatic Cloudflare deployment. The workflow can also be started manually with `workflow_dispatch`.
