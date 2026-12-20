@@ -75,7 +75,31 @@ CREATE INDEX IF NOT EXISTS spam_events_recent ON spam_events(chat_id,user_id,cre
 CREATE TABLE IF NOT EXISTS raid_joins (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,created_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS raid_joins_recent ON raid_joins(chat_id,created_at);
 CREATE TABLE IF NOT EXISTS captcha_pending (token TEXT PRIMARY KEY,chat_id TEXT NOT NULL,user_id TEXT NOT NULL,expires_at INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS scheduled_messages (id INTEGER PRIMARY KEY AUTOINCREMENT,chat_id TEXT NOT NULL,text TEXT NOT NULL,send_at INTEGER NOT NULL,created_by TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS scheduled_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  chat_id TEXT NOT NULL,
+  text TEXT NOT NULL,
+  send_at INTEGER NOT NULL,
+  created_by TEXT NOT NULL,
+  claimed_at INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS auto_delete_messages (
+  chat_id TEXT NOT NULL,
+  message_id INTEGER NOT NULL,
+  delete_at INTEGER NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  claimed_at INTEGER,
+  PRIMARY KEY (chat_id, message_id)
+);
+
+CREATE TABLE IF NOT EXISTS panel_owners (
+  chat_id TEXT NOT NULL,
+  message_id TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (chat_id, message_id)
+);
 
 
 CREATE TABLE IF NOT EXISTS wheel_sessions (
