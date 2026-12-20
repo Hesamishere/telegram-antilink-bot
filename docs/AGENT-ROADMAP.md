@@ -43,7 +43,6 @@ Create folders only as features are extracted; do not perform a mass file move j
         media/
       services/           # external service adapters
     downloader/          # FastAPI + yt-dlp service
-    mtproto/              # optional, separate Telegram user-account upload service
 
 The Worker entry point should ultimately contain only Cloudflare event handlers, route selection, dependency construction, and delegation. Feature modules should own their business rules. D1 access should move behind small repositories where that reduces coupling and makes tests practical. Avoid creating a generic framework before there is a concrete second implementation.
 
@@ -93,11 +92,9 @@ Preferred investigation order:
 
 1. Keep the standard Bot API as the default. Reject oversized files early and explain the actual configured limit to users.
 2. Prototype the official Local Bot API Server as a separate service when larger uploads must still appear as the bot. Include TLS termination, migration/logout requirements, operational monitoring, and a documented rollback path.
-3. Evaluate an optional MTProto uploader only as a separate adapter and service. It uses a Telegram user account and sends as that user, not as the bot. Require explicit configuration and user-facing disclosure; use a dedicated account, secret-managed sessions, chunking, resumability, and flood-wait handling.
+3. Do not promise unlimited uploads. Telegram's API limits do not remove hosting, storage, bandwidth, or destination constraints.
 
-Do not claim MTProto or Local Bot API uploads are unlimited in all circumstances. Limits depend on Telegram's current server configuration, account eligibility, destination permissions, and transport implementation.
-
-References: [Bot API](https://core.telegram.org/bots/api), [Local Bot API](https://core.telegram.org/bots/features), and [Telegram file upload protocol](https://core.telegram.org/api/files).
+References: [Bot API](https://core.telegram.org/bots/api) and [Local Bot API](https://core.telegram.org/bots/features).
 
 ## Phase 4 — Railway and Docker deployment path
 
@@ -105,7 +102,6 @@ References: [Bot API](https://core.telegram.org/bots/api), [Local Bot API](https
 - The first Railway deliverable should be a tested deployment recipe for the existing downloader Dockerfile: set the downloader folder as the service root or configure Railway's Dockerfile path, use the injected PORT, configure /health, provide DOWNLOAD_API_KEY and MAX_FILE_MB, and use bounded temporary storage.
 - Add private service-to-service networking between the Worker and downloader where deployment topology supports it. Do not expose the downloader without authentication and URL safety controls.
 - A full self-hosted bot is a separate, larger project. The current Worker depends on Cloudflare D1, Durable Objects, Cron Triggers, and other bindings. First define platform interfaces for persistence, scheduling, realtime state, AI/media bindings, and webhook serving; then implement and test alternate adapters for a Docker host.
-- Keep downloader, optional Local Bot API, and optional MTProto uploader as separate services with explicit health checks and resource limits.
 - Document disk, memory, bandwidth, request timeouts, concurrency, persistent-volume requirements, and likely costs. Railway is not inherently free or unlimited.
 - Do not call Railway production-ready until a real deployment smoke test passes.
 
@@ -154,7 +150,6 @@ User-facing guidance required before broad public release:
 | Worker feature agent | One bounded feature module | Must not concurrently edit the entry point |
 | D1 agent | repositories, schema, migrations | No production migration without approval |
 | Media agent | downloader/ and media contracts | yt-dlp, FFmpeg, resource limits |
-| Telegram transport agent | telegram delivery adapters | Bot API first, Local API/MTProto separately |
 | Deployment agent | Docker, Railway, CI, deployment docs | Never remove automatic upstream deploy |
 
 ## Definition of done
