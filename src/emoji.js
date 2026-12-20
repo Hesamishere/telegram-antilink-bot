@@ -349,11 +349,11 @@ function colorizeInlineKeyboard(payload) {
   if (!Array.isArray(rows)) return payload;
 
   const callbackOf = button => String(button?.callback_data || "");
-  const buttonText = button => String(button?.text || "").replace(/^‹\s*/, "").trim();
+  const buttonText = button => String(button?.text || "").replace(/^‹\\s*/, "").trim();
   const isBack = button => /بازگشت/u.test(buttonText(button)) || callbackOf(button) === "p:home";
   const isClose = button => callbackOf(button) === "p:close" ||
     callbackOf(button) === "menu:close" ||
-    /بستن(?:\s|‌)*پنل/u.test(buttonText(button)) || /^بستن$/u.test(buttonText(button));
+    /بستن(?:\\s|‌)*پنل/u.test(buttonText(button)) || /^بستن$/u.test(buttonText(button));
   const gameKind = button => {
     const callback = callbackOf(button);
     const label = buttonText(button);
@@ -373,67 +373,84 @@ function colorizeInlineKeyboard(payload) {
   };
   const isGame = button => Boolean(gameKind(button));
   const destructiveCallback = /(?:^|:)(?:delete|remove|cancel)(?::|$)|(?:^|:)delete$/i;
-  const destructiveLabel = /^(?:حذف|پاکسازی|لغو)(?:\s|‌|$)|حذف لینک قوانین|قطع\s*اتصال|خاموش‌کردن\s*عضویت/u;
+  const destructiveLabel = /^(?:حذف|پاکسازی|لغو)(?:\\s|‌|$)|حذف لینک قوانین|قطع\\s*اتصال|خاموش‌کردن\\s*عضویت/u;
   const map = registry();
 
   return {
     ...payload,
     reply_markup: {
       ...payload.reply_markup,
-      inline_keyboard: rows.map(row => row.map(button => {
-        if (!button || typeof button !== "object") return button;
+      inline_keyboard: rows.flatMap(row => {
+        const processed = row.map(button => {
+          if (!button || typeof button !== "object") return button;
 
-        const callback = callbackOf(button);
-        const label = buttonText(button);
-        const withBackSign = isBack(button)
-          ? {
-              ...button,
-              // Persian back navigation uses the requested right-pointing arrow (→).
-              // Normalize any conflicting arrow already present on the label.
-              text: "➡️ " + String(button.text || "")
-                .replace(/^[\s‹<➡️↪️🔙⬅️]+/u, "")
-                .trim(),
-            }
-          : button;
-        const withoutStyle = value => {
-          const { style, ...rest } = value;
-          return rest;
+          const callback = callbackOf(button);
+          const label = buttonText(button);
+          const back = isBack(button);
+          const close = isClose(button);
+          const withBackSign = back
+            ? {
+                ...button,
+                // Persian back navigation uses the requested right-pointing arrow (→).
+                text: "➡️ " + String(button.text || "")
+                  .replace(/^[\\s‹<➡️↪️🔙⬅️]+/u, "")
+                  .trim(),
+              }
+            : button;
+          const state = /(?:^|[:_])(?:off|disable|disabled|inactive)(?:$|[:_])/i.test(callback) ||
+            /(?:غیرفعال|خاموش)(?:\\s|‌|\\)|\\]|$)/u.test(label) ? "disabled" :
+            /(?:^|[:_])(?:on|enable|enabled|active)(?:$|[:_])/i.test(callback) ||
+            /(?:فعال|روشن)(?:\\s|‌|\\)|\\]|$)/u.test(label) ? "enabled" : null;
+
+          let result = withBackSign;
+          let iconKind = "generic";
+          if (close) {
+            result = { ...withBackSign, style: "danger" };
+            iconKind = "close";
+          } else if (back) {
+            const { style, ...transparent } = withBackSign;
+            result = transparent;
+            iconKind = "back";
+          } else if (isGame(button)) {
+            result = { ...withBackSign, style: "primary" };
+            iconKind = gameKind(button) || "game";
+          } else if (callback.startsWith("p:folder:") || /(?:^|:)(?:details?|settings|manage|open|info)(?:$|:)/i.test(callback)) {
+            result = { ...withBackSign, style: "primary" };
+            iconKind = callback.startsWith("p:folder:") ? "folder" : "settings";
+          } else if (state === "enabled") {
+            result = { ...withBackSign, style: "success" };
+            iconKind = "enabled";
+          } else if (state === "disabled") {
+            result = { ...withBackSign, style: "danger" };
+            iconKind = "disabled";
+          } else if (destructiveCallback.test(callback) || destructiveLabel.test(label)) {
+            result = { ...withBackSign, style: "danger" };
+            iconKind = "destructive";
+          } else if (/آمار|گزارش|وضعیت/u.test(label)) {
+            iconKind = "stats";
+          }
+          return premiumButtonIcon(result, iconKind, map);
+        });
+
+        const outputRows = [];
+        let compactRow = [];
+        const flushCompactRow = () => {
+          if (compactRow.length) outputRows.push(compactRow);
+          compactRow = [];
         };
-        const state = /(?:^|[:_])(?:off|disable|disabled|inactive)(?:$|[:_])/i.test(callback) ||
-          /(?:غیرفعال|خاموش)(?:\s|‌|\)|\]|$)/u.test(label) ? "disabled" :
-          /(?:^|[:_])(?:on|enable|enabled|active)(?:$|[:_])/i.test(callback) ||
-          /(?:فعال|روشن)(?:\s|‌|\)|\]|$)/u.test(label) ? "enabled" : null;
-
-        let result = withBackSign;
-        let iconKind = "generic";
-        if (isClose(button)) {
-          result = { ...withBackSign, style: "danger" };
-          iconKind = "close";
-        } else if (isBack(button)) {
-          result = { ...withBackSign, style: "primary" };
-          iconKind = "back";
-        } else if (isGame(button)) {
-          result = { ...withBackSign, style: "primary" };
-          iconKind = gameKind(button) || "game";
-        } else if (callback.startsWith("p:folder:") || /(?:^|:)(?:details?|settings|manage|open|info)(?:$|:)/i.test(callback)) {
-          result = { ...withBackSign, style: "primary" };
-          iconKind = callback.startsWith("p:folder:") ? "folder" : "settings";
-        } else if (state === "enabled") {
-          result = { ...withBackSign, style: "success" };
-          iconKind = "enabled";
-        } else if (state === "disabled") {
-          result = { ...withBackSign, style: "danger" };
-          iconKind = "disabled";
-        } else if (destructiveCallback.test(callback) || destructiveLabel.test(label)) {
-          result = { ...withBackSign, style: "danger" };
-          iconKind = "destructive";
-        } else if (/آمار|گزارش|وضعیت/u.test(label)) {
-          iconKind = "stats";
+        for (const button of processed) {
+          const label = buttonText(button);
+          const singleRow = isBack(button) || isClose(button) || [...label].length > 20;
+          if (singleRow) {
+            flushCompactRow();
+            outputRows.push([button]);
+          } else {
+            compactRow.push(button);
+          }
         }
-        // Slot setup buttons also support premium custom-emoji icons.
-        // This changes only button presentation, not casino/slot callbacks or game logic.
-        return premiumButtonIcon(result, iconKind, map);
-      }))
+        flushCompactRow();
+        return outputRows;
+      })
     }
   };
 }
