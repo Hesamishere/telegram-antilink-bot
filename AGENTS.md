@@ -47,7 +47,6 @@ Use cohesive modules with explicit boundaries. A gradual target layout may look 
         media/                  # URL intake, jobs, progress and delivery selection
       services/                 # provider-neutral service integrations
     downloader/                 # independent Python/yt-dlp HTTP service
-    mtproto/                    # optional future Telegram user-account uploader
 
 This is a destination, not a requirement to move every current file immediately. Preserve working modules where they are until a focused change justifies moving them.
 
@@ -120,20 +119,19 @@ Privacy is a first-class reason for per-group deployments: use separate bot cred
 
 Reference: [Railway Dockerfile deployments](https://docs.railway.com/builds/dockerfiles), [Railway health checks](https://docs.railway.com/deployments/healthchecks), and [Railway volumes](https://docs.railway.com/volumes/reference).
 
-## 7. Telegram large-file delivery options
+## 7. Telegram large-file delivery
 
-The normal hosted Bot API currently documents 50 MB as the per-file upload limit and 20 MB for getFile downloads. The official self-hosted Local Bot API Server documents up to 2,000 MB uploads and unlimited downloads. Verify these numbers again before release:
+The normal hosted Bot API currently documents 50 MB uploads and 20 MB file downloads. The official self-hosted Local Bot API Server documents up to 2,000 MB uploads and unlimited downloads. Verify the current limits before release:
 
 - [Bot API file handling](https://core.telegram.org/bots/api)
 - [Local Bot API features and limits](https://core.telegram.org/bots/features)
 
-Evaluate delivery options in this order:
+Evaluate delivery in this order:
 
 1. **Existing hosted Bot API:** simplest and preserves bot identity; keep current limits and return a clear user-facing size error.
 2. **Official Local Bot API Server:** preferred first experiment when larger bot-identity uploads are required. It needs a separately operated service and TLS termination for remote HTTPS access. Follow Telegram's migration/logout requirements before switching an existing bot to a local server.
-3. **Optional MTProto uploader:** use a dedicated Telegram user account and a separate service, such as a Telethon-based container. Messages are sent as that user, not as the bot. Require explicit operator configuration and user-facing disclosure; never silently switch identities or reuse a personal account session.
 
-MTProto upload limits depend on current Telegram configuration, account eligibility, and server-side constraints. Do not hard-code or advertise an assumed unlimited size. Handle flood waits, account restrictions, destination permissions, chunking, resumability, and session security. Keep API IDs, hashes, phone numbers, and session strings in a proper secret store, never in the repository or logs.
+Do not advertise unlimited uploads. Telegram's documented API limits do not remove hosting, storage, bandwidth, destination, or operational constraints. Keep Local Bot API deployment separate from the Worker and downloader, with health checks, bounded resources, monitoring, and a rollback procedure.
 
 ## 8. CI, release, and security rules
 
