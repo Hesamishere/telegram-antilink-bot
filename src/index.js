@@ -3345,8 +3345,15 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
     }
     case "stats":
       return showStats(env,chatId,reply);
-    case "locks":
-      return reply("🔐 تنظیم قفل انواع پیام",{reply_markup:locksKeyboard(cfg)});
+    case "locks": {
+      const sent=await reply("🔐 تنظیم قفل انواع پیام",{reply_markup:locksKeyboard(cfg)});
+      if(sent?.message_id && msg.from?.id && ["group","supergroup"].includes(msg.chat?.type)) {
+        await env.DB.prepare("CREATE TABLE IF NOT EXISTS panel_owners (chat_id TEXT NOT NULL,message_id TEXT NOT NULL,owner_id TEXT NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(chat_id,message_id))").run();
+        await env.DB.prepare("INSERT OR REPLACE INTO panel_owners(chat_id,message_id,owner_id,created_at) VALUES(?,?,?,?)")
+          .bind(String(chatId),String(sent.message_id),String(msg.from.id),Math.floor(Date.now()/1000)).run();
+      }
+      return sent;
+    }
     case "nsfw": {
       if(args[0]==="missed" || args[0]==="جاافتاده") {
         if(String(chatId)!=="-1002513247827") return reply("⛔ ثبت نمونه و یادگیری فقط در گروه تعیین‌شده فعال است.");
