@@ -1,0 +1,6 @@
+# Cloudflare Deploy to Cloudflare setup prompts.
+# Replace each placeholder with values belonging to your own Telegram bot/account.
+BOT_TOKEN=YOUR_TELEGRAM_BOT_TOKEN
+BOT_ID=YOUR_TELEGRAM_BOT_ID
+WEBHOOK_SECRET=GENERATE_A_RANDOM_SECRET
+SUPERUSER_IDS=YOUR_TELEGRAM_USER_ID
