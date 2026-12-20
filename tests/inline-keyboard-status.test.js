@@ -50,12 +50,12 @@ assert.equal(gameButtons[3].style, "primary");
 assert.equal(gameButtons[4].style, "danger");
 
 const slotButtons = applyCustomEmojiPayload("sendMessage", { reply_markup: { inline_keyboard: [[
-  { text: "🎯 هر ست کامل", callback_data: "p:game:casino:wins:all" },
-  { text: "🎰 اسلات", callback_data: "p:game:casino" }
+  { text: "🎰 شروع مسابقه", callback_data: "casino:start" },
+  { text: "🎰 توقف مسابقه", callback_data: "casino:stop" }
 ]] } }).reply_markup.inline_keyboard[0];
-assert.equal(slotButtons[0].icon_custom_emoji_id, "6287439449664000621");
+assert.equal(slotButtons[0].icon_custom_emoji_id, "5235989279024373566");
 assert.equal(slotButtons[1].icon_custom_emoji_id, "5235989279024373566");
-assert.match(slotButtons[0].text, /🎯/u);
+assert.match(slotButtons[0].text, /🎰/u);
 assert.match(slotButtons[1].text, /🎰/u);
 
 console.log("inline keyboard semantic-color tests passed");
