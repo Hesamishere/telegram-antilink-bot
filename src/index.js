@@ -2114,7 +2114,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
     } else if(data.startsWith("p:vip:remove:")) {
       const id=data.slice("p:vip:remove:".length); cfg.vips=(cfg.vips||[]).filter(x=>String(x)!==id); await saveConfig(env,chatId,cfg);
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"عضو از فهرست ویژه حذف شد."});
-      q.data="p:vipinfo"; return await handleFeatureCallback(env,{callback_query:q},webhookUrl);
+      q.data="p:vipinfo"; return await handleFeatureCallbackImpl(env,{callback_query:q},webhookUrl);
     } else if(data==="p:historyinfo") {
       const rows=await env.DB.prepare("SELECT user_id,first_name,last_name,username,kind,reason,updated_at FROM moderation_records WHERE chat_id=? ORDER BY updated_at DESC LIMIT 12").bind(String(chatId)).all();
       const lines=(rows.results||[]).map((u,i)=>{const name=[u.first_name,u.last_name].filter(Boolean).join(" ")||(u.username?"@"+u.username:"عضو گروه");return (i+1)+". <a href=\"tg://user?id="+escapeHtml(u.user_id)+"\">"+escapeHtml(name)+"</a> — "+escapeHtml(({mute:"سکوت",restriction:"محدودیت",ban:"بن"}[u.kind]||u.kind))+(u.reason?" · "+escapeHtml(u.reason):"");});
@@ -2137,7 +2137,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       const id=Number(data.slice("p:schedule:cancel:".length));
       await env.DB.prepare("DELETE FROM scheduled_messages WHERE id=? AND chat_id=?").bind(id,String(chatId)).run();
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"پیام زمان‌بندی لغو شد."});
-      q.data="p:scheduleinfo"; return await handleFeatureCallback(env,{callback_query:q},webhookUrl);
+      q.data="p:scheduleinfo"; return await handleFeatureCallbackImpl(env,{callback_query:q},webhookUrl);
     } else if(data==="p:sizeinfo") {
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📏 <b>اطلاعات مدیا</b>\n\nبرای دریافت نوع، حجم، ابعاد و مشخصات فایل، روی پیام مدیای موردنظر ریپلای کن و دستور <code>/size</code> را بفرست.\nاین ابزار در حال حاضر مخصوص Sudo است.",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"⬅️ بازگشت",callback_data:"p:folder:tools"}]]}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
