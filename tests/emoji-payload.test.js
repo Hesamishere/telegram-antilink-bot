@@ -73,8 +73,8 @@ const rtlMessage = applyCustomEmojiPayload("sendMessage", {
   chat_id: 1,
   text: "🎉 نتیجه بازی عالی شد!\n📌 بازیکن: Hesam"
 });
-assert.equal(rtlMessage.text.split("\n")[0], rtlMark + "🎉 نتیجه بازی عالی شد!" + rtlMark);
-assert.equal(rtlMessage.text.split("\n")[1], rtlMark + "📌 بازیکن: Hesam" + rtlMark);
+assert.equal(rtlMessage.text.split("\n")[0], rtlMark + '<tg-emoji emoji-id="5461151367559141950">🎉</tg-emoji> نتیجه بازی عالی شد!' + rtlMark);
+assert.equal(rtlMessage.text.split("\n")[1], rtlMark + '<tg-emoji emoji-id="5397782960512444700">📌</tg-emoji> بازیکن: Hesam' + rtlMark);
 
 const rtlButtons = applyCustomEmojiPayload("editMessageText", {
   text: "پنل مدیریت",
