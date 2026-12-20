@@ -4,15 +4,12 @@ export function safeJson(value, fallback = null) {
   try { return JSON.parse(value); } catch { return fallback; }
 }
 
-// Temporary default superuser. SUPERUSER_IDS can override this per deployment.
-const DEFAULT_SUPERUSER_IDS = ["6560363545"];
-
+// Superuser identities are deployment-specific and must never be hard-coded.
 export function isSuperuser(userId, env) {
   if (userId == null) return false;
   const configured = String(env?.SUPERUSER_IDS || "")
     .split(",")
     .map(id => id.trim())
     .filter(Boolean);
-  const ids = configured.length ? configured : DEFAULT_SUPERUSER_IDS;
-  return ids.includes(String(userId));
+  return configured.includes(String(userId));
 }
