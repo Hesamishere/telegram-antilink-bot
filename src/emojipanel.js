@@ -7,7 +7,7 @@
 //   4) the panel offers "register another" so the cycle can repeat.
 import {
   deleteCustomEmoji, ensureEmojiTable, listCustomEmoji,
-  loadCustomEmoji, normalizeEmoji, saveCustomEmoji, resetCustomEmoji, listBotCoreEmojiGlyphs, getCustomEmojiRegistry,
+  loadCustomEmoji, normalizeEmoji, saveCustomEmoji, resetCustomEmoji, listKnownEmojiGlyphs, listBotCoreEmojiGlyphs, getCustomEmojiRegistry,
 } from "./emoji.js";
 import { telegramRequest } from "./telegram.js";
 
