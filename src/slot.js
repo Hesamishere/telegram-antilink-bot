@@ -86,7 +86,8 @@ async function startGame(env, msg, rest, channelHost = false, channelId = null, 
   const chatId = msg.chat.id;
   const anonymousGroupAdmin = msg.sender_chat && String(msg.sender_chat.id) === String(chatId);
   if (ADMIN_ONLY && !channelHost && !anonymousGroupAdmin && !(await isGroupAdmin(env, chatId, msg.from.id))) {
-    return send(env, chatId, "🔒 فقط ادمین‌ها می‌تونن مسابقه بسازن.", msg.message_id);
+    // Consume unauthorized admin-only commands without sending a public reply.
+    return true;
   }
   const parts = String(rest || "").trim().split(/\s+/).filter(Boolean);
   const arg = (parts[0] || "all").toLowerCase();
