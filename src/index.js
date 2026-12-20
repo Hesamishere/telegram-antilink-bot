@@ -2023,7 +2023,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
     } else if(data==="nsfw:sensitivity") {
       const current=[25,50,75,100].includes(Number(cfg.nsfw_sensitivity))?Number(cfg.nsfw_sensitivity):50;
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🎚 <b>حساسیت بررسی مدیا</b>\n\nمقدار فعلی: <b>"+current+"٪</b>\n\nدرصد بالاتر یعنی موارد بیشتری برای بررسی انتخاب می‌شوند.",parse_mode:"HTML",reply_markup:{inline_keyboard:[
-        [25,50,75,100].map(v=>({text:(v===current?"🟢 ":"")+v+"٪"+(v===current?" ✓":""),callback_data:"nsfw:set:"+v,style:v===current?"success":"primary"}))],
+        [[25,50,75,100].map(v=>({text:(v===current?"🟢 ":"")+v+"٪"+(v===current?" ✓":""),callback_data:"nsfw:set:"+v,style:v===current?"success":"primary"}))],
         [{text:"⬅️ بازگشت به بررسی هوشمند",callback_data:"nsfw:home"}]
       ]}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
