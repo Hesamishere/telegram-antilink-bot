@@ -72,4 +72,21 @@ assert.equal(slotButtons[1].text, "توقف مسابقه");
 assert.doesNotMatch(slotButtons[0].text, /🎰/u);
 assert.doesNotMatch(slotButtons[1].text, /🎰/u);
 
+
+const slotSetupButtons = applyCustomEmojiPayload("sendMessage", { reply_markup: { inline_keyboard: [
+  [
+    { text: "🎯 هر ست کامل", callback_data: "p:game:casino:wins:all" },
+    { text: "7️⃣ ست 777", callback_data: "p:game:casino:wins:777" }
+  ],
+  [
+    { text: "🍋 ست لیمو", callback_data: "p:game:casino:wins:lemon" },
+    { text: "🍇 ست انگور", callback_data: "p:game:casino:wins:grape" }
+  ],
+  [{ text: "🟫 ست BAR", callback_data: "p:game:casino:wins:bar" }]
+] } }).reply_markup.inline_keyboard;
+assert.ok(slotSetupButtons[0][0].icon_custom_emoji_id, "full-set button should receive a premium icon");
+assert.ok(slotSetupButtons[0][1].icon_custom_emoji_id, "777 button should receive a premium icon");
+assert.doesNotMatch(slotSetupButtons[0][0].text, /🎯/u);
+assert.doesNotMatch(slotSetupButtons[0][1].text, /7️⃣/u);
+
 console.log("inline keyboard semantic-color tests passed");
