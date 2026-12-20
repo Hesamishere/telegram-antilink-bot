@@ -6,6 +6,10 @@ on:
       - main
   workflow_dispatch:
 
+concurrency:
+  group: cloudflare-worker-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   deploy:
     # The fork must never deploy against the upstream production D1 binding.
