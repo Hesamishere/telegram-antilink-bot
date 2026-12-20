@@ -2076,7 +2076,10 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       if(![25,50,75,100].includes(value)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"درصد نامعتبر است.",show_alert:true}); return true; }
       cfg.nsfw_sensitivity=value;
       await saveConfig(env,chatId,cfg);
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🧪 <b>تنظیمات بررسی هوشمند مدیا</b>\n\nحساسیت فعلی: <b>"+value+"٪</b>\nعدد بالاتر یعنی تصاویر بیشتری برای بررسی گزارش می‌شوند.",parse_mode:"HTML",reply_markup:nsfwSettingsKeyboard(cfg)});
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🎚 <b>حساسیت بررسی مدیا</b>\n\nمقدار فعلی: <b>"+value+"٪</b>\n\nدرصد بالاتر یعنی موارد بیشتری برای بررسی انتخاب می‌شوند.",parse_mode:"HTML",reply_markup:{inline_keyboard:[
+        [25,50,75,100].map(v=>({text:(v===value?"🟢 ":"")+v+"٪"+(v===value?" ✓":""),callback_data:"nsfw:set:"+v,style:v===value?"success":"primary"}))],
+        [{text:"⬅️ بازگشت به بررسی هوشمند",callback_data:"nsfw:home"}]
+      ]}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"حساسیت روی "+value+"٪ ذخیره شد."}); return true;
     } else if(data==="p:locks") {
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🔐 تنظیم قفل انواع پیام\nروی هر مورد بزن تا مجوز ارسال تغییر کند.",reply_markup:locksKeyboard(cfg)});
