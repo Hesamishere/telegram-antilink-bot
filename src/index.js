@@ -897,7 +897,7 @@ function nsfwSettingsKeyboard(cfg) {
   return {inline_keyboard:[
     [{text:"وضعیت بررسی: "+(cfg.nsfw_review===true?"روشن (فعال)":"خاموش (غیرفعال)"),callback_data:"nsfw:toggle",style:cfg.nsfw_review===true?"success":"danger"}],
     [25,50,75,100].map(v=>({text:v+"٪"+(v===current?" (فعلی)":""),callback_data:"nsfw:set:"+v,...(v===current?{style:"success"}:{})})),
-    [{text:"🎯 قوانین اختصاصی گروه",callback_data:"nsfw:rules"}],
+    [{text:"🎯 قوانین اختصاصی مدیا",callback_data:"nsfw:rules"}],
     [{text:"⚙️ تنظیم واکنش به تخلف",callback_data:"nsfw:media"}],
     [{text:"⬅️ بازگشت به بررسی هوشمند",callback_data:"p:folder:smart"}]
   ]};
@@ -1997,7 +1997,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       catch(e) { if(!String(e?.message||e).toLowerCase().includes("message is not modified")) throw e; }
       return true;
     } else if(data==="p:nsfw_review") {
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🧪 <b>تنظیمات بررسی هوشمند عکس</b>\n\nحساسیت فعلی: <b>"+( [25,50,75,100].includes(Number(cfg.nsfw_sensitivity))?Number(cfg.nsfw_sensitivity):50 )+"٪</b>\nعدد بالاتر یعنی تصاویر بیشتری برای بررسی گزارش می‌شوند.",parse_mode:"HTML",reply_markup:nsfwSettingsKeyboard(cfg)});
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🧪 <b>تنظیمات بررسی هوشمند مدیا</b>\n\nحساسیت فعلی: <b>"+( [25,50,75,100].includes(Number(cfg.nsfw_sensitivity))?Number(cfg.nsfw_sensitivity):50 )+"٪</b>\nعدد بالاتر یعنی تصاویر بیشتری برای بررسی گزارش می‌شوند.",parse_mode:"HTML",reply_markup:nsfwSettingsKeyboard(cfg)});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="nsfw:rules") {
       const rows=await customVisionRulesText(env,chatId);
@@ -2018,14 +2018,14 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
     } else if(data==="nsfw:toggle") {
       cfg.nsfw_review=cfg.nsfw_review!==true;
       await saveConfig(env,chatId,cfg);
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🧪 <b>تنظیمات بررسی هوشمند عکس</b>\n\nحساسیت فعلی: <b>"+( [25,50,75,100].includes(Number(cfg.nsfw_sensitivity))?Number(cfg.nsfw_sensitivity):50 )+"٪</b>\nعدد بالاتر یعنی تصاویر بیشتری برای بررسی گزارش می‌شوند.",parse_mode:"HTML",reply_markup:nsfwSettingsKeyboard(cfg)});
-      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:cfg.nsfw_review?"بررسی هوشمند عکس روشن شد.":"بررسی هوشمند عکس خاموش شد."}); return true;
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🧪 <b>تنظیمات بررسی هوشمند مدیا</b>\n\nحساسیت فعلی: <b>"+( [25,50,75,100].includes(Number(cfg.nsfw_sensitivity))?Number(cfg.nsfw_sensitivity):50 )+"٪</b>\nعدد بالاتر یعنی تصاویر بیشتری برای بررسی گزارش می‌شوند.",parse_mode:"HTML",reply_markup:nsfwSettingsKeyboard(cfg)});
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:cfg.nsfw_review?"بررسی هوشمند مدیا روشن شد.":"بررسی هوشمند مدیا خاموش شد."}); return true;
     } else if(data.startsWith("nsfw:set:")) {
       const value=Number(data.slice("nsfw:set:".length));
       if(![25,50,75,100].includes(value)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"درصد نامعتبر است.",show_alert:true}); return true; }
       cfg.nsfw_sensitivity=value;
       await saveConfig(env,chatId,cfg);
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🧪 <b>تنظیمات بررسی هوشمند عکس</b>\n\nحساسیت فعلی: <b>"+value+"٪</b>\nعدد بالاتر یعنی تصاویر بیشتری برای بررسی گزارش می‌شوند.",parse_mode:"HTML",reply_markup:nsfwSettingsKeyboard(cfg)});
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🧪 <b>تنظیمات بررسی هوشمند مدیا</b>\n\nحساسیت فعلی: <b>"+value+"٪</b>\nعدد بالاتر یعنی تصاویر بیشتری برای بررسی گزارش می‌شوند.",parse_mode:"HTML",reply_markup:nsfwSettingsKeyboard(cfg)});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"حساسیت روی "+value+"٪ ذخیره شد."}); return true;
     } else if(data==="p:locks") {
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🔐 تنظیم قفل انواع پیام\nروی هر مورد بزن تا مجوز ارسال تغییر کند.",reply_markup:locksKeyboard(cfg)});
