@@ -230,6 +230,9 @@ function isSuperuser(userId) { return sharedIsSuperuser(userId, superuserEnv); }
 
 async function isBotAdmin(env, userId) {
   if (!userId || isSuperuser(userId)) return false;
+  // This check runs before config() in panel callbacks, so initialize D1
+  // feature tables here before querying bot_admins.
+  await ensureFeatureTables(env);
   const row = await env.DB.prepare("SELECT 1 AS allowed FROM bot_admins WHERE user_id=? LIMIT 1").bind(String(userId)).first();
   return !!row;
 }
