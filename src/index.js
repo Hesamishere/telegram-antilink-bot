@@ -347,7 +347,7 @@ const COMMAND_ALIASES = {
   groups: ["گروه‌ها","گروهها","گپ‌ها","گپها"], groupinfo: ["اطلاعات_گروه","گروه"],
   mute: ["سکوت","میوت","m"], unmute: ["رفع_سکوت","آنمیوت"], clearmutes: ["پاکسازی_سکوت","پاکسازی_لیست_سکوت","حذف_سکوت"],
   lock: ["قفل","قفل_کردن_گروه"], unlock: ["باز","باز_کردن_گروه","بازکردن_قفل","رفع_قفل"], locksticker: ["قفل_استیکر","قفل_استیکرها"], unlocksticker: ["بازکردن_قفل_استیکر","رفع_قفل_استیکر"], lockgif: ["قفل_گیف"], unlockgif: ["بازکردن_قفل_گیف","رفع_قفل_گیف"], filtersticker: ["فیلتر_پک_استیکر"], unfiltersticker: ["حذف_فیلتر_پک_استیکر"], filtergif: ["فیلتر_گیف"], unfiltergif: ["حذف_فیلتر_گیف"],
-  tag: ["لقب"], untag: ["حذف_لقب"], ban: ["بن","اخراج","b"], unban: ["آنبن","رفع_بن"], joke: ["جوک"], bio: ["بیو","بیوجنراتور"],
+  tag: ["لقب"], untag: ["حذف_لقب"], ban: ["بن","اخراج"], unban: ["آنبن","رفع_بن"], joke: ["جوک"], bio: ["بیو","بیوجنراتور"],
   vip: ["ویژه"], unvip: ["حذف_ویژه"], viplist: ["لیست_ویژه"],
   setwelcome: ["تنظیم_خوشامد"], setchannel: ["تنظیم_کانال"],
   antilink: ["ضدلینک"], antiswear: ["ضدفحش"], welcome: ["خوشامد"], antiforward: ["ضدفوروارد"], antiphishing: ["ضدفیشینگ"], antibot: ["ضدربات"], autodelete: ["حذف_خودکار"], dailyreport: ["گزارش_روزانه"], nsfw: ["بررسی_تصویر","بررسی_عکس"], allowdomain: ["مجاز_کردن_دامنه"], removedomain: ["حذف_دامنه"], domains: ["دامنه‌ها","دامنه_ها"],
@@ -1325,6 +1325,19 @@ async function handleFeatureCallback(env,update,webhookUrl) {
   if(data.startsWith("usr:")) {
     const groupId=q.message?.chat?.id;
     const parts=data.split(":");
+    if(!groupId || !["group","supergroup"].includes(q.message?.chat?.type)) {
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
+    }
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS panel_owners (chat_id TEXT NOT NULL,message_id TEXT NOT NULL,owner_id TEXT NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(chat_id,message_id))").run();
+    const panelOwner=await env.DB.prepare("SELECT owner_id FROM panel_owners WHERE chat_id=? AND message_id=?")
+      .bind(String(groupId),String(q.message.message_id)).first();
+    if(!panelOwner || String(panelOwner.owner_id)!==String(q.from.id)) {
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این پنل متعلق به کاربر دیگری است یا منقضی شده؛ پنل خودت را دوباره باز کن.",show_alert:true});
+      return true;
+    }
+    if(!(await isAdmin(env,groupId,q.from.id))) {
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
+    }
     if(data==="usr:close") {
       await tg(env,"editMessageReplyMarkup",{chat_id:groupId,message_id:q.message.message_id,reply_markup:{inline_keyboard:[]}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"پنل بسته شد."});
@@ -2440,12 +2453,12 @@ async function commandTarget(env, msg) {
 async function requireAdmin(env, msg) {
   if (msg.from && isSuperuser(msg.from.id)) return true;
   try {
-    if (await adminOnly(env, msg)) return true;
-    await send(env, msg.chat.id, "فقط ادمین‌ها.", { reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true } });
-  } catch {
-    await send(env, msg.chat.id, "نتونستم دسترسی ادمین رو بررسی کنم. دسترسی ربات رو چک کن.");
+    // Admin-only commands are intentionally silent for non-admin users.
+    return await adminOnly(env, msg);
+  } catch (error) {
+    console.log("admin command permission check failed", error?.message || String(error));
+    return false;
   }
-  return false;
 }
 async function getWarnings(env, chatId, userId) {
   const row=await env.DB.prepare("SELECT count FROM warning_counts WHERE chat_id=? AND user_id=?").bind(String(chatId),String(userId)).first();
@@ -2617,7 +2630,13 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
         if (["administrator","creator"].includes(member.status)) return reply("پرمیشن‌های ادمین‌ها و مالک گروه از این پنل قابل تغییر نیست.");
         if (["left","kicked"].includes(member.status)) return reply("این کاربر در حال حاضر عضو گروه نیست.");
         const state=userPermissionState(member,chat);
-        return reply(userPermissionPanelText(member.user||u,member,state),{parse_mode:"HTML",reply_markup:userPermissionKeyboard(u.id,state)});
+        const sent=await reply(userPermissionPanelText(member.user||u,member,state),{parse_mode:"HTML",reply_markup:userPermissionKeyboard(u.id,state)});
+        if(sent?.message_id) {
+          await env.DB.prepare("CREATE TABLE IF NOT EXISTS panel_owners (chat_id TEXT NOT NULL,message_id TEXT NOT NULL,owner_id TEXT NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(chat_id,message_id))").run();
+          await env.DB.prepare("INSERT OR REPLACE INTO panel_owners(chat_id,message_id,owner_id,created_at) VALUES(?,?,?,?)")
+            .bind(String(chatId),String(sent.message_id),String(msg.from.id),Math.floor(Date.now()/1000)).run();
+        }
+        return sent;
       } catch(error) {
         console.log("user permission panel error",error?.message||String(error));
         return reply("دریافت دسترسی‌های این کاربر ناموفق بود. مطمئن شو ربات ادمین گروه و دارای دسترسی محدودکردن اعضاست.");
