@@ -17,11 +17,13 @@ Never put real values in the repository. The setup flow stores these values for 
 
 The current production D1 binding and database ID in `wrangler.toml` must remain unchanged. Do not replace the ID, create a replacement database, reset it, or run the bootstrap schema against the production database as part of this contribution.
 
-The source no longer contains a hard-coded Sudo account. Before the first deployment of this revision to an existing Worker, the maintainer must add `SUPERUSER_IDS` to that Worker's Cloudflare **Settings → Variables and Secrets** using the current owner's Telegram numeric ID. Verify that the variable is present before allowing the new revision to deploy. Do not put that value in source control.
+The source preserves the exact default Sudo owner fallback that already existed in the upstream project. This keeps the current production owner authorized without a one-time Cloudflare dashboard change or a new GitHub Actions secret. A non-empty `SUPERUSER_IDS` value overrides that fallback for a separate deployment.
+
+For new installations, the Deploy to Cloudflare setup flow reads `.dev.vars.example` and prompts for `SUPERUSER_IDS` alongside the installer's own bot token, bot ID, and webhook secret. The installer must replace the placeholder with their own Telegram numeric user ID(s); this explicit value takes precedence over the existing default owner fallback. Do not commit real bot tokens or webhook secrets.
 
 `keep_vars = true` is enabled in `wrangler.toml` so Wrangler deployments preserve variables configured through the Cloudflare dashboard. Cloudflare Worker secrets are retained across deployments as well.
 
-The existing GitHub Actions deployment remains automatic on pushes to `main`. It runs the Node regression tests and Worker syntax checks, then deploys with the existing `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository secrets. No new GitHub secret is required for `SUPERUSER_IDS`; that value belongs to the Worker runtime configuration.
+The existing GitHub Actions deployment remains automatic on pushes to `main`. It runs the Node regression tests and Worker syntax checks, then deploys with the repository's existing `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets. The deployment job is scoped to the upstream repository so pushes to the MHDLabs fork cannot deploy against the upstream production D1 database. Once the PR is merged, the normal upstream push-to-main deployment runs without a manual trigger. No new GitHub secret or maintainer action is required for `SUPERUSER_IDS`.
 
 ### Manual setup outside the Deploy button
 
