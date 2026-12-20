@@ -8,6 +8,9 @@ on:
 
 jobs:
   deploy:
+    # The fork must never deploy against the upstream production D1 binding.
+    # Once merged upstream, the original automatic main-branch deployment remains active.
+    if: github.repository == 'Hesamishere/telegram-antilink-bot'
     runs-on: ubuntu-latest
     permissions:
       contents: read
