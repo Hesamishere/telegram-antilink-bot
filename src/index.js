@@ -545,6 +545,7 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS group_users (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,username TEXT,first_name TEXT,last_name TEXT,updated_at TEXT DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(chat_id,user_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS panel_input_pending (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,action TEXT NOT NULL,prompt_message_id TEXT NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(chat_id,user_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS panel_owners (chat_id TEXT NOT NULL,message_id TEXT NOT NULL,owner_id TEXT NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(chat_id,message_id))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS panel_callback_locks (chat_id TEXT NOT NULL,message_id TEXT NOT NULL,lock_id TEXT NOT NULL,locked_at INTEGER NOT NULL,PRIMARY KEY(chat_id,message_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS active_word_games (chat_id TEXT PRIMARY KEY,word TEXT NOT NULL,created_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS quiet_timer_games (chat_id TEXT PRIMARY KEY,duration_seconds INTEGER NOT NULL,creator_id TEXT NOT NULL,creator_name TEXT NOT NULL,last_user_id TEXT,last_user_name TEXT,last_username TEXT,last_message_at INTEGER,status TEXT NOT NULL DEFAULT 'active',created_at INTEGER NOT NULL,finished_at INTEGER,prompt_message_id INTEGER)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS nsfw_review_events (id INTEGER PRIMARY KEY AUTOINCREMENT,chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,user_id TEXT NOT NULL,category TEXT NOT NULL,confidence INTEGER NOT NULL,label TEXT NOT NULL,review_status TEXT NOT NULL DEFAULT 'pending',created_at INTEGER NOT NULL,UNIQUE(chat_id,message_id))"),
@@ -1232,7 +1233,7 @@ async function handleOddEvenDiceMessage(env,msg) {
   return true;
 }
 
-async function handleFeatureCallback(env,update,webhookUrl) {
+async function handleFeatureCallbackImpl(env,update,webhookUrl) {
   const q=update.callback_query;
   if (!q?.data) return false;
   const data=q.data;
@@ -1943,7 +1944,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       const target=routes[tool];
       if(target==="p:locks"){await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🔐 <b>تنظیم قفل انواع پیام</b>\nروی هر مورد بزن تا مجوز ارسال تغییر کند.",parse_mode:"HTML",reply_markup:locksKeyboard(cfg)});}
       else if(target==="ar:list"){const rows=await env.DB.prepare("SELECT id,trigger_word,response_type,enabled FROM auto_responses WHERE chat_id=? ORDER BY id DESC LIMIT 20").bind(String(chatId)).all();const keyboard=[];for(const row of rows.results||[]){const enabled=Number(row.enabled)!==0;keyboard.push([{text:String(row.trigger_word).slice(0,24)+" · "+row.response_type+(enabled?" (فعال)":" (خاموش)"),callback_data:"ar:toggle:"+row.id,style:enabled?"success":"danger"},{text:"حذف",callback_data:"ar:delete:"+row.id,style:"danger"}]);}keyboard.push([{text:"➕ افزودن پاسخ",callback_data:"ar:add"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:"+section}]);await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"💬 <b>پاسخ خودکار</b>\n\nبرای فعال/غیرفعال‌کردن روی ردیف بزن؛ برای حذف از 🗑 استفاده کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});}
-      else if(["p:join:home","p:stats","p:reports","p:locktimer","p:loginfo","p:warnpolicy","p:channelinfo","p:rulesinfo","p:historyinfo","p:vipinfo","p:scheduleinfo","p:sizeinfo","p:dumpinfo"].includes(target) || String(target||"").startsWith("p:feature:") || String(target||"").startsWith("p:game:")) { q.data=target; return await handleFeatureCallback(env,{callback_query:q},webhookUrl); }
+      else if(["p:join:home","p:stats","p:reports","p:locktimer","p:loginfo","p:warnpolicy","p:channelinfo","p:rulesinfo","p:historyinfo","p:vipinfo","p:scheduleinfo","p:sizeinfo","p:dumpinfo"].includes(target) || String(target||"").startsWith("p:feature:") || String(target||"").startsWith("p:game:")) { q.data=target; return await handleFeatureCallbackImpl(env,{callback_query:q},webhookUrl); }
       else {const messages={group_stats:"آمار گروه از بخش /stats نیز در دسترس است.",dump:"برای دریافت آرشیو پیام‌ها از دستور /dump استفاده کن؛ دسترسی این ابزار محدود به Sudo است.",size:"برای مشاهده مشخصات مدیا، روی پیام موردنظر ریپلای و /size را اجرا کن.",schedule:"برای زمان‌بندی پیام از /schedule استفاده کن.",rules:"تنظیم قوانین با /setrules و نمایش آن با /rules انجام می‌شود.",channel:"اتصال کانال با /setchannel انجام می‌شود.",audit_channel:"کانال گزارش با /setlog تنظیم می‌شود.",warn_policy:"سیاست اخطار از /warnsettings قابل تنظیم است.",vip_manager:"مدیریت اعضای ویژه با /vip و /unvip انجام می‌شود.",moderation_history:"فهرست سکوت، محدودیت و بن از بخش مدیریت گروه قابل مشاهده است."};await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:messages[tool]||"این گزینه در دسترس نیست.",show_alert:true});return true;}
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     }
@@ -2188,6 +2189,33 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     try { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"انجام نشد؛ دسترسی ربات را بررسی کن.",show_alert:true}); } catch(error) { console.log("Telegram callback answer failed",error?.message||String(error)); }
   }
   return true;
+}
+async function handleFeatureCallback(env,update,webhookUrl) {
+  const q=update?.callback_query;
+  const data=String(q?.data||"");
+  if(!q?.message?.chat?.id || !q?.message?.message_id || !/^(p:|l:|nsfw:|media:|ar:)/.test(data)) {
+    return handleFeatureCallbackImpl(env,update,webhookUrl);
+  }
+  const chatId=String(q.message.chat.id),messageId=String(q.message.message_id);
+  const now=Math.floor(Date.now()/1000),lockId=String(q.id||crypto.randomUUID());
+  try {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS panel_callback_locks (chat_id TEXT NOT NULL,message_id TEXT NOT NULL,lock_id TEXT NOT NULL,locked_at INTEGER NOT NULL,PRIMARY KEY(chat_id,message_id))").run();
+    const claim=await env.DB.prepare("INSERT INTO panel_callback_locks(chat_id,message_id,lock_id,locked_at) VALUES(?,?,?,?) ON CONFLICT(chat_id,message_id) DO UPDATE SET lock_id=excluded.lock_id,locked_at=excluded.locked_at WHERE panel_callback_locks.locked_at<=?")
+      .bind(chatId,messageId,lockId,now,now-15).run();
+    if(Number(claim?.meta?.changes||0)!==1) {
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"پنل در حال به‌روزرسانی است؛ لحظه‌ای صبر کن."});
+      return true;
+    }
+    try {
+      return await handleFeatureCallbackImpl(env,update,webhookUrl);
+    } finally {
+      await env.DB.prepare("DELETE FROM panel_callback_locks WHERE chat_id=? AND message_id=? AND lock_id=?").bind(chatId,messageId,lockId).run();
+    }
+  } catch(error) {
+    console.log("panel callback serialization error",error?.message||String(error));
+    try { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"پنل موقتاً شلوغ است؛ دوباره امتحان کن."}); } catch {}
+    return true;
+  }
 }
 async function detectSpam(env,msg,cfg) {
   if(cfg.antispam!==true) return false;
