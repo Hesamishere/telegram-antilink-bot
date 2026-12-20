@@ -898,17 +898,17 @@ function nsfwSettingsKeyboard(cfg) {
     [{text:"وضعیت بررسی: "+(cfg.nsfw_review===true?"روشن (فعال)":"خاموش (غیرفعال)"),callback_data:"nsfw:toggle",style:cfg.nsfw_review===true?"success":"danger"}],
     [25,50,75,100].map(v=>({text:v+"٪"+(v===current?" (فعلی)":""),callback_data:"nsfw:set:"+v,...(v===current?{style:"success"}:{})})),
     [{text:"🎯 قوانین اختصاصی گروه",callback_data:"nsfw:rules"}],
-    [{text:"🧰 مدیریت مدیا",callback_data:"nsfw:media"}],
-    [{text:"⬅️ بازگشت به گزارش و ابزارها",callback_data:"p:folder:tools"}]
+    [{text:"⚙️ تنظیم واکنش به تخلف",callback_data:"nsfw:media"}],
+    [{text:"⬅️ بازگشت به بررسی هوشمند",callback_data:"p:folder:smart"}]
   ]};
 }
 function customVisionRulesKeyboard(rows=[]) {
   const keyboard=(rows||[]).slice(0,12).map(row=>[
-    {text:String(row.prompt).slice(0,28)+(Number(row.enabled)?" (فعال)":" (خاموش)"),callback_data:"nsfw:rule:toggle:"+row.id,style:Number(row.enabled)?"success":"danger"},
-    {text:"حذف",callback_data:"nsfw:rule:delete:"+row.id,style:"danger"}
+    {text:(Number(row.enabled)?"🟢 ":"⚪ ")+String(row.prompt).trim().slice(0,24),callback_data:"nsfw:rule:toggle:"+row.id,style:Number(row.enabled)?"success":"danger"},
+    {text:"🗑 حذف",callback_data:"nsfw:rule:delete:"+row.id,style:"danger"}
   ]);
-  keyboard.push([{text:"➕ افزودن قانون",callback_data:"nsfw:rule:add"}]);
-  keyboard.push([{text:"⬅️ بازگشت",callback_data:"nsfw:home"}]);
+  keyboard.push([{text:"➕ افزودن قانون جدید",callback_data:"nsfw:rule:add"}]);
+  keyboard.push([{text:"⬅️ بازگشت به تنظیمات بررسی",callback_data:"nsfw:home"}]);
   return {inline_keyboard:keyboard};
 }
 function isAllowedCustomVisionPrompt(value) {
@@ -929,19 +929,22 @@ function mediaSettingsKeyboard(cfg) {
   const duration=[3600,21600,43200,86400,604800,2592000].includes(Number(cfg.media_duration))?Number(cfg.media_duration):86400;
   const durationLabel={3600:"۱ ساعت",21600:"۶ ساعت",43200:"۱۲ ساعت",86400:"۱ روز",604800:"۷ روز",2592000:"۳۰ روز"};
   return {inline_keyboard:[
-    [{text:"حذف"+(action==="delete"?" (فعلی)":""),callback_data:"media:action:delete",...(action==="delete"?{style:"success"}:{})},{text:"حذف + محدودیت کاربر"+(action==="delete_restrict"?" (فعلی)":""),callback_data:"media:action:delete_restrict",...(action==="delete_restrict"?{style:"success"}:{})}],
-    [{text:"گزارش: "+(cfg.media_report!==false?"روشن (فعال)":"خاموش (غیرفعال)"),callback_data:"media:report:toggle",style:cfg.media_report!==false?"success":"danger"}],
-    [{text:"بن دائمی"+(punishment==="ban"?" (فعلی)":""),callback_data:"media:punishment:ban",...(punishment==="ban"?{style:"success"}:{})},{text:"میوت دائمی"+(punishment==="mute_forever"?" (فعلی)":""),callback_data:"media:punishment:mute_forever",...(punishment==="mute_forever"?{style:"success"}:{})}],
-    [{text:"میوت زمان‌دار"+(punishment==="mute_timed"?" (فعلی)":""),callback_data:"media:punishment:mute_timed",...(punishment==="mute_timed"?{style:"success"}:{})}],
-    [3600,21600,43200,86400,604800,2592000].map(v=>({text:durationLabel[v]+(v===duration?" (فعلی)":""),callback_data:"media:duration:"+v,...(v===duration?{style:"success"}:{})})),
-    [{text:"⬅️ بازگشت به بررسی هوشمند عکس",callback_data:"nsfw:home"}]
+    [{text:"حذف پیام"+(action==="delete"?" ✓":""),callback_data:"media:action:delete",...(action==="delete"?{style:"success"}:{})},{text:"حذف + محدودیت"+(action==="delete_restrict"?" ✓":""),callback_data:"media:action:delete_restrict",...(action==="delete_restrict"?{style:"success"}:{})}],
+    [{text:"گزارش به مدیران: "+(cfg.media_report!==false?"روشن":"خاموش"),callback_data:"media:report:toggle",style:cfg.media_report!==false?"success":"danger"}],
+    [{text:"بن دائمی"+(punishment==="ban"?" ✓":""),callback_data:"media:punishment:ban",...(punishment==="ban"?{style:"success"}:{})},{text:"محدودیت دائمی"+(punishment==="mute_forever"?" ✓":""),callback_data:"media:punishment:mute_forever",...(punishment==="mute_forever"?{style:"success"}:{})}],
+    [{text:"محدودیت زمان‌دار"+(punishment==="mute_timed"?" ✓":""),callback_data:"media:punishment:mute_timed",...(punishment==="mute_timed"?{style:"success"}:{})}],
+    [3600,21600].map(v=>({text:durationLabel[v]+(v===duration?" ✓":""),callback_data:"media:duration:"+v,...(v===duration?{style:"success"}:{})})),
+    [43200,86400].map(v=>({text:durationLabel[v]+(v===duration?" ✓":""),callback_data:"media:duration:"+v,...(v===duration?{style:"success"}:{})})),
+    [604800,2592000].map(v=>({text:durationLabel[v]+(v===duration?" ✓":""),callback_data:"media:duration:"+v,...(v===duration?{style:"success"}:{})})),
+    [{text:"⬅️ بازگشت به بررسی هوشمند مدیا",callback_data:"nsfw:home"}]
   ]};
 }
 function mediaSettingsText(cfg) {
   const punishmentLabel={ban:"بن دائمی",mute_forever:"میوت دائمی",mute_timed:"میوت زمان‌دار"};
   const durationLabel={3600:"۱ ساعت",21600:"۶ ساعت",43200:"۱۲ ساعت",86400:"۱ روز",604800:"۷ روز",2592000:"۳۰ روز"};
   const duration=[3600,21600,43200,86400,604800,2592000].includes(Number(cfg.media_duration))?Number(cfg.media_duration):86400;
-  return "🧰 <b>مدیریت مدیا</b>\n\nگزارش ادمین‌ها: <b>"+(cfg.media_report!==false?"روشن":"خاموش")+"</b>\nنوع محدودیت: <b>"+(punishmentLabel[cfg.media_punishment||"ban"]||punishmentLabel.ban)+"</b>\nمدت میوت: <b>"+durationLabel[duration]+"</b>";
+  const actionLabel=cfg.media_action==="delete_restrict"?"حذف پیام و اعمال محدودیت":"فقط حذف پیام";
+  return "⚙️ <b>واکنش به تشخیص مشکوک</b>\n\nاقدام اصلی: <b>"+actionLabel+"</b>\nگزارش به مدیران: <b>"+(cfg.media_report!==false?"روشن":"خاموش")+"</b>\nنوع محدودیت: <b>"+(punishmentLabel[cfg.media_punishment||"ban"]||punishmentLabel.ban)+"</b>\nمدت محدودیت زمان‌دار: <b>"+durationLabel[duration]+"</b>\n\nتنظیمات انتخاب‌شده با علامت ✓ مشخص می‌شوند.";
 }
 function locksKeyboard(cfg) {
   const items=[["can_send_messages","متن"],["can_send_photos","عکس"],["can_send_videos","ویدئو"],["can_send_audios","صوت"],["can_send_documents","فایل"],["can_send_polls","نظرسنجی"],["can_send_other_messages","استیکر و گیف"],["can_add_web_page_previews","پیش‌نمایش لینک"],["can_invite_users","دعوت عضو"]];
@@ -1979,7 +1982,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:mediaSettingsText(cfg),parse_mode:"HTML",reply_markup:mediaSettingsKeyboard(cfg)});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="nsfw:home") {
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🧪 <b>تنظیمات بررسی هوشمند عکس</b>\n\nحساسیت فعلی: <b>"+([25,50,75,100].includes(Number(cfg.nsfw_sensitivity))?Number(cfg.nsfw_sensitivity):50)+"٪</b>\nعدد بالاتر یعنی تصاویر بیشتری برای بررسی گزارش می‌شوند.",parse_mode:"HTML",reply_markup:nsfwSettingsKeyboard(cfg)});
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🧠 <b>بررسی هوشمند مدیا</b>\n\nحساسیت فعلی: <b>"+([25,50,75,100].includes(Number(cfg.nsfw_sensitivity))?Number(cfg.nsfw_sensitivity):50)+"٪</b>\nعدد بالاتر یعنی تصاویر بیشتری برای بررسی گزارش می‌شوند.",parse_mode:"HTML",reply_markup:nsfwSettingsKeyboard(cfg)});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data.startsWith("media:")) {
       const parts=data.split(":");
@@ -1998,7 +2001,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="nsfw:rules") {
       const rows=await customVisionRulesText(env,chatId);
-      const body="🎯 <b>قوانین اختصاصی بررسی تصویر</b>\n\nقانون‌ها را با زبان طبیعی بنویس؛ مثلاً «وجود تبلیغ یا واترمارک روی تصویر». فقط محتوای قابل مشاهده مثل اشیا، نوشته‌ها و نمادها پشتیبانی می‌شود. این بخش زمانی فعال است که بررسی هوشمند مدیا روشن باشد.\n\n🟢 فعال | ⚪ غیرفعال\nبرای تغییر وضعیت روی نام قانون و برای حذف روی 🗑 بزن.";
+      const body="🎯 <b>قوانین اختصاصی بررسی مدیا</b>\n\nموارد قابل مشاهده در عکس و فریم آغازین ویدئو را تعریف کن؛ مثل وجود تبلیغ، واترمارک یا QR.\n\n🟢 فعال | ⚪ غیرفعال\nبرای تغییر وضعیت روی نام قانون و برای حذف روی 🗑 بزن.";
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:body,parse_mode:"HTML",reply_markup:customVisionRulesKeyboard(rows)});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="nsfw:rule:add") {
@@ -2010,7 +2013,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       if(action==="delete") await env.DB.prepare("DELETE FROM vision_custom_prompts WHERE id=? AND chat_id=?").bind(id,String(chatId)).run();
       else await env.DB.prepare("UPDATE vision_custom_prompts SET enabled=CASE WHEN enabled=1 THEN 0 ELSE 1 END WHERE id=? AND chat_id=?").bind(id,String(chatId)).run();
       const rows=await customVisionRulesText(env,chatId);
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🎯 <b>قوانین اختصاصی بررسی تصویر</b>\n\n🟢 فعال | ⚪ غیرفعال\nبرای تغییر وضعیت روی نام قانون و برای حذف روی 🗑 بزن.",parse_mode:"HTML",reply_markup:customVisionRulesKeyboard(rows)});
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🎯 <b>قوانین اختصاصی بررسی مدیا</b>\n\n🟢 فعال | ⚪ غیرفعال\nبرای تغییر وضعیت روی نام قانون و برای حذف روی 🗑 بزن.",parse_mode:"HTML",reply_markup:customVisionRulesKeyboard(rows)});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:action==="delete"?"قانون حذف شد.":"وضعیت قانون تغییر کرد."}); return true;
     } else if(data==="nsfw:toggle") {
       cfg.nsfw_review=cfg.nsfw_review!==true;
