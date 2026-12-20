@@ -12,6 +12,11 @@ const requireAdmin = source.match(/async function requireAdmin\(env, msg\) \{[\s
 assert.match(requireAdmin, /return await adminOnly\(env, msg\)/u);
 assert.doesNotMatch(requireAdmin, /\bsend\s*\(/u, "unauthorized admin commands must be silent");
 
+assert.match(source, /case "setbotadmin":[\s\S]*?if \(!msg\.from \|\| !isSuperuser\(msg\.from\.id\)\) return;/u);
+assert.match(source, /case "size": \{\s*if\(!msg\.from \|\| !isSuperuser\(msg\.from\.id\)\) return;/u);
+assert.match(source, /if\(privateCommand && \["dump","size"\]\.includes\(privateCommand\.name\)\) \{\s*if\(!isSuperuser\(msg\.from\.id\)\) return;/u);
+assert.match(source, /if \(cmd && \["groups","groupinfo"\]\.includes\(cmd\.name\)\) \{\s*if \(!isSuperuser\(msg\.from\.id\)\) return;/u);
+
 assert.match(source, /if\(data\.startsWith\("usr:"\)\)[\s\S]*?panelOwner[\s\S]*?owner_id/u);
 assert.match(source, /case "user":[\s\S]*?INSERT OR REPLACE INTO panel_owners/u);
 console.log("admin command and panel ownership safety tests passed");
