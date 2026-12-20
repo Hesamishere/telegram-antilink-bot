@@ -526,7 +526,7 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS raid_joins (chat_id TEXT NOT NULL, user_id TEXT NOT NULL, created_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS raid_joins_recent ON raid_joins(chat_id,created_at)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS captcha_pending (token TEXT PRIMARY KEY, chat_id TEXT NOT NULL, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL)"),
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS scheduled_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL, text TEXT NOT NULL, send_at INTEGER NOT NULL, created_by TEXT NOT NULL)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS scheduled_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL, text TEXT NOT NULL, send_at INTEGER NOT NULL, created_by TEXT NOT NULL, claimed_at INTEGER)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS channel_sessions (user_id TEXT PRIMARY KEY, group_id TEXT NOT NULL, created_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS known_groups (chat_id TEXT PRIMARY KEY, title TEXT, username TEXT, type TEXT, bot_status TEXT, updated_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS moderation_records (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,username TEXT,first_name TEXT,last_name TEXT,kind TEXT NOT NULL,reason TEXT,expires_at INTEGER,active INTEGER NOT NULL DEFAULT 1,updated_at INTEGER NOT NULL,PRIMARY KEY(chat_id,user_id,kind))"),
@@ -560,6 +560,7 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS worker_usage_daily (day TEXT PRIMARY KEY,webhook_updates INTEGER NOT NULL DEFAULT 0,messages INTEGER NOT NULL DEFAULT 0,callbacks INTEGER NOT NULL DEFAULT 0,channel_posts INTEGER NOT NULL DEFAULT 0,membership_updates INTEGER NOT NULL DEFAULT 0,other_updates INTEGER NOT NULL DEFAULT 0)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS ai_usage_daily (day TEXT NOT NULL,model TEXT NOT NULL,calls INTEGER NOT NULL DEFAULT 0,retries INTEGER NOT NULL DEFAULT 0,frames INTEGER NOT NULL DEFAULT 0,input_tokens_est INTEGER NOT NULL DEFAULT 0,output_tokens_est INTEGER NOT NULL DEFAULT 0,input_tokens_reported INTEGER NOT NULL DEFAULT 0,output_tokens_reported INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(day,model))")
   ]);
+  try { await env.DB.prepare("ALTER TABLE scheduled_messages ADD COLUMN claimed_at INTEGER").run(); } catch(error) { if(!/duplicate column name/i.test(String(error?.message||error))) console.log("scheduled_messages schema migration failed",error?.message||String(error)); }
   for (const column of ["joined_first_name TEXT","joined_last_name TEXT","joined_username TEXT","status TEXT NOT NULL DEFAULT 'approved'"]) { try { await env.DB.prepare("ALTER TABLE referral_events ADD COLUMN "+column).run(); } catch(error) { if(!/duplicate column name/i.test(String(error?.message||error))) console.log("referral_events schema migration failed",error?.message||String(error)); } }
   try { await env.DB.prepare("ALTER TABLE nsfw_feedback_stats ADD COLUMN missed_count INTEGER NOT NULL DEFAULT 0").run(); } catch(error) { if(!/duplicate column name/i.test(String(error?.message||error))) console.log("referral_events schema migration failed",error?.message||String(error)); }
   try { await env.DB.prepare("ALTER TABLE quiet_timer_games ADD COLUMN prompt_message_id INTEGER").run(); } catch(error) { if(!/duplicate column name/i.test(String(error?.message||error))) console.log("referral_events schema migration failed",error?.message||String(error)); }
@@ -2222,10 +2223,21 @@ async function runScheduled(env) {
   const day=tehranDateKey(now), clock=tehranClock(now);
   // Countdown announcements are daily at local midnight; the module checks the configured timezone.
   await runEventCountdown(env);
-  const due=await env.DB.prepare("SELECT id,chat_id,text FROM scheduled_messages WHERE send_at<=? ORDER BY send_at LIMIT 20").bind(now).all();
+  // Claim due messages atomically so overlapping cron invocations cannot send duplicates.
+  // A stale claim is retried after five minutes if an invocation dies mid-send.
+  const due=await env.DB.prepare("SELECT id,chat_id,text FROM scheduled_messages WHERE send_at<=? AND (claimed_at IS NULL OR claimed_at<=?) ORDER BY send_at LIMIT 20")
+    .bind(now,now-300).all();
   for(const item of due.results||[]) {
-    try { await send(env,item.chat_id,item.text); } catch(e) { console.log("scheduled send error",e?.message||String(e)); }
-    await env.DB.prepare("DELETE FROM scheduled_messages WHERE id=?").bind(item.id).run();
+    const claim=await env.DB.prepare("UPDATE scheduled_messages SET claimed_at=? WHERE id=? AND (claimed_at IS NULL OR claimed_at<=?)")
+      .bind(now,item.id,now-300).run();
+    if(Number(claim.meta?.changes||0)!==1) continue;
+    try {
+      await send(env,item.chat_id,item.text);
+      await env.DB.prepare("DELETE FROM scheduled_messages WHERE id=? AND claimed_at=?").bind(item.id,now).run();
+    } catch(e) {
+      await env.DB.prepare("UPDATE scheduled_messages SET claimed_at=NULL WHERE id=? AND claimed_at=?").bind(item.id,now).run();
+      console.log("scheduled send error; message retained for retry",item.id,e?.message||String(e));
+    }
   }
   // Filter daily reports in SQL so ordinary cron ticks don't deserialize every group's settings.
   const groups=await env.DB.prepare(
