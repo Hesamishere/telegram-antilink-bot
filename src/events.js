@@ -57,7 +57,7 @@ async function deleteList(env,q) {
 }
 export async function handleEventCommand(env,msg,cmd) {
   if(msg.chat?.type!=="private" || cmd.name!=="events") return false;
-  if(!isSuperuser(msg.from?.id,env)) { await tg(env,"sendMessage",{chat_id:msg.chat.id,text:"⛔ پنل روزشمار فقط برای سودو فعال است."}); return true; }
+  if(!isSuperuser(msg.from?.id,env)) return true;
   await showPanel(env,msg.chat.id); return true;
 }
 export async function handleEventMessage(env,msg) {
@@ -109,7 +109,7 @@ export async function handleEventMessage(env,msg) {
 }
 export async function handleEventCallback(env,q) {
   if(!String(q?.data||"").startsWith("ev:")) return false;
-  if(!isSuperuser(q.from?.id,env)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"🔒 فقط مدیر اصلی به پنل روزشمار دسترسی دارد.",show_alert:true}); return true; }
+  if(!isSuperuser(q.from?.id,env)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true; }
   await ensureEventTables(env);
   const [,action,id]=q.data.split(":");
   try {
