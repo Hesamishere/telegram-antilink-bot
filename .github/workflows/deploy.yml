@@ -1,5 +1,9 @@
 name: Deploy AntiLink Manager
 
+concurrency:
+  group: cloudflare-worker-${{ github.ref }}
+  cancel-in-progress: false
+
 on:
   push:
     branches:
