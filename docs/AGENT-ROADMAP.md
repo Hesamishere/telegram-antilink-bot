@@ -50,7 +50,7 @@ This document is a small execution plan for contributors or coding agents. It de
 - Add Railway-compatible container startup and health checks.
 - Document Cloudflare, D1, Telegram webhook, Railway, and MTProto setup separately.
 - Add CI checks for JavaScript, Python, Docker build, and contract tests where practical.
-- Keep production deployment opt-in and secret-driven.
+- Preserve automatic production deployment on pushes to `main`; run CI checks independently and keep deployment credentials in GitHub repository secrets.
 
 ## Definition of done
 
