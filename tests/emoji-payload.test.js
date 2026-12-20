@@ -93,7 +93,7 @@ const rtlEntities = applyCustomEmojiPayload("sendMessage", {
   text: "🎉 سلام",
   entities: [{ type: "bold", offset: 3, length: 4 }]
 });
-assert.equal(rtlEntities.entities[0].offset, 4);
+assert.equal(rtlEntities.entities.find(entity => entity.type === "bold").offset, 4);
 assert.ok(rtlEntities.text.startsWith(rtlMark));
 
 
