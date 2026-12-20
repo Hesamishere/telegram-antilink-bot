@@ -264,7 +264,7 @@ docker compose up -d --build
 
 - [راهنمای ایجنت‌ها و قواعد معماری](AGENTS.md): مرزبندی ماژول‌ها، سقف اندازه فایل‌ها و قواعد توسعه.
 - [نقشه راه توسعه](docs/AGENT-ROADMAP.md): برنامه مرحله‌ای ماژولارکردن Worker، گسترش yt-dlp، استقرار Railway و حفظ حریم خصوصی.
-- [معماری رسانه و دانلود](docs/MEDIA-PIPELINE.md): مسیر فعلی TikTok و برنامه آینده برای YouTube، Instagram، Local Bot API و MTProto.
+- [معماری رسانه و دانلود](docs/MEDIA-PIPELINE.md): مسیر فعلی TikTok و برنامه آینده برای YouTube، Instagram، Local Bot API.
 
 ## توسعه و تست
 
