@@ -32,7 +32,7 @@ assert.equal(noDuplicateEmoji[0].icon_custom_emoji_id, "5416081784641168838");
 assert.equal(noDuplicateEmoji[0].text.replaceAll("\u200F", ""), "قابلیت روشن");
 assert.equal(noDuplicateEmoji[1].icon_custom_emoji_id, "5416117059207572332");
 assert.equal(noDuplicateEmoji[1].text.replaceAll("\u200F", ""), "بازگشت");
-assert.equal(noDuplicateEmoji[2].icon_custom_emoji_id, "5282843764451195532");
+assert.equal(noDuplicateEmoji[2].icon_custom_emoji_id, undefined); // No folder glyph is registered in the current premium pack.
 assert.equal(noDuplicateEmoji[2].text.replaceAll("\u200F", ""), "پوشه‌ها");
 
 const management = applyCustomEmojiPayload("sendMessage", { reply_markup: { inline_keyboard: [[
