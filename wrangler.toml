@@ -1,6 +1,8 @@
 name = "telegram-antilink-bot"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
+
+# Preserve variables configured in the Cloudflare dashboard during automatic deploys.
 keep_vars = true
 
 [[d1_databases]]
