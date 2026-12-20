@@ -2248,31 +2248,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
   return true;
 }
 async function handleFeatureCallback(env,update,webhookUrl) {
-  const q=update?.callback_query;
-  const data=String(q?.data||"");
-  if(!q?.message?.chat?.id || !q?.message?.message_id || !/^(p:|l:|nsfw:|media:|ar:)/.test(data)) {
-    return handleFeatureCallbackImpl(env,update,webhookUrl);
-  }
-  const chatId=String(q.message.chat.id),messageId=String(q.message.message_id);
-  const now=Math.floor(Date.now()/1000),lockId=String(q.id||crypto.randomUUID());
-  try {
-    await env.DB.prepare("CREATE TABLE IF NOT EXISTS panel_callback_locks (chat_id TEXT NOT NULL,message_id TEXT NOT NULL,lock_id TEXT NOT NULL,locked_at INTEGER NOT NULL,PRIMARY KEY(chat_id,message_id))").run();
-    const claim=await env.DB.prepare("INSERT INTO panel_callback_locks(chat_id,message_id,lock_id,locked_at) VALUES(?,?,?,?) ON CONFLICT(chat_id,message_id) DO UPDATE SET lock_id=excluded.lock_id,locked_at=excluded.locked_at WHERE panel_callback_locks.locked_at<=?")
-      .bind(chatId,messageId,lockId,now,now-15).run();
-    if(Number(claim?.meta?.changes||0)!==1) {
-      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"پنل در حال به‌روزرسانی است؛ لحظه‌ای صبر کن."});
-      return true;
-    }
-    try {
-      return await handleFeatureCallbackImpl(env,update,webhookUrl);
-    } finally {
-      await env.DB.prepare("DELETE FROM panel_callback_locks WHERE chat_id=? AND message_id=? AND lock_id=?").bind(chatId,messageId,lockId).run();
-    }
-  } catch(error) {
-    console.log("panel callback serialization error",error?.message||String(error));
-    try { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"پنل موقتاً شلوغ است؛ دوباره امتحان کن."}); } catch {}
-    return true;
-  }
+  return handleFeatureCallbackImpl(env,update,webhookUrl);
 }
 async function detectSpam(env,msg,cfg) {
   if(cfg.antispam!==true) return false;
