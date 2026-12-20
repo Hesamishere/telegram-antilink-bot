@@ -1,4 +1,4 @@
-# Cloudflare Deploy to Cloudflare setup prompts.
+# Values requested by the Deploy to Cloudflare setup flow.
 # Replace each placeholder with values belonging to your own Telegram bot/account.
 BOT_TOKEN=YOUR_TELEGRAM_BOT_TOKEN
 BOT_ID=YOUR_TELEGRAM_BOT_ID
