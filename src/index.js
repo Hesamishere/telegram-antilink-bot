@@ -962,7 +962,7 @@ function tehranClock(timestamp=Math.floor(Date.now()/1000)) {
 function faNumber(value) { return Number(value||0).toLocaleString("fa-IR"); }
 function statsKeyboard(period="day") {
   const options=[["day","امروز"],["week","۷ روز"],["month","۳۰ روز"],["all","کل عمر"]];
-  return {inline_keyboard:[options.map(([key,label])=>({text:(period===key?"🔹 ":"")+label,callback_data:"p:stats:"+key})),[{text:"🔄 بروزرسانی",callback_data:"p:stats:"+period},{text:"⬅️ بازگشت",callback_data:"p:folder:reports"}]]};
+  return {inline_keyboard:[options.map(([key,label])=>({text:(period===key?"🔹 ":"")+label,callback_data:"p:stats:"+key})),[{text:"🔄 بروزرسانی",callback_data:"p:stats:"+period},{text:"⬅️ بازگشت به گزارش و آمار",callback_data:"p:stats:back"}]]};
 }
 async function buildGroupStatsText(env,chatId,period="day") {
   const today=tehranDateKey(),days=period==="week"?7:period==="month"?30:1;
@@ -2025,6 +2025,9 @@ async function handleFeatureCallback(env,update,webhookUrl) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"حساسیت روی "+value+"٪ ذخیره شد."}); return true;
     } else if(data==="p:locks") {
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🔐 تنظیم قفل انواع پیام\nروی هر مورد بزن تا مجوز ارسال تغییر کند.",reply_markup:locksKeyboard(cfg)});
+    } else if(data==="p:stats:back") {
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:PANEL_CATEGORIES.reports.title+"\\n"+PANEL_CATEGORIES.reports.description+"\\nیک قابلیت را انتخاب کن:",parse_mode:"HTML",reply_markup:panelKeyboard(cfg,"reports",null,isSuperuser(q.from.id))});
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="p:stats" || data.startsWith("p:stats:")) {
       const period=data.split(":")[2]||"day";
       if(!["day","week","month","all"].includes(period)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"بازه نامعتبر است.",show_alert:true}); return true; }
