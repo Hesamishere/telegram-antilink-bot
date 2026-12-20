@@ -21,10 +21,7 @@ const result = applyCustomEmojiPayload("sendMessage", payload);
 const buttons = result.reply_markup.inline_keyboard.flat();
 assert.equal(buttons[0].style, undefined);
 assert.equal(buttons[1].style, "danger");
-assert.ok(
-  buttons[2].style === undefined || buttons[2].style === "primary",
-  "preserve the back-button styling behavior from either branch"
-);
+assert.equal(buttons[2].style, undefined); // Back buttons are intentionally transparent.
 assert.equal(buttons[3].style, undefined);
 assert.equal(buttons[4].style, undefined);
 assert.equal(buttons[5].style, "danger");
@@ -35,12 +32,8 @@ assert.equal(buttons[9].style, "danger");
 assert.equal(buttons[10].style, "primary");
 assert.equal(stripRtl(buttons[0].text), "ثبت تنظیم");
 assert.equal(stripRtl(buttons[1].text), "حذف مورد");
-if (buttons[3].icon_custom_emoji_id) {
-  assert.equal(buttons[3].icon_custom_emoji_id, "5427168083074628963");
-  assert.equal(stripRtl(buttons[3].text), "انتخاب");
-} else {
-  assert.equal(stripRtl(buttons[3].text), "💎 انتخاب");
-}
+assert.equal(stripRtl(buttons[3].text), "انتخاب");
+assert.equal(buttons[3].icon_custom_emoji_id, "5427168083074628963");
 console.log("emoji payload test passed");
 
 await loadCustomEmoji({

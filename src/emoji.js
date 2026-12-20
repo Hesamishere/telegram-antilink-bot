@@ -45,7 +45,8 @@ const EXTRA_EMOJI = Object.freeze(Object.fromEntries([
   ["🕯","5276412965753480690"],
   ["🫶","5285338659413846416"],
   ["🧩","5265120027853481187"],
-  ["💣","5280569974404966639"]
+  ["💣","5280569974404966639"],
+  ["🏟","5879489656159999729"]
 ].map(([glyph,id]) => [normalizeEmoji(glyph), id])));
 
 const PEOPLE_EMOJI = Object.freeze(Object.fromEntries([["🙏","5472189549473963781"],["👤","5373012449597335010"],["👶","5379601719703379510"],["🫵","5357423427709838027"],["💋","5420273668427096000"],["🧠","5237799019329105246"],["💄","5425119671437237058"],["🦻","5472248558029642850"],["👀","5424885441100782420"],["🧑‍💻","5190458330719461749"],["👮‍♂","5377754411319698237"],["👨‍💻","5190498849440931467"],["👩‍⚕","5431602426354344379"],["👁","5424892643760937442"],["👄","5391137757047298749"],["🧟‍♂","5190733157086796387"],["🎓","5375163339154399459"],["🧟","5190680981824085932"],["🤰","5386381480198938366"],["🧛‍♂","5190548452018233240"],["🤦‍♂","5282785636363807099"],["👨‍👩‍👧‍👦","5386539642369614675"],["💅","5373334855612375386"],["🐶","5283020991981693429"],["💃","5190799832159100491"],["🐞","5368487491097601104"],["🪿","5271913686863208405"],["🙉","5465507121527266133"],["🕸","5445388468215619925"],["🦀","5222474515887435551"],["🐳","5431815452437257407"],["✊","5472404692975753822"],["👎","5472309400536358507"],["🤛","5469724332735340531"],["🎃","5370610867094166617"],["💀","5370971163310693562"],["🤑","5373303394976929925"],["🥴","5370571834431380930"],["😠","5370752953202252786"],["😩","5370553005294754329"],["😖","5370843963559254781"],["🥺","5373230475022179039"],["🙂","5371073319107827779"],["😃","5370601486885591701"],["😌","5370699111492229743"],["🥳","4956545207664379197"],["🔜","4956507210088711059"],["🦴","4956357289960276851"],["👈","4956304191279596468"],["📈","4956599758044005301"],["👍","4956222114454570075"],["🫦","4956601622059813135"],["😱","4956228595560219648"],["❤‍🔥","4956429969396859866"],["🪩","4956648660541637813"]].map(([glyph,id]) => [normalizeEmoji(glyph), id])));
@@ -293,7 +294,7 @@ function premiumButtonIcon(button, kind, map) {
     enabled: ["🟢", "✅", "✔️"],
     disabled: ["🔴", "❌", "⛔"],
     close: ["❌", "✖️", "🗑️"],
-    back: ["⬅️"],
+    back: ["➡️"],
     destructive: ["🗑️", "❌", "⛔"],
     game: ["🎮"],
     gameQuiz: ["🧠", "❓"],
@@ -314,19 +315,31 @@ function premiumButtonIcon(button, kind, map) {
   const glyphs = label.match(/(?:\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?)*)|(?:\p{Regional_Indicator}{2})|(?:[0-9#*]\uFE0F?\u20E3)/gu) || [];
   // Use the icon already assigned to this specific button before any category fallback.
   const candidates = kind === "back"
-    ? ["⬅️", "⬅"]
+    ? ["➡️", "➡"]
     : [...glyphs, ...(choices[kind] || choices.generic)];
   for (const glyph of candidates) {
     const id = map[normalizeEmoji(glyph)];
     if (!id) continue;
 
-    // Telegram renders icon_custom_emoji_id in a dedicated slot before the
-    // label. Remove the matching ordinary emoji from the label to avoid
-    // showing the same icon twice (or leaving the standard emoji visible).
-    const text = typeof button?.text === "string" && glyphs.includes(glyph)
-      ? button.text.replace(glyph, "").replace(/\s{2,}/g, " ").trim()
-      : button.text;
-    return { ...button, ...(typeof text === "string" ? { text } : {}), icon_custom_emoji_id: String(id) };
+    // Telegram renders icon_custom_emoji_id beside the button label.
+    // Remove the matching ordinary glyph from the label to avoid showing it twice.
+    let removed = false;
+    const emojiPattern = /(?:\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?)*)|(?:\p{Regional_Indicator}{2})|(?:[0-9#*]\uFE0F?\u20E3)/gu;
+    const cleanText = label.replace(
+      emojiPattern,
+      current => {
+        if (!removed && normalizeEmoji(current) === normalizeEmoji(glyph)) {
+          removed = true;
+          return "";
+        }
+        return current;
+      }
+    ).replace(/\s{2,}/g, " ").trim();
+    return {
+      ...button,
+      ...(removed ? { text: cleanText } : {}),
+      icon_custom_emoji_id: String(id),
+    };
   }
   return button;
 }
@@ -367,61 +380,77 @@ function colorizeInlineKeyboard(payload) {
     ...payload,
     reply_markup: {
       ...payload.reply_markup,
-      inline_keyboard: rows.map(row => row.map(button => {
-        if (!button || typeof button !== "object" || callbackOf(button).startsWith("sudo:emoji")) return button;
-        if (button.url) return button;
+      inline_keyboard: rows.flatMap(row => {
+        const processed = row.map(button => {
+          if (!button || typeof button !== "object") return button;
 
-        const callback = callbackOf(button);
-        const label = buttonText(button);
-        const withBackSign = isBack(button)
-          ? {
-              ...button,
-              // Persian back navigation uses a left-pointing arrow (←).
-              // Normalize any conflicting arrow already present on the label.
-              text: "⬅️ " + String(button.text || "")
-                .replace(/^[\\s‹<➡️↪️🔙⬅️]+/u, "")
-                .trim(),
-            }
-          : button;
-        const withoutStyle = value => {
-          const { style, ...rest } = value;
-          return rest;
+          const callback = callbackOf(button);
+          const label = buttonText(button);
+          const back = isBack(button);
+          const close = isClose(button);
+          const withBackSign = back
+            ? {
+                ...button,
+                // Persian back navigation uses the requested right-pointing arrow (→).
+                text: "➡️ " + String(button.text || "")
+                  .replace(/^[\s‹<➡️↪️🔙⬅️]+/u, "")
+                  .trim(),
+              }
+            : button;
+          const state = /(?:^|[:_])(?:off|disable|disabled|inactive)(?:$|[:_])/i.test(callback) ||
+            /(?:غیرفعال|خاموش)(?:\s|‌|\)|\]|$)/u.test(label) ? "disabled" :
+            /(?:^|[:_])(?:on|enable|enabled|active)(?:$|[:_])/i.test(callback) ||
+            /(?:فعال|روشن)(?:\s|‌|\)|\]|$)/u.test(label) ? "enabled" : null;
+
+          let result = withBackSign;
+          let iconKind = "generic";
+          if (close) {
+            result = { ...withBackSign, style: "danger" };
+            iconKind = "close";
+          } else if (back) {
+            const { style, ...transparent } = withBackSign;
+            result = transparent;
+            iconKind = "back";
+          } else if (isGame(button)) {
+            result = { ...withBackSign, style: "primary" };
+            iconKind = gameKind(button) || "game";
+          } else if (callback.startsWith("p:folder:") || /(?:^|:)(?:details?|settings|manage|open|info)(?:$|:)/i.test(callback)) {
+            result = { ...withBackSign, style: "primary" };
+            iconKind = callback.startsWith("p:folder:") ? "folder" : "settings";
+          } else if (state === "enabled") {
+            result = { ...withBackSign, style: "success" };
+            iconKind = "enabled";
+          } else if (state === "disabled") {
+            result = { ...withBackSign, style: "danger" };
+            iconKind = "disabled";
+          } else if (destructiveCallback.test(callback) || destructiveLabel.test(label)) {
+            result = { ...withBackSign, style: "danger" };
+            iconKind = "destructive";
+          } else if (/آمار|گزارش|وضعیت/u.test(label)) {
+            iconKind = "stats";
+          }
+          return premiumButtonIcon(result, iconKind, map);
+        });
+
+        const outputRows = [];
+        let compactRow = [];
+        const flushCompactRow = () => {
+          if (compactRow.length) outputRows.push(compactRow);
+          compactRow = [];
         };
-        const state = /(?:^|[:_])(?:off|disable|disabled|inactive)(?:$|[:_])/i.test(callback) ||
-          /(?:غیرفعال|خاموش)(?:\s|‌|\)|\]|$)/u.test(label) ? "disabled" :
-          /(?:^|[:_])(?:on|enable|enabled|active)(?:$|[:_])/i.test(callback) ||
-          /(?:فعال|روشن)(?:\s|‌|\)|\]|$)/u.test(label) ? "enabled" : null;
-
-        let result = withBackSign;
-        let iconKind = "generic";
-        if (isClose(button)) {
-          result = { ...withBackSign, style: "danger" };
-          iconKind = "close";
-        } else if (isBack(button)) {
-          result = { ...withBackSign, style: "primary" };
-          iconKind = "back";
-        } else if (isGame(button)) {
-          result = { ...withBackSign, style: "primary" };
-          iconKind = gameKind(button) || "game";
-        } else if (callback.startsWith("p:folder:") || /(?:^|:)(?:details?|settings|manage|open|info)(?:$|:)/i.test(callback)) {
-          result = { ...withBackSign, style: "primary" };
-          iconKind = callback.startsWith("p:folder:") ? "folder" : "settings";
-        } else if (state === "enabled") {
-          result = { ...withBackSign, style: "success" };
-          iconKind = "enabled";
-        } else if (state === "disabled") {
-          result = { ...withBackSign, style: "danger" };
-          iconKind = "disabled";
-        } else if (destructiveCallback.test(callback) || destructiveLabel.test(label)) {
-          result = { ...withBackSign, style: "danger" };
-          iconKind = "destructive";
-        } else if (/آمار|گزارش|وضعیت/u.test(label)) {
-          iconKind = "stats";
+        for (const button of processed) {
+          const label = buttonText(button);
+          const singleRow = isBack(button) || isClose(button) || [...label].length > 20;
+          if (singleRow) {
+            flushCompactRow();
+            outputRows.push([button]);
+          } else {
+            compactRow.push(button);
+          }
         }
-        const slotPanelButton = /اسلات/u.test(label) || /slot/i.test(callback);
-        const casinoRelated = !slotPanelButton && /casino|کازینو|قمار|شرط/i.test(callback + " " + label);
-        return casinoRelated ? result : premiumButtonIcon(result, iconKind, map);
-      }))
+        flushCompactRow();
+        return outputRows;
+      })
     }
   };
 }
@@ -445,8 +474,8 @@ function cleanInlineKeyboardLabels(payload) {
   }};
 }
 
-// Convert registered fallback glyphs in message text/captions to Telegram HTML.
-// Inline-keyboard labels and sendDice emoji parameters are intentionally untouched.
+// Convert registered fallback glyphs in message text/captions and add
+// registered custom-emoji icons to eligible inline-keyboard buttons.
 const RTL_MARK = "\u200F";
 const ARABIC_SCRIPT_RE = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/u;
 
@@ -601,20 +630,15 @@ export function listKnownEmojiGlyphs() {
     .sort((a,b)=>a.localeCompare(b));
 }
 
-// Keep the "missing premium" picker focused on familiar symbols the bot uses
-// for moderation, administration, messages, status, statistics and games.
-// The full registry remains intact for existing mappings and the manage panel.
-const BOT_CORE_EMOJI = Object.freeze([
-  "🛡", "🔒", "🔓", "🚫", "⚠", "❗", "❓",
-  "👤", "👥", "💬", "📩", "📢", "🔔",
-  "⚙", "🔧", "🔍", "🗑", "📊", "📈",
-  "✅", "❌", "⏳", "🎲", "🎯", "🎮", "🏆",
-  "➕", "➡", "⬅", "🔄", "⭐", "💎",
-  "📌", "📅", "🔗", "💰", "🛒", "🚀", "🎉"
-]);
-
+// Build the missing-premium list from emoji actually present in the bot source
+// strings, intersected with the familiar/common set. This avoids the old
+// hand-maintained 39-item list drifting away from current bot features.
 export function listBotCoreEmojiGlyphs() {
-  return BOT_CORE_EMOJI.map(normalizeEmoji);
+  const excluded = SIMPLIFIED_EMOJI_EXCLUSIONS;
+  return [...new Set([...SOURCE_EMOJI].map(normalizeEmoji))]
+    .filter(glyph => glyph && !excluded.has(glyph) &&
+      (COMMON_EMOJI.has(glyph) || COMMON_EMOJI.has(glyph + VS16)))
+    .sort((a, b) => a.localeCompare(b));
 }
 
 // Database-only mappings, excluding the built-in hard-coded game emoji.
