@@ -368,8 +368,7 @@ function colorizeInlineKeyboard(payload) {
     reply_markup: {
       ...payload.reply_markup,
       inline_keyboard: rows.map(row => row.map(button => {
-        if (!button || typeof button !== "object" || callbackOf(button).startsWith("sudo:emoji")) return button;
-        if (button.url) return button;
+        if (!button || typeof button !== "object") return button;
 
         const callback = callbackOf(button);
         const label = buttonText(button);
@@ -445,8 +444,8 @@ function cleanInlineKeyboardLabels(payload) {
   }};
 }
 
-// Convert registered fallback glyphs in message text/captions to Telegram HTML.
-// Inline-keyboard labels and sendDice emoji parameters are intentionally untouched.
+// Convert registered fallback glyphs in message text/captions and add
+// registered custom-emoji icons to eligible inline-keyboard buttons.
 const RTL_MARK = "\u200F";
 const ARABIC_SCRIPT_RE = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/u;
 
@@ -601,20 +600,15 @@ export function listKnownEmojiGlyphs() {
     .sort((a,b)=>a.localeCompare(b));
 }
 
-// Keep the "missing premium" picker focused on familiar symbols the bot uses
-// for moderation, administration, messages, status, statistics and games.
-// The full registry remains intact for existing mappings and the manage panel.
-const BOT_CORE_EMOJI = Object.freeze([
-  "🛡", "🔒", "🔓", "🚫", "⚠", "❗", "❓",
-  "👤", "👥", "💬", "📩", "📢", "🔔",
-  "⚙", "🔧", "🔍", "🗑", "📊", "📈",
-  "✅", "❌", "⏳", "🎲", "🎯", "🎮", "🏆",
-  "➕", "➡", "⬅", "🔄", "⭐", "💎",
-  "📌", "📅", "🔗", "💰", "🛒", "🚀", "🎉"
-]);
-
+// Build the missing-premium list from emoji actually present in the bot source
+// strings, intersected with the familiar/common set. This avoids the old
+// hand-maintained 39-item list drifting away from current bot features.
 export function listBotCoreEmojiGlyphs() {
-  return BOT_CORE_EMOJI.map(normalizeEmoji);
+  const excluded = SIMPLIFIED_EMOJI_EXCLUSIONS;
+  return [...new Set([...SOURCE_EMOJI].map(normalizeEmoji))]
+    .filter(glyph => glyph && !excluded.has(glyph) &&
+      (COMMON_EMOJI.has(glyph) || COMMON_EMOJI.has(glyph + VS16)))
+    .sort((a, b) => a.localeCompare(b));
 }
 
 // Database-only mappings, excluding the built-in hard-coded game emoji.
