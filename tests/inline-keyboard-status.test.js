@@ -23,6 +23,18 @@ assert.equal(buttons[3].style, "primary");
 assert.equal(buttons[4].style, "danger");
 assert.equal(buttons[5].style, "danger");
 
+const noDuplicateEmoji = applyCustomEmojiPayload("sendMessage", { reply_markup: { inline_keyboard: [[
+  { text: "🟢 قابلیت روشن", callback_data: "p:toggle:welcome" },
+  { text: "➡️ بازگشت", callback_data: "p:home" },
+  { text: "📁 پوشه‌ها", callback_data: "p:folder:general" }
+]] } }).reply_markup.inline_keyboard[0];
+assert.equal(noDuplicateEmoji[0].icon_custom_emoji_id, "5416081784641168838");
+assert.equal(noDuplicateEmoji[0].text, "قابلیت روشن");
+assert.equal(noDuplicateEmoji[1].icon_custom_emoji_id, "5416117059207572332");
+assert.equal(noDuplicateEmoji[1].text, "بازگشت");
+assert.equal(noDuplicateEmoji[2].icon_custom_emoji_id, "5282843764451195532");
+assert.equal(noDuplicateEmoji[2].text, "پوشه‌ها");
+
 const management = applyCustomEmojiPayload("sendMessage", { reply_markup: { inline_keyboard: [[
   { text: "خوش آمدگویی (فعال)", callback_data: "p:toggle:welcome" },
   { text: "قفل لینک (خاموش)", callback_data: "p:toggle:links" },
