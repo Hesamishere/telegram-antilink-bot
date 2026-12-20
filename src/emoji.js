@@ -349,11 +349,11 @@ function colorizeInlineKeyboard(payload) {
   if (!Array.isArray(rows)) return payload;
 
   const callbackOf = button => String(button?.callback_data || "");
-  const buttonText = button => String(button?.text || "").replace(/^‹\\s*/, "").trim();
+  const buttonText = button => String(button?.text || "").replace(/^‹\s*/, "").trim();
   const isBack = button => /بازگشت/u.test(buttonText(button)) || callbackOf(button) === "p:home";
   const isClose = button => callbackOf(button) === "p:close" ||
     callbackOf(button) === "menu:close" ||
-    /بستن(?:\\s|‌)*پنل/u.test(buttonText(button)) || /^بستن$/u.test(buttonText(button));
+    /بستن(?:\s|‌)*پنل/u.test(buttonText(button)) || /^بستن$/u.test(buttonText(button));
   const gameKind = button => {
     const callback = callbackOf(button);
     const label = buttonText(button);
@@ -373,7 +373,7 @@ function colorizeInlineKeyboard(payload) {
   };
   const isGame = button => Boolean(gameKind(button));
   const destructiveCallback = /(?:^|:)(?:delete|remove|cancel)(?::|$)|(?:^|:)delete$/i;
-  const destructiveLabel = /^(?:حذف|پاکسازی|لغو)(?:\\s|‌|$)|حذف لینک قوانین|قطع\\s*اتصال|خاموش‌کردن\\s*عضویت/u;
+  const destructiveLabel = /^(?:حذف|پاکسازی|لغو)(?:\s|‌|$)|حذف لینک قوانین|قطع\s*اتصال|خاموش‌کردن\s*عضویت/u;
   const map = registry();
 
   return {
@@ -393,14 +393,14 @@ function colorizeInlineKeyboard(payload) {
                 ...button,
                 // Persian back navigation uses the requested right-pointing arrow (→).
                 text: "➡️ " + String(button.text || "")
-                  .replace(/^[\\s‹<➡️↪️🔙⬅️]+/u, "")
+                  .replace(/^[\s‹<➡️↪️🔙⬅️]+/u, "")
                   .trim(),
               }
             : button;
           const state = /(?:^|[:_])(?:off|disable|disabled|inactive)(?:$|[:_])/i.test(callback) ||
-            /(?:غیرفعال|خاموش)(?:\\s|‌|\\)|\\]|$)/u.test(label) ? "disabled" :
+            /(?:غیرفعال|خاموش)(?:\s|‌|\)|\]|$)/u.test(label) ? "disabled" :
             /(?:^|[:_])(?:on|enable|enabled|active)(?:$|[:_])/i.test(callback) ||
-            /(?:فعال|روشن)(?:\\s|‌|\\)|\\]|$)/u.test(label) ? "enabled" : null;
+            /(?:فعال|روشن)(?:\s|‌|\)|\]|$)/u.test(label) ? "enabled" : null;
 
           let result = withBackSign;
           let iconKind = "generic";
