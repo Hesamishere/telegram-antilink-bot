@@ -12,17 +12,20 @@ on:
 
 jobs:
   deploy:
+    # The fork must never deploy against the upstream production D1 binding.
+    # The original automatic deployment remains active in the upstream repository.
+    if: github.repository == 'Hesamishere/telegram-antilink-bot' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
-          node-version: 22
+          node-version: 24
 
       - name: Install dependencies
         run: npm install

@@ -93,9 +93,15 @@ const rtlEntities = applyCustomEmojiPayload("sendMessage", {
   text: "🎉 سلام",
   entities: [{ type: "bold", offset: 3, length: 4 }]
 });
-assert.equal(rtlEntities.entities.find(entity => entity.type === "bold").offset, 4);
+const rtlBoldEntity = rtlEntities.entities.find(entity => entity.type === "bold");
+const rtlCustomEmojiEntity = rtlEntities.entities.find(entity =>
+  entity.type === "custom_emoji" && entity.custom_emoji_id === "5461151367559141950"
+);
+assert.ok(rtlBoldEntity, "existing bold entity should be preserved");
+assert.equal(rtlBoldEntity.offset, 4);
+assert.ok(rtlCustomEmojiEntity, "registered emoji should receive a custom_emoji entity");
+assert.equal(rtlCustomEmojiEntity.offset, 1);
 assert.ok(rtlEntities.text.startsWith(rtlMark));
-
 
 const entityPayload = applyCustomEmojiPayload("sendMessage", {
   text: "تنظیمات 🎰 حذف خودکار",

@@ -6,6 +6,8 @@ services:
     environment:
       DOWNLOAD_API_KEY: ${DOWNLOAD_API_KEY:?Set DOWNLOAD_API_KEY in .env}
       MAX_FILE_MB: "45"
+      PORT: "8000"
+      TMPDIR: /tmp/antilink
     ports:
       - "127.0.0.1:8000:8000"
     read_only: true

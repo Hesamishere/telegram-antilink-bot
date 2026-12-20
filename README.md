@@ -1,5 +1,7 @@
 # ربات مدیریت گروه تلگرام (AntiLink Manager)
 
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Hesamishere/telegram-antilink-bot)
+
 ربات مدیریت و محافظت از گروه‌های تلگرام با معماری **Cloudflare Workers + Webhook + D1**. پروژه علاوه بر ابزارهای مدیریتی و ضداسپم، پنل تنظیمات تعاملی، بازی‌های گروهی، پاسخ خودکار، ابزارهای رسانه‌ای و Telegram Mini App دارد.
 
 > نام سرویس Worker در تنظیمات فعلی: `antilink-manager`
@@ -16,6 +18,7 @@
 - [بازی‌ها و سرگرمی](#بازیها-و-سرگرمی)
 - [گردونه و Arena Mini App](#گردونه-و-arena-mini-app)
 - [دانلود TikTok](#دانلود-tiktok)
+- [خروجی Release برای Cloudflare Dashboard](#خروجی-release-برای-cloudflare-dashboard)
 - [توسعه و تست](#توسعه-و-تست)
 - [نکات عملیاتی و امنیتی](#نکات-عملیاتی-و-امنیتی)
 
@@ -103,6 +106,8 @@ npx wrangler d1 execute antilink-manager-db --remote --file=./schema.sql
 
 ### Secretهای اصلی
 
+در صفحه Deploy to Cloudflare، مقادیر نمونهٔ `.dev.vars.example` به‌صورت ورودی دریافت می‌شوند. در استقرار دستی، دستورات زیر را اجرا کنید:
+
 ```bash
 npx wrangler secret put BOT_TOKEN
 npx wrangler secret put BOT_ID
@@ -115,15 +120,17 @@ npx wrangler secret put WEBHOOK_SECRET
 
 ### Owner و Sudo
 
-در Cloudflare Worker یک Variable با نام `SUPERUSER_IDS` تعریف کنید. شناسه عددی تلگرام مالک/مدیر مورداعتماد را وارد کنید. برای چند سوپر‌یوزر، شناسه‌ها را با کاما جدا کنید:
+دسترسی سراسری Owner/Sudo فقط از طریق متغیر محیطی `SUPERUSER_IDS` تعیین می‌شود. هیچ شناسه پیش‌فرض یا حساب مدیریتی ضمنی داخل کد وجود ندارد. شناسه عددی تلگرام هر Owner یا Sudo را در این متغیر وارد کنید؛ برای چند حساب، شناسه‌ها را با کاما جدا کنید:
 
 ```text
-SUPERUSER_IDS=123456789,987654321
+SUPERUSER_IDS=YOUR_TELEGRAM_USER_ID
 ```
 
-این متغیر در هر نصب مستقل از سورس پروژه تنظیم می‌شود و هیچ شناسه شخصی به‌صورت پیش‌فرض داخل مخزن قرار ندارد. اگر متغیر تعریف نشده یا خالی باشد، هیچ کاربری دسترسی سوپر‌یوزر سراسری نخواهد داشت؛ مدیران گروه همچنان بر اساس دسترسی ادمین تلگرام و تنظیمات عادی ربات مدیریت می‌شوند.
+**مهاجرت نصب عملیاتی فعلی:** پیش از Merge کردن این تغییر یا اجرای Deploy بعدی، Maintainer باید در Cloudflare Dashboard و در بخش **Workers & Pages → Worker → Settings → Variables and Secrets**، متغیر Worker با نام `SUPERUSER_IDS` را ایجاد یا تکمیل کند. مقدار آن باید شامل شناسه عددی Owner فعلی و تمام حساب‌های Sudo موردنیاز باشد. پس از ذخیره، دسترسی Owner فعلی به پنل مدیریتی را بررسی کنید و فقط بعد از تأیید آن اجازه دهید تغییرات Deploy شوند. گزینه `keep_vars = true` تنظیمات متغیرهای موجود در داشبورد را هنگام Deploy خودکار حفظ می‌کند، اما مقدار گمشده را ایجاد یا حدس نمی‌زند.
 
-در Cloudflare Dashboard از مسیر **Workers & Pages → antilink-manager → Settings → Variables and Secrets** آن را به‌عنوان Variable اضافه کنید. پس از تغییر، مطمئن شوید Worker با تنظیمات جدید Deploy شده است.
+اگر `SUPERUSER_IDS` تنظیم نشده یا خالی باشد، هیچ حسابی دسترسی سراسری Owner/Sudo نخواهد داشت. بنابراین تنظیم و بررسی این متغیر پیش‌نیاز Merge است؛ در غیر این صورت ممکن است Owner فعلی دسترسی مدیریتی خود را از دست بدهد.
+
+در نصب جدید، صفحه **Deploy to Cloudflare** مقدار `SUPERUSER_IDS` را از فایل `.dev.vars.example` به‌عنوان ورودی الزامی دریافت می‌کند. placeholder را با شناسه عددی حساب تلگرام خودتان جایگزین کنید. شناسه‌های واقعی را در مخزن عمومی، README یا GitHub Actions قرار ندهید.
 
 ### تنظیمات اختیاری دانلودر
 
@@ -256,6 +263,22 @@ docker compose up -d --build
 - API با Bearer Key محافظت می‌شود و فایل‌های موقت پس از پاسخ پاک می‌شوند.
 - پایداری دانلود به تغییرات سایت مبدأ و نسخه yt-dlp وابسته است؛ هزینه VPS نیز جداگانه خواهد بود.
 
+## خروجی Release برای Cloudflare Dashboard
+
+با انتشار یک GitHub Release (و تگ متصل به آن)، ورک‌فلو `Build Cloudflare Dashboard Release` به‌صورت خودکار اجرا می‌شود. از کد همان تگ یک خروجی تک‌فایلی با Wrangler ساخته و فایل `worker.js` به همان Release پیوست می‌شود. فایل‌های راهنما، `schema.sql` و اطلاعات Build نیز همراه آن قرار می‌گیرند.
+
+برای استفاده، Release را باز کنید و فایل `worker.js` را بردارید. در Cloudflare از مسیر **Workers & Pages → Create application → Start with Hello World** یک Worker بسازید، سپس در **Edit code** محتوای فایل را جایگزین کنید. Bindingهای لازم را طبق فایل `CLOUDFLARE-DASHBOARD-SETUP.md` تنظیم کنید.
+
+این Workflow فقط Build و Attach را انجام می‌دهد؛ به حساب Cloudflare وصل نمی‌شود و چیزی را Deploy نمی‌کند. اگر فقط Tag بسازید ولی GitHub Release را Publish نکنید، این Workflow اجرا نخواهد شد.
+
+نکته: خروجی JavaScript به‌تنهایی منابع Cloudflare مثل D1 و Durable Objects را ایجاد نمی‌کند. راه‌اندازی کامل Bindingها و محدودیت مربوط به migration مربوط به Arena در راهنمای Release توضیح داده شده است.
+
+## راهنمای مشارکت و نقشه راه
+
+- [راهنمای ایجنت‌ها و قواعد معماری](AGENTS.md): مرزبندی ماژول‌ها، سقف اندازه فایل‌ها و قواعد توسعه.
+- [نقشه راه توسعه](docs/AGENT-ROADMAP.md): برنامه مرحله‌ای ماژولارکردن Worker، گسترش yt-dlp، استقرار Railway و حفظ حریم خصوصی.
+- [معماری رسانه و دانلود](docs/MEDIA-PIPELINE.md): مسیر فعلی TikTok و برنامه آینده برای YouTube، Instagram، Local Bot API.
+
 ## توسعه و تست
 
 اسکریپت‌های تعریف‌شده در `package.json`:
@@ -286,6 +309,7 @@ node --check src/index.js
 - برای عملیات مدیریتی، ربات باید مجوزهای لازم را در گروه یا کانال داشته باشد.
 - حذف پیام‌های قدیمی‌تر از محدودیت زمانی تلگرام ممکن است ناموفق باشد.
 - قابلیت دانلود TikTok مستقل از اجرای هسته ربات است و بدون سرویس دانلودر تنظیم‌شده فعال نخواهد بود.
+- **هشدار پلن رایگان Cloudflare:** این روش برای آزمایش و گروه‌های خصوصی کم‌مصرف مناسب‌تر است و برای یک ربات عمومی پرترافیک با گروه‌های زیاد توصیه نمی‌شود. پیشنهاد ما این است که هر گروه، یا هر مجموعه کوچک از گروه‌های مورداعتماد، Worker و دیتابیس D1 جداگانه و تنظیمات ربات خودش را داشته باشد. این کار حریم خصوصی و جداسازی تنظیمات را بهتر می‌کند؛ اما چند Worker در یک حساب Cloudflare همچنان از سهمیه‌های حسابی مشترک استفاده می‌کنند. برای مصرف عمومی و پرترافیک، پلن پولی یا میزبانی مستقل را بررسی کنید. [جزئیات محدودیت‌ها](https://developers.cloudflare.com/workers/platform/limits/).
 - پیش از تغییر ساختار D1 یا تنظیمات Worker عملیاتی، از داده‌ها و تنظیمات فعلی نسخه پشتیبان تهیه کنید.
 - برای گزارش باگ، نسخه/Commit، دستور اجراشده و نتیجه مورد انتظار و واقعی را ثبت کنید؛ اطلاعات محرمانه را ارسال نکنید.
 

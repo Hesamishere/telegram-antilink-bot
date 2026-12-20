@@ -3,7 +3,14 @@ name: Arena WebSocket checks
 on:
   push:
     branches:
-      - arena-websocket-main-integration
+      - main
+    paths:
+      - "src/arena.js"
+      - "src/arena-room.js"
+      - "src/index.js"
+      - "wrangler.toml"
+      - "tests/arena-room.test.js"
+      - ".github/workflows/arena-check.yml"
   pull_request:
     branches:
       - main
@@ -12,17 +19,26 @@ on:
       - "src/arena-room.js"
       - "src/index.js"
       - "wrangler.toml"
+      - "tests/arena-room.test.js"
+      - ".github/workflows/arena-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
-  syntax:
+  arena:
+    name: Arena Durable Object regression tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
         with:
-          node-version: 22
-      - name: Check Worker JavaScript syntax
+          node-version: 24
+      - name: Run Arena WebSocket regression tests
+        run: node --test tests/arena-room.test.js
+      - name: Check Arena Worker syntax
         run: |
-          node --input-type=module --check < src/index.js
-          node --input-type=module --check < src/arena.js
-          node --input-type=module --check < src/arena-room.js
+          node --check src/index.js
+          node --check src/arena.js
+          node --check src/arena-room.js
