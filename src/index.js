@@ -2026,7 +2026,7 @@ async function handleFeatureCallback(env,update,webhookUrl) {
     } else if(data==="p:locks") {
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🔐 تنظیم قفل انواع پیام\nروی هر مورد بزن تا مجوز ارسال تغییر کند.",reply_markup:locksKeyboard(cfg)});
     } else if(data==="p:stats:back") {
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:PANEL_CATEGORIES.reports.title+"\\n"+PANEL_CATEGORIES.reports.description+"\\nیک قابلیت را انتخاب کن:",parse_mode:"HTML",reply_markup:panelKeyboard(cfg,"reports",null,isSuperuser(q.from.id))});
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:PANEL_CATEGORIES.reports.title+"\n"+PANEL_CATEGORIES.reports.description+"\nیک قابلیت را انتخاب کن:",parse_mode:"HTML",reply_markup:panelKeyboard(cfg,"reports",null,isSuperuser(q.from.id))});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="p:stats" || data.startsWith("p:stats:")) {
       const period=data.split(":")[2]||"day";
