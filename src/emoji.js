@@ -324,8 +324,9 @@ function premiumButtonIcon(button, kind, map) {
     // Telegram renders icon_custom_emoji_id beside the button label.
     // Remove the matching ordinary glyph from the label to avoid showing it twice.
     let removed = false;
+    const emojiPattern = /(?:\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?)*)|(?:\p{Regional_Indicator}{2})|(?:[0-9#*]\uFE0F?\u20E3)/gu;
     const cleanText = label.replace(
-      /(?:\\p{Extended_Pictographic}(?:\\uFE0F|\\uFE0E)?(?:\\u200D\\p{Extended_Pictographic}(?:\\uFE0F|\\uFE0E)?)*)|(?:\\p{Regional_Indicator}{2})|(?:[0-9#*]\\uFE0F?\\u20E3)/gu,
+      emojiPattern,
       current => {
         if (!removed && normalizeEmoji(current) === normalizeEmoji(glyph)) {
           removed = true;
@@ -333,7 +334,7 @@ function premiumButtonIcon(button, kind, map) {
         }
         return current;
       }
-    ).replace(/\\s{2,}/g, " ").trim();
+    ).replace(/\s{2,}/g, " ").trim();
     return {
       ...button,
       ...(removed ? { text: cleanText } : {}),
