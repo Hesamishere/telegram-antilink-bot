@@ -415,10 +415,9 @@ function colorizeInlineKeyboard(payload) {
         } else if (/آمار|گزارش|وضعیت/u.test(label)) {
           iconKind = "stats";
         }
-        // Slot-game buttons must use the same premium-emoji pipeline as
-        // every other game button. Their callback namespace may contain
-        // "casino", but that is not a reason to bypass emoji conversion.
-        return premiumButtonIcon(result, iconKind, map);
+        const slotPanelButton = /اسلات/u.test(label) || /slot/i.test(callback);
+        const casinoRelated = !slotPanelButton && /casino|کازینو|قمار|شرط/i.test(callback + " " + label);
+        return casinoRelated ? result : premiumButtonIcon(result, iconKind, map);
       }))
     }
   };
