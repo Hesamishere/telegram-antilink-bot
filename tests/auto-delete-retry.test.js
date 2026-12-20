@@ -12,6 +12,6 @@ assert.match(block, /UPDATE auto_delete_messages SET claimed_at=\?/u, "delete jo
 assert.match(block, /await tg\(env,"deleteMessage"/u, "Telegram deletion must be attempted");
 assert.match(block, /attempts>=5/u, "permanent failures must eventually stop retrying");
 assert.match(block, /SET attempts=\?,delete_at=\?,claimed_at=NULL/u, "transient failures must be rescheduled");
-assert.ok(!/DELETE FROM auto_delete_messages/.test(block.slice(block.indexOf("catch(error)"))), "failed deletions must not be discarded unconditionally");
+assert.match(block, /if\(attempts>=5\)[\s\S]*?DELETE FROM auto_delete_messages[\s\S]*?else[\s\S]*?SET attempts=\?,delete_at=\?,claimed_at=NULL/u, "only exhausted failures may be discarded; other failures must retry");
 
 console.log("automatic message deletion retry tests passed");
