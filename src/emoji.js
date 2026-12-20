@@ -430,9 +430,9 @@ function colorizeInlineKeyboard(payload) {
         } else if (/آمار|گزارش|وضعیت/u.test(label)) {
           iconKind = "stats";
         }
-        const slotPanelButton = /اسلات/u.test(label) || /slot/i.test(callback);
-        const casinoRelated = !slotPanelButton && /casino|کازینو|قمار|شرط/i.test(callback + " " + label);
-        return casinoRelated ? result : premiumButtonIcon(result, iconKind, map);
+        // Slot setup buttons also support premium custom-emoji icons.
+        // This changes only button presentation, not casino/slot callbacks or game logic.
+        return premiumButtonIcon(result, iconKind, map);
       }))
     }
   };
