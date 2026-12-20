@@ -591,6 +591,22 @@ export function listKnownEmojiGlyphs() {
     .sort((a,b)=>a.localeCompare(b));
 }
 
+// Keep the "missing premium" picker focused on familiar symbols the bot uses
+// for moderation, administration, messages, status, statistics and games.
+// The full registry remains intact for existing mappings and the manage panel.
+const BOT_CORE_EMOJI = Object.freeze([
+  "🛡", "🔒", "🔓", "🚫", "⚠", "❗", "❓",
+  "👤", "👥", "💬", "📩", "📢", "🔔",
+  "⚙", "🔧", "🔍", "🗑", "📊", "📈",
+  "✅", "❌", "⏳", "🎲", "🎯", "🎮", "🏆",
+  "➕", "➡", "⬅", "🔄", "⭐", "💎",
+  "📌", "📅", "🔗", "💰", "🛒", "🚀", "🎉"
+]);
+
+export function listBotCoreEmojiGlyphs() {
+  return BOT_CORE_EMOJI.map(normalizeEmoji);
+}
+
 // Database-only mappings, excluding the built-in hard-coded game emoji.
 export function getDatabaseCustomEmojiRegistry() {
   return Object.fromEntries(Object.entries(dynamicEmoji).filter(([glyph]) => !disabledEmoji.has(glyph)));
