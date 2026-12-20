@@ -37,7 +37,7 @@ Configure `BOT_TOKEN`, `BOT_ID`, and `WEBHOOK_SECRET` as Worker secrets and `SUP
 
 ## Optional Docker downloader
 
-The current downloader is a separate FastAPI + yt-dlp service in `downloader/`. Its current implementation accepts TikTok URLs only and enforces a 45 MB limit. It is not yet a general-purpose media service or an MTProto uploader.
+The current downloader is a separate FastAPI + yt-dlp service in `downloader/`. Its current implementation accepts TikTok URLs only and enforces a 45 MB limit. It is not yet a general-purpose media service.
 
 For a Docker host, configure `DOWNLOAD_API_KEY` and run the compose service from `downloader/`. The compose file binds port 8000 to localhost for a local reverse-proxy setup. The Dockerfile honors Railway's injected `PORT`, exposes `/health`, and stores temporary media under a bounded temporary directory. This makes it suitable for a Railway Docker service, subject to a real deployment smoke test and the platform's current resource limits.
 
@@ -49,9 +49,7 @@ Railway hosting, outbound bandwidth, storage, and usage may incur charges. Do no
 
 ## Upload-size expectations
 
-The Worker, Telegram Bot API, MTProto account, container memory/disk, and hosting provider each have independent limits. MTProto is not a universal limit bypass. A dedicated MTProto client generally uploads as its authenticated Telegram user account, so the resulting message identity and permissions differ from a Bot API bot.
-
-If preserving the bot's identity is mandatory, evaluate Telegram's official local Bot API server as a separate option before choosing an MTProto user-account uploader.
+The Worker, Telegram Bot API, container memory/disk, and hosting provider each have independent limits. For larger uploads while preserving the bot's identity, evaluate Telegram's official Local Bot API Server. It is a separately operated service and does not remove hosting, storage, bandwidth, or destination constraints.
 
 ## Database bootstrap notes
 
