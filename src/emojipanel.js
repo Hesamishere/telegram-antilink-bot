@@ -7,7 +7,7 @@
 //   4) the panel offers "register another" so the cycle can repeat.
 import {
   deleteCustomEmoji, ensureEmojiTable, listCustomEmoji,
-  loadCustomEmoji, normalizeEmoji, saveCustomEmoji, resetCustomEmoji, listKnownEmojiGlyphs, getCustomEmojiRegistry,
+  loadCustomEmoji, normalizeEmoji, saveCustomEmoji, resetCustomEmoji, listKnownEmojiGlyphs, listBotCoreEmojiGlyphs, getCustomEmojiRegistry,
 } from "./emoji.js";
 import { telegramRequest } from "./telegram.js";
 
@@ -122,7 +122,7 @@ async function showEmojiDetail(env,chatId,messageId,glyph) {
 async function showMissing(env,chatId,messageId,page=0) {
   await loadCustomEmoji(env,{force:true});
   const registered=new Set(Object.keys(getCustomEmojiRegistry()).map(normalizeEmoji));
-  const missing=[...new Set(listKnownEmojiGlyphs().map(normalizeEmoji))]
+  const missing=[...new Set(listBotCoreEmojiGlyphs().map(normalizeEmoji))]
     .filter(glyph=>glyph && !registered.has(glyph));
   const pages=Math.max(1,Math.ceil(missing.length/MISSING_PAGE_SIZE));
   const current=Math.max(0,Math.min(pages-1,Number(page)||0));
