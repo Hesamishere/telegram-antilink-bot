@@ -827,7 +827,7 @@ const PANEL_FEATURES = {
   forward_cleanup:"پیام‌های فورواردشده در کانال اختصاصی پس از حدود ۱ تا ۲ دقیقه حذف می‌شن. این تنظیم فقط روی کانال تعیین‌شده اثر داره."
 };
 const PANEL_ACTIONS = [
-  ["delete","🗑 فقط حذف پیام"],["warn","⚠️ ثبت اخطار"],["mute_10m","🔇 سکوت ۱۰ دقیقه"],["mute_1h","🔇 سکوت ۱ ساعت"],["mute_24h","🔇 سکوت ۲۴ ساعت"],["restrict_media","🚫 محدودیت ارسال مدیا"],["ban_1d","⛔ بن ۲۴ ساعت"],["ban_forever","⛔ بن دائمی"]
+  ["delete","🗑 فقط حذف پیام"],["warn","ثبت اخطار"],["mute_10m","🔇 سکوت ۱۰ دقیقه"],["mute_1h","🔇 سکوت ۱ ساعت"],["mute_24h","🔇 سکوت ۲۴ ساعت"],["restrict_media","🚫 محدودیت ارسال مدیا"],["ban_1d","⛔ بن ۲۴ ساعت"],["ban_forever","⛔ بن دائمی"]
 ];
 function panelFeatureEnabled(cfg,key) {
   if(key==="forward_cleanup") return cfg.forward_cleanup_enabled===true;
