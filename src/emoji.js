@@ -293,7 +293,7 @@ function premiumButtonIcon(button, kind, map) {
     enabled: ["🟢", "✅", "✔️"],
     disabled: ["🔴", "❌", "⛔"],
     close: ["❌", "✖️", "🗑️"],
-    back: ["⬅️"],
+    back: ["➡️"],
     destructive: ["🗑️", "❌", "⛔"],
     game: ["🎮"],
     gameQuiz: ["🧠", "❓"],
@@ -314,7 +314,7 @@ function premiumButtonIcon(button, kind, map) {
   const glyphs = label.match(/(?:\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?)*)|(?:\p{Regional_Indicator}{2})|(?:[0-9#*]\uFE0F?\u20E3)/gu) || [];
   // Use the icon already assigned to this specific button before any category fallback.
   const candidates = kind === "back"
-    ? ["⬅️", "⬅"]
+    ? ["➡️", "➡"]
     : [...glyphs, ...(choices[kind] || choices.generic)];
   for (const glyph of candidates) {
     const id = map[normalizeEmoji(glyph)];
@@ -376,10 +376,10 @@ function colorizeInlineKeyboard(payload) {
         const withBackSign = isBack(button)
           ? {
               ...button,
-              // Persian back navigation uses a left-pointing arrow (←).
+              // Persian back navigation uses the requested right-pointing arrow (→).
               // Normalize any conflicting arrow already present on the label.
-              text: "⬅️ " + String(button.text || "")
-                .replace(/^[\\s‹<➡️↪️🔙⬅️]+/u, "")
+              text: "➡️ " + String(button.text || "")
+                .replace(/^[\s‹<➡️↪️🔙⬅️]+/u, "")
                 .trim(),
             }
           : button;
