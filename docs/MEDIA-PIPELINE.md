@@ -34,7 +34,7 @@ Use separate responsibilities:
     Telegram update
       -> Cloudflare Worker (auth, permission check, command UX, job orchestration)
       -> private downloader API (metadata, yt-dlp, FFmpeg, temporary storage)
-      -> delivery adapter (hosted Bot API / Local Bot API / optional MTProto)
+      -> delivery adapter (hosted Bot API / Local Bot API)
       -> Telegram destination
 
 The Worker must remain a small orchestration layer. The media service owns provider extraction and file processing. Delivery adapters own Telegram transport details and must make the sending identity explicit.
@@ -87,7 +87,7 @@ Respect source-site access controls, applicable terms, copyright, and user permi
 
 ## Telegram delivery choices
 
-The delivery adapter must report which identity sends the file. Do not silently switch between bot identity and user-account identity.
+The delivery adapter must preserve the bot identity and provide clear size-limit errors.
 
 ### Option A — Standard hosted Bot API (current default)
 
@@ -111,23 +111,23 @@ This keeps the bot identity and is the first option to investigate when larger b
 
 Reference: [Telegram Local Bot API features](https://core.telegram.org/bots/features).
 
-### Option C — Optional MTProto user-account uploader
+### Option C —  user-account uploader
 
-A separate MTProto client (for example, a Telethon-based service) can upload through a Telegram user account. This has a critical product difference: the outgoing message appears from that user account, not from the bot.
+A separate  client (for example, a -based service) can upload through a Telegram user account. This has a critical product difference: the outgoing message appears from that user account, not from the bot.
 
 Requirements:
 
 - use a dedicated operator-controlled Telegram account, not an unattended personal account by default;
 - require explicit opt-in and explain the sending identity to the operator and affected users;
-- keep the MTProto service separate from the Worker and downloader;
+- keep the  service separate from the Worker and downloader;
 - store API ID/hash and session material in a secret manager, never in the repository, database records, or logs;
 - use chunked and resumable upload where the client library supports it;
 - report progress and final message references;
 - handle flood waits, account limitations, destination permissions, and network interruptions without aggressive retry loops;
 - enforce per-account concurrency and quotas;
-- never represent MTProto as an unlimited-upload bypass.
+- never represent  as an unlimited-upload bypass.
 
-Telegram's MTProto file API uses chunked uploads and server configuration fields for the maximum number of parts. Actual maximum file size and upload throughput can depend on current Telegram configuration, account eligibility, and server-side restrictions. Do not hard-code a generic maximum based on an old client/library claim.
+Telegram's  file API uses chunked uploads and server configuration fields for the maximum number of parts. Actual maximum file size and upload throughput can depend on current Telegram configuration, account eligibility, and server-side restrictions. Do not hard-code a generic maximum based on an old client/library claim.
 
 References: [Telegram file upload protocol](https://core.telegram.org/api/files), [upload.saveBigFilePart](https://core.telegram.org/method/upload.saveBigFilePart).
 
@@ -144,7 +144,7 @@ The existing downloader Dockerfile is the starting point for Railway hosting of 
 - tested memory, disk, bandwidth, request timeout, concurrency, and cost assumptions;
 - a successful deployment smoke test before calling the service production-ready.
 
-Keep the downloader, Local Bot API Server, and optional MTProto uploader as separate services with separate resource limits and secrets. Use private networking where possible.
+Keep the downloader, Local Bot API Server, and  uploader as separate services with separate resource limits and secrets. Use private networking where possible.
 
 A full self-hosted bot is a separate project. The existing Worker entry point depends on Cloudflare-specific bindings and runtime behavior, including D1, Durable Objects, Cron Triggers, and other platform bindings. Do not simply copy src/index.js into a generic Node Docker image and claim it will work. First define platform interfaces for persistence, scheduling, realtime state, AI/media bindings, and webhook serving; then implement and test the alternate adapters. Preserve the current Cloudflare deployment path throughout.
 
@@ -172,7 +172,7 @@ Keep privacy boundaries explicit: minimize retained message data, configure rete
 - File-size, duration, playlist, concurrency, queue, timeout, and disk limits are enforced server-side.
 - Cancellation and failure always clean temporary files.
 - Streaming delivery is bounded and does not buffer a full large file in the Worker.
-- Bot API and MTProto delivery report which identity sent the message.
-- Local Bot API and MTProto are independently deployable and have documented rollback paths.
+- Telegram delivery reports clear size errors and keeps the bot identity consistent.
+- Local Bot API is independently deployable and has a documented rollback path.
 - Railway deployment has a real smoke test before production claims.
 - No Telegram token, API hash, phone number, session string, user message, or media payload appears in logs.
