@@ -1,7 +1,7 @@
 export { ArenaRoom } from "./arena-room.js";
 import { loadCustomEmoji, customEmoji } from "./emoji.js";
 import { telegramRequest } from "./telegram.js";
-import { isSuperuser as sharedIsSuperuser } from "./config.js";
+import { isSuperuser as sharedIsSuperuser, safeJson } from "./config.js";
 import { handleEmojiPanelCallback, handleEmojiPanelMessage } from "./emojipanel.js";
 import { handleWheelApi, handleWheelCallback, createWheelSession, createChannelWheelSession } from "./wheel.js";
 import { handleSlotUpdate, startChannelSlotGame } from "./slot.js";
