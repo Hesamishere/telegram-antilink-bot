@@ -33,7 +33,7 @@ assert.equal(noDuplicateEmoji[0].text.replaceAll("\u200F", ""), "قابلیت ر
 assert.equal(noDuplicateEmoji[1].icon_custom_emoji_id, "5416117059207572332");
 assert.equal(noDuplicateEmoji[1].text.replaceAll("\u200F", ""), "بازگشت");
 assert.equal(noDuplicateEmoji[2].icon_custom_emoji_id, undefined); // No folder glyph is registered in the current premium pack.
-assert.equal(noDuplicateEmoji[2].text.replaceAll("\u200F", ""), "پوشه‌ها");
+assert.equal(noDuplicateEmoji[2].text.replaceAll("\u200F", ""), "📁 پوشه‌ها"); // This glyph has no registered premium ID yet.
 
 const management = applyCustomEmojiPayload("sendMessage", { reply_markup: { inline_keyboard: [[
   { text: "خوش آمدگویی (فعال)", callback_data: "p:toggle:welcome" },
