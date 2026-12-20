@@ -105,6 +105,8 @@ npx wrangler d1 execute antilink-manager-db --remote --file=./schema.sql
 
 ### Secretهای اصلی
 
+در صفحه Deploy to Cloudflare، مقادیر نمونهٔ `.dev.vars.example` به‌صورت ورودی دریافت می‌شوند. در استقرار دستی، دستورات زیر را اجرا کنید:
+
 ```bash
 npx wrangler secret put BOT_TOKEN
 npx wrangler secret put BOT_ID
