@@ -4725,7 +4725,10 @@ async function processUpdate(env,ctx,update,webhookUrl) {
     }
     const game=await env.DB.prepare("SELECT word FROM active_word_games WHERE chat_id=?").bind(String(msg.chat.id)).first();
     if(game && msg.text.trim().toLowerCase()===String(game.word).toLowerCase()) {
-      await env.DB.prepare("DELETE FROM active_word_games WHERE chat_id=?").bind(String(msg.chat.id)).run();
+      // Atomically claim this exact round. Concurrent correct answers must not
+      // both announce a winner, and an older read must not delete a newer game.
+      const claimed=await env.DB.prepare("DELETE FROM active_word_games WHERE chat_id=? AND word=?").bind(String(msg.chat.id),String(game.word)).run();
+      if(Number(claimed.meta?.changes||0)!==1) return;
       return send(env,msg.chat.id,"🏆 آفرین "+mention(msg.from)+"! کلمه را درست حدس زدی: <b>"+escapeHtml(game.word)+"</b>",{parse_mode:"HTML",reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
     }
   }
