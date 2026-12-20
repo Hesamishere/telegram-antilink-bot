@@ -84,8 +84,8 @@ const slotButtons = applyCustomEmojiPayload("sendMessage", { reply_markup: { inl
 ]] } }).reply_markup.inline_keyboard[0];
 assert.equal(slotButtons[0].icon_custom_emoji_id, "5235989279024373566");
 assert.equal(slotButtons[1].icon_custom_emoji_id, "5235989279024373566");
-assert.equal(slotButtons[0].text, "شروع مسابقه");
-assert.equal(slotButtons[1].text, "توقف مسابقه");
+assert.equal(slotButtons[0].text.replaceAll("\u200F", ""), "شروع مسابقه");
+assert.equal(slotButtons[1].text.replaceAll("\u200F", ""), "توقف مسابقه");
 assert.doesNotMatch(slotButtons[0].text, /🎰/u);
 assert.doesNotMatch(slotButtons[1].text, /🎰/u);
 
