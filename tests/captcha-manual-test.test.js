@@ -18,3 +18,5 @@ console.log("manual captcha test command tests passed");
 assert.match(source, /msg\.chat\.type!=="supergroup"/, "manual CAPTCHA tests should reject basic groups that Telegram cannot restrict");
 assert.match(source, /getChatMember.*bot\.id/s, "manual CAPTCHA tests should verify the bot's own membership");
 assert.match(source, /botMember\.can_restrict_members!==true/, "manual CAPTCHA tests should require restrict-members permission");
+
+assert.match(source, /text:String\(fruit\.emoji\|\|""\)\+" "\+String\(fruit\.label\|\|fruit\.key\|\|"گزینه"\)/, "fruit CAPTCHA buttons must retain a non-empty text label after premium emoji conversion");
