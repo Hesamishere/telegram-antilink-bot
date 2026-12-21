@@ -912,6 +912,7 @@ function panelKeyboard(cfg, section=null, feature=null, isSudo=false) {
       ...(feature==="antilink"?[[{text:"🌐 مدیریت دامنه‌های مجاز",callback_data:"p:domains"}]]:[]),
       ...(feature==="nsfw_review"?[[{text:"🎚 تنظیم حساسیت و مدیا",callback_data:"p:nsfw"}]]:[]),
       ...(feature==="antispam"?[[{text:"⏱ تنظیم شدت ضداسپم",callback_data:"p:spam"}]]:[]),
+      ...(feature==="welcome"?[[{text:"⚙️ تنظیمات پیام خوش‌آمد",callback_data:"p:welcome:settings"}]]:[]),
       [{text:"⬅️ بازگشت به دسته",callback_data:"p:folder:"+section}]
     ]};
   }
@@ -1918,6 +1919,37 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:panelFeatureText(cfg,key),parse_mode:"HTML",reply_markup:panelKeyboard(cfg,section,key)});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:cfg[key]?"قابلیت فعال شد.":"قابلیت خاموش شد."});
       await audit(env,chatId,"وضعیت "+key+" از پنل به "+(cfg[key]?"فعال":"خاموش")+" تغییر کرد."); return true;
+    } else if(data==="p:welcome:settings") {
+      const template=String(cfg.welcome_text||DEFAULT_WELCOME);
+      const photoStatus=cfg.welcome_photo?"🖼 عکس خوش‌آمد تنظیم شده است.":"🖼 عکسی تنظیم نشده است.";
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"👋 <b>تنظیمات خوش‌آمدگویی</b>\n\nوضعیت: <b>"+(cfg.welcome!==false?"🟢 فعال":"⚪ خاموش")+"</b>\n"+photoStatus+"\n\n<b>متن فعلی:</b>\n<code>"+escapeHtml(template).slice(0,2500)+"</code>\n\nمتغیرهای قابل استفاده: <code>{name}</code> نام عضو و <code>{group}</code> نام گروه.",parse_mode:"HTML",reply_markup:{inline_keyboard:[
+        [{text:"✏️ تغییر متن خوش‌آمد",callback_data:"p:welcome:text"}],
+        [{text:"🖼 تنظیم یا تغییر عکس",callback_data:"p:welcome:photo"}],
+        ...(cfg.welcome_photo?[[{text:"🗑 حذف عکس خوش‌آمد",callback_data:"p:welcome:photooff",style:"danger"}]]:[]),
+        [{text:"👁 پیش‌نمایش پیام",callback_data:"p:welcome:preview"}],
+        [{text:"⬅️ بازگشت به خوش‌آمدگویی",callback_data:"p:feature:welcome:messages"}]
+      ]}});
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
+    } else if(data==="p:welcome:text") {
+      await promptInPanel(env,q,"welcome_text","✏️ <b>تغییر متن خوش‌آمدگویی</b>\n\nمتن جدید را در Reply همین پیام بفرست. می‌توانی از <code>{name}</code> برای نام عضو و <code>{group}</code> برای نام گروه استفاده کنی.\nبرای لغو، <code>/cancel</code> بفرست.");
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
+    } else if(data==="p:welcome:photo") {
+      await promptInPanel(env,q,"welcome_photo","🖼 <b>تنظیم عکس خوش‌آمدگویی</b>\n\nیک عکس را در Reply همین پیام ارسال کن.\nبرای لغو، <code>/cancel</code> بفرست.");
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
+    } else if(data==="p:welcome:photooff") {
+      delete cfg.welcome_photo; await saveConfig(env,chatId,cfg);
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🗑 عکس خوش‌آمد حذف شد.",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"⬅️ بازگشت به تنظیمات خوش‌آمد",callback_data:"p:welcome:settings"}]]}});
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"عکس حذف شد."});
+      await audit(env,chatId,"عکس خوش‌آمدگویی حذف شد."); return true;
+    } else if(data==="p:welcome:preview") {
+      const template=String(cfg.welcome_text||DEFAULT_WELCOME);
+      let preview=escapeHtml(template).replaceAll("{name}",'<a href="tg://user?id='+q.from.id+'">'+escapeHtml(q.from.first_name||"عضو")+'</a>').replaceAll("{group}",escapeHtml(q.message.chat.title||"گروه"));
+      if(!template.includes("{name}")) preview='<a href="tg://user?id='+q.from.id+'">'+escapeHtml(q.from.first_name||"عضو")+'</a>\n'+preview;
+      const extra={parse_mode:"HTML"};
+      if(cfg.rules_url) extra.reply_markup={inline_keyboard:[[{text:"📜 قوانین گروه",url:cfg.rules_url}]]};
+      if(cfg.welcome_photo) await tg(env,"sendPhoto",{chat_id:chatId,photo:cfg.welcome_photo,caption:"👁 <b>پیش‌نمایش خوش‌آمدگویی</b>\n\n"+preview.slice(0,950),...extra});
+      else await send(env,chatId,"👁 <b>پیش‌نمایش خوش‌آمدگویی</b>\n\n"+preview,extra);
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"پیش‌نمایش در گروه ارسال شد."}); return true;
     } else if(data.startsWith("p:punish:")) {
       const key=data.slice(9);
       if(!["antilink","antiswear","antispam","antiphishing","antiforward","antibot","antiraid"].includes(key)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"قابلیت نامعتبر است.",show_alert:true}); return true; }
@@ -4765,13 +4797,41 @@ async function processUpdate(env,ctx,update,webhookUrl) {
       await env.DB.prepare("UPDATE quiet_timer_games SET last_user_id=?,last_user_name=?,last_username=?,last_message_at=? WHERE chat_id=? AND status='active' AND (last_message_at IS NULL OR last_message_at+duration_seconds>?)").bind(String(msg.from.id),[msg.from.first_name,msg.from.last_name].filter(Boolean).join(" ")||"کاربر",msg.from.username||null,activityAt,String(msg.chat.id),activityAt).run();
     } catch(e) { console.log("quiet timer activity update error",e?.message||String(e)); }
   }
-  if(msg.from && !msg.from.is_bot && msg.reply_to_message?.from?.is_bot && msg.text?.trim()) {
+  if(msg.from && !msg.from.is_bot && msg.reply_to_message?.from?.is_bot && (msg.text?.trim() || msg.photo?.length)) {
     const panelPending=await env.DB.prepare("SELECT action,prompt_message_id FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).first();
     if(panelPending && String(panelPending.prompt_message_id)===String(msg.reply_to_message.message_id)) {
       const panelMessageId=Number(panelPending.prompt_message_id);
       const editPanel=(text,extra={})=>tg(env,"editMessageText",{chat_id:msg.chat.id,message_id:panelMessageId,text,parse_mode:"HTML",...extra});
       if(!(await isAdmin(env,msg.chat.id,msg.from.id))) { await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run(); await editPanel("فقط ادمین گروه می‌تواند این تنظیم را تغییر دهد."); return true; }
-      const raw=msg.text.trim();
+      const raw=String(msg.text||"").trim();
+      if(panelPending.action==="welcome_text") {
+        if(raw==="/cancel") {
+          await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
+          await editPanel("تغییر متن خوش‌آمد لغو شد.",{reply_markup:{inline_keyboard:[[{text:"بازگشت به تنظیمات خوش‌آمد",callback_data:"p:welcome:settings"}]]}});
+          return true;
+        }
+        if(!raw) { await editPanel("متن خالی قابل ذخیره نیست. متن را دوباره در Reply همین پیام بفرست یا /cancel بزن."); return true; }
+        if(raw.length>3500) { await editPanel("متن بیش از حد طولانی است؛ حداکثر ۳۵۰۰ نویسه مجاز است. کوتاه‌تر بفرست."); return true; }
+        const cfg=await config(env,msg.chat.id); cfg.welcome_text=raw; await saveConfig(env,msg.chat.id,cfg);
+        await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
+        await audit(env,msg.chat.id,"متن خوش‌آمدگویی از پنل تغییر کرد.");
+        await editPanel("✅ متن خوش‌آمدگویی ذخیره شد.",{reply_markup:{inline_keyboard:[[{text:"👁 پیش‌نمایش پیام",callback_data:"p:welcome:preview"}],[{text:"بازگشت به تنظیمات خوش‌آمد",callback_data:"p:welcome:settings"}]]}});
+        return true;
+      }
+      if(panelPending.action==="welcome_photo") {
+        if(raw==="/cancel") {
+          await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
+          await editPanel("تنظیم عکس خوش‌آمد لغو شد.",{reply_markup:{inline_keyboard:[[{text:"بازگشت به تنظیمات خوش‌آمد",callback_data:"p:welcome:settings"}]]}});
+          return true;
+        }
+        const photos=msg.photo;
+        if(!photos?.length) { await editPanel("لطفاً خودِ عکس را در Reply همین پیام ارسال کن؛ برای لغو /cancel بفرست."); return true; }
+        const cfg=await config(env,msg.chat.id); cfg.welcome_photo=photos[photos.length-1].file_id; await saveConfig(env,msg.chat.id,cfg);
+        await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
+        await audit(env,msg.chat.id,"عکس خوش‌آمدگویی از پنل تنظیم شد.");
+        await editPanel("✅ عکس خوش‌آمدگویی ذخیره شد.",{reply_markup:{inline_keyboard:[[{text:"👁 پیش‌نمایش پیام",callback_data:"p:welcome:preview"}],[{text:"بازگشت به تنظیمات خوش‌آمد",callback_data:"p:welcome:settings"}]]}});
+        return true;
+      }
       if(panelPending.action==="group_botadmin_add") {
         if(!(await isAdmin(env,msg.chat.id,msg.from.id))) { await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run(); await editPanel("فقط مدیران همین گروه می‌توانند این فهرست را تغییر دهند."); return true; }
         if(raw==="/cancel") { await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run(); await editPanel("افزودن مدیر ربات لغو شد."); return true; }
