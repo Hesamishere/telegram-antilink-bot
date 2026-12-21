@@ -1849,7 +1849,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
     return true;
   }
   if (data.startsWith("mt:")) {
-    const match=data.match(/^mt:([a-z]+):(\\d{10}):([a-f0-9]{8}):([a-f0-9]{16}):([a-z]+)$/);
+    const match=data.match(/^mt:([a-z]+):(\d{10}):([a-f0-9]{8}):([a-f0-9]{16}):([a-z]+)$/);
     if(!match) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این گزینه معتبر نیست.",show_alert:true}); return true; }
     const [,answer,expiresText,nonce,signature,choice]=match;
     const chatId=q.message?.chat?.id, userId=q.from?.id, expires=Number(expiresText);
@@ -1862,7 +1862,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       const next=createFruitCaptcha();
       const signed=await manualCaptchaKeyboard(env,chatId,userId,next);
       const nextMarkup=signed.keyboard;
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"❌ پاسخ درست نبود؛ دوباره امتحان کن.\\n\\n"+next.target+"\\n\\nکدام گزینه با میوهٔ بالا یکیه؟",reply_markup:nextMarkup});
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"❌ پاسخ درست نبود؛ دوباره امتحان کن.\n\n"+next.target+"\n\nکدام گزینه با میوهٔ بالا یکیه؟",reply_markup:nextMarkup});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این میوه نبود؛ یک سؤال تازه برات گذاشتم.",show_alert:true});
       return true;
     }
@@ -2616,8 +2616,8 @@ async function manualCaptchaSignature(env,chatId,userId,answer,expires,nonce) {
   const digest=new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(payload)));
   return [...digest.slice(0,8)].map(byte=>byte.toString(16).padStart(2,"0")).join("");
 }
-async function manualCaptchaKeyboard(env,chatId,userId,challenge) {
-  const expires=Math.floor(Date.now()/1000)+300;
+async function manualCaptchaKeyboard(env,chatId,userId,challenge,timeout=300) {
+  const expires=Math.floor(Date.now()/1000)+timeout;
   const bytes=new Uint8Array(4); crypto.getRandomValues(bytes);
   const nonce=[...bytes].map(byte=>byte.toString(16).padStart(2,"0")).join("");
   const signature=await manualCaptchaSignature(env,chatId,userId,challenge.answer,expires,nonce);
@@ -2634,16 +2634,8 @@ async function challengeManualCaptcha(env,chatId,user,cfg={}) {
   } catch(error) {
     throw new Error("CAPTCHA_RESTRICT_FAILED: "+String(error?.message||error));
   }
-  const signed=await manualCaptchaKeyboard(env,chatId,user.id,challenge);
-  // Respect the configured timeout while keeping all challenge state out of D1.
-  signed.expires=Math.floor(Date.now()/1000)+timeout;
-  const nonceBytes=new Uint8Array(4); crypto.getRandomValues(nonceBytes);
-  const nonce=[...nonceBytes].map(byte=>byte.toString(16).padStart(2,"0")).join("");
-  const signature=await manualCaptchaSignature(env,chatId,user.id,challenge.answer,signed.expires,nonce);
-  const replyMarkup={inline_keyboard:[challenge.choices.map(fruit=>({
-    text:String(fruit.emoji||"")+" "+String(fruit.label||fruit.key||"گزینه"),
-    callback_data:"mt:"+challenge.answer+":"+signed.expires+":"+nonce+":"+signature+":"+fruit.key
-  }))]};
+  const signed=await manualCaptchaKeyboard(env,chatId,user.id,challenge,timeout);
+  const replyMarkup=signed.keyboard;
   try {
     await send(env,chatId,mention(user)+" برای تست کپچا، "+timeout+" ثانیه فرصت داری میوهٔ بالا را از بین سه گزینه انتخاب کنی.\\n\\n"+challenge.target+"\\n\\nکدام گزینه با میوهٔ بالا یکیه؟",{parse_mode:"HTML",reply_markup:replyMarkup});
   } catch(error) {
