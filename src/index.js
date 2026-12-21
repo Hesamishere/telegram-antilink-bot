@@ -260,8 +260,16 @@ async function isBotAdmin(env, userId) {
   return !!row;
 }
 
+async function isGroupBotAdmin(env, chatId, userId) {
+  if (!chatId || !userId || isSuperuser(userId)) return false;
+  await ensureFeatureTables(env);
+  const row = await env.DB.prepare("SELECT 1 AS allowed FROM group_bot_admins WHERE chat_id=? AND user_id=? LIMIT 1")
+    .bind(String(chatId),String(userId)).first();
+  return !!row;
+}
+
 async function isAdmin(env, chatId, userId) {
-  if (isSuperuser(userId) || await isBotAdmin(env, userId)) return true;
+  if (isSuperuser(userId) || await isBotAdmin(env, userId) || await isGroupBotAdmin(env, chatId, userId)) return true;
   const m = await tg(env, "getChatMember", { chat_id: chatId, user_id: userId });
   return ["administrator", "creator"].includes(m.status);
 }
@@ -570,6 +578,8 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS referral_events (channel_id TEXT NOT NULL, joined_user_id TEXT NOT NULL, referrer_id TEXT NOT NULL, invite_link TEXT NOT NULL, points INTEGER NOT NULL DEFAULT 2, joined_at INTEGER NOT NULL, joined_first_name TEXT, joined_last_name TEXT, joined_username TEXT, status TEXT NOT NULL DEFAULT 'approved', PRIMARY KEY(channel_id,joined_user_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS bot_users (user_id TEXT PRIMARY KEY, first_name TEXT, username TEXT, first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS bot_admins (user_id TEXT PRIMARY KEY, granted_by TEXT NOT NULL, granted_at INTEGER NOT NULL)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS group_bot_admins (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,granted_by TEXT NOT NULL,granted_at INTEGER NOT NULL,PRIMARY KEY(chat_id,user_id))"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS group_bot_admins_user ON group_bot_admins(user_id,chat_id)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS referral_events_referrer ON referral_events(referrer_id,joined_at)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS auto_delete_messages (chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,delete_at INTEGER NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,claimed_at INTEGER,PRIMARY KEY(chat_id,message_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS forward_cleanup_ignore (chat_id TEXT NOT NULL,message_id INTEGER NOT NULL,PRIMARY KEY(chat_id,message_id))"),
@@ -915,7 +925,7 @@ function panelKeyboard(cfg, section=null, feature=null, isSudo=false) {
       [{text:"✖️ بستن پنل",callback_data:"p:close",style:"danger"}]
     ]};
     const cat=PANEL_CATEGORIES[section], rows=[];
-    const visibleItems=section==="tools"&&!isSudo?cat.items.filter(([,key])=>!["dump","size"].includes(key)):section==="messages"&&!isSudo?cat.items.filter(([,key])=>key!=="forward_cleanup"):section==="members"&&!isSudo?cat.items.filter(([,key])=>key!=="bot_admins"):cat.items;
+    const visibleItems=section==="tools"&&!isSudo?cat.items.filter(([,key])=>!["dump","size"].includes(key)):section==="messages"&&!isSudo?cat.items.filter(([,key])=>key!=="forward_cleanup"):cat.items;
     for(let i=0;i<visibleItems.length;i+=2) {
       rows.push(visibleItems.slice(i,i+2).map(([label,key])=>{
         if(PANEL_FEATURES[key]) { const enabled=panelFeatureEnabled(cfg,key); return {text:(enabled?"🟢 ":"⚪ ")+label.replace(/^\S+\s+/,""),callback_data:"p:feature:"+key+":"+section,style:enabled?"success":"danger"}; }
@@ -1846,24 +1856,25 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       return true;
     }
     if(data.startsWith("p:botadmins:")) {
-      if(!isSuperuser(q.from.id)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"مدیریت ادمین‌های ربات فقط برای Sudo فعال است.",show_alert:true}); return true; }
+      if(!["group","supergroup"].includes(q.message?.chat?.type) || !(await isAdmin(env,chatId,q.from.id))) {
+        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط مدیران همین گروه می‌توانند فهرست را مدیریت کنند.",show_alert:true}); return true;
+      }
       const parts=data.split(":");
       if(parts[2]==="add") {
-        await promptInPanel(env,q,"botadmin_add","<b>افزودن ادمین ربات</b>\n\nشناسه عددی کاربر را بفرست یا در همین گروه روی پیام او ریپلای کن. این دسترسی رتبه ادمین تلگرام را تغییر نمی‌دهد. برای لغو /cancel بفرست.");
+        await promptInPanel(env,q,"group_botadmin_add","<b>افزودن مدیر ربات این گروه</b>\n\nشناسه عددی کاربر را بفرست یا در همین گروه روی پیام او ریپلای کن. این دسترسی فقط برای همین گروه است و رتبه ادمین تلگرام را تغییر نمی‌دهد. برای لغو /cancel بفرست.");
         await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
       }
       if(parts[2]==="remove") {
         const target=String(parts[3]||"");
         if(!/^\d{5,20}$/.test(target)||isSuperuser(target)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"شناسه نامعتبر است.",show_alert:true}); return true; }
-        const removed=await env.DB.prepare("DELETE FROM bot_admins WHERE user_id=?").bind(target).run();
-        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:Number(removed.meta?.changes||0)?"دسترسی ادمین ربات حذف شد.":"این کاربر ادمین ربات نبود."});
-        const admins=await env.DB.prepare("SELECT user_id FROM bot_admins ORDER BY granted_at DESC,user_id ASC").all();
-        const rows=(admins.results||[]).map(admin=>[{text:"👤 "+String(admin.user_id),callback_data:"p:botadmins:remove:"+String(admin.user_id),style:"danger"}]);
-        rows.push([{text:"➕ افزودن ادمین ربات",callback_data:"p:botadmins:add",style:"success"}],[{text:"⬅️ بازگشت به مدیریت اعضا",callback_data:"p:folder:members"}]);
-        await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"<b>🛡 ادمین‌های ربات</b>\n\n"+((admins.results||[]).length?"این کاربران دسترسی مدیریتی داخلی ربات و پنل را دارند.":"هنوز ادمین رباتی ثبت نشده است."),parse_mode:"HTML",reply_markup:{inline_keyboard:rows}});
-        return true;
+        const removed=await env.DB.prepare("DELETE FROM group_bot_admins WHERE chat_id=? AND user_id=?").bind(String(chatId),target).run();
+        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:Number(removed.meta?.changes||0)?"دسترسی مدیر ربات این گروه حذف شد.":"این کاربر در این گروه مدیر ربات نبود."});
       }
-      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
+      const admins=await env.DB.prepare("SELECT user_id FROM group_bot_admins WHERE chat_id=? ORDER BY granted_at DESC,user_id ASC").bind(String(chatId)).all();
+      const rows=(admins.results||[]).map(admin=>[{text:"👤 "+String(admin.user_id),callback_data:"p:botadmins:remove:"+String(admin.user_id),style:"danger"}]);
+      rows.push([{text:"➕ افزودن مدیر ربات",callback_data:"p:botadmins:add",style:"success"}],[{text:"⬅️ بازگشت به مدیریت اعضا",callback_data:"p:folder:members"}]);
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"<b>🛡 مدیران ربات این گروه</b>\n\n"+((admins.results||[]).length?"این کاربران در همین گروه دسترسی مدیریتی پنل و فرمان‌های مدیریتی را دارند. برای حذف دسترسی روی شناسه بزن.":"هنوز مدیر رباتی برای این گروه ثبت نشده است."),parse_mode:"HTML",reply_markup:{inline_keyboard:rows}});
+      return true;
     }
     if(data==="p:home") {
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:panelHomeText(cfg),parse_mode:"HTML",reply_markup:panelKeyboard(cfg,null,null,isSuperuser(q.from.id))});
@@ -2055,12 +2066,14 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       const routes={locks:"p:locks",locktimer:"p:locktimer",auto_responses:"ar:list",group_stats:"p:stats",dailyreport:"p:reports",nsfw_review:"p:feature:nsfw_review:smart",dump:"p:dumpinfo",size:"p:sizeinfo",schedule:"p:scheduleinfo",rules:"p:rulesinfo",channel:"p:channelinfo",audit_channel:"p:loginfo",warn_policy:"p:warnpolicy",vip_manager:"p:vipinfo",moderation_history:"p:historyinfo",bot_admins:"p:botadmins:list",required_join:"p:join:home",game_spin:"p:game:spin",game_arena:"p:game:arena",game_quiz:"p:game:quiz",game_word:"p:game:word",game_oddeven:"p:game:oddeven",game_timer:"p:game:timer"};
       const target=routes[tool];
       if(target==="p:botadmins:list") {
-        if(!isSuperuser(q.from.id)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"مدیریت ادمین‌های ربات فقط برای Sudo فعال است.",show_alert:true}); return true; }
-        const admins=await env.DB.prepare("SELECT user_id,granted_at FROM bot_admins ORDER BY granted_at DESC,user_id ASC").all();
+        if(!["group","supergroup"].includes(q.message?.chat?.type) || !(await isAdmin(env,chatId,q.from.id))) {
+          await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط مدیران همین گروه می‌توانند فهرست را مدیریت کنند.",show_alert:true}); return true;
+        }
+        const admins=await env.DB.prepare("SELECT user_id,granted_at FROM group_bot_admins WHERE chat_id=? ORDER BY granted_at DESC,user_id ASC").bind(String(chatId)).all();
         const rows=(admins.results||[]).map(admin=>[{text:"👤 "+String(admin.user_id),callback_data:"p:botadmins:remove:"+String(admin.user_id),style:"danger"}]);
-        rows.push([{text:"➕ افزودن ادمین ربات",callback_data:"p:botadmins:add",style:"success"}]);
+        rows.push([{text:"➕ افزودن مدیر ربات",callback_data:"p:botadmins:add",style:"success"}]);
         rows.push([{text:"⬅️ بازگشت به مدیریت اعضا",callback_data:"p:folder:members"}]);
-        await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"<b>🛡 ادمین‌های ربات</b>\n\n"+((admins.results||[]).length?"این کاربران بدون ادمین‌شدن در تلگرام، دسترسی مدیریتی داخلی ربات و پنل را دارند. برای حذف دسترسی روی شناسه بزن.":"هنوز ادمین رباتی ثبت نشده است."),parse_mode:"HTML",reply_markup:{inline_keyboard:rows}});
+        await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"<b>🛡 مدیران ربات این گروه</b>\n\n"+((admins.results||[]).length?"این کاربران فقط در همین گروه دسترسی مدیریتی پنل و فرمان‌های مدیریتی را دارند. برای حذف دسترسی روی شناسه بزن.":"هنوز مدیر رباتی برای این گروه ثبت نشده است."),parse_mode:"HTML",reply_markup:{inline_keyboard:rows}});
       }
       else if(target==="p:locks"){await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🔐 <b>تنظیم قفل انواع پیام</b>\nروی هر مورد بزن تا مجوز ارسال تغییر کند.",parse_mode:"HTML",reply_markup:locksKeyboard(cfg)});}
       else if(target==="ar:list"){const rows=await env.DB.prepare("SELECT id,trigger_word,response_type,enabled FROM auto_responses WHERE chat_id=? ORDER BY id DESC LIMIT 20").bind(String(chatId)).all();const keyboard=[];for(const row of rows.results||[]){const enabled=Number(row.enabled)!==0;keyboard.push([{text:String(row.trigger_word).slice(0,24)+" · "+row.response_type+(enabled?" (فعال)":" (خاموش)"),callback_data:"ar:toggle:"+row.id,style:enabled?"success":"danger"},{text:"حذف",callback_data:"ar:delete:"+row.id,style:"danger"}]);}keyboard.push([{text:"➕ افزودن پاسخ",callback_data:"ar:add"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:"+section}]);await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"💬 <b>پاسخ خودکار</b>\n\nبرای فعال/غیرفعال‌کردن روی ردیف بزن؛ برای حذف از 🗑 استفاده کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});}
@@ -4708,16 +4721,16 @@ async function processUpdate(env,ctx,update,webhookUrl) {
       const editPanel=(text,extra={})=>tg(env,"editMessageText",{chat_id:msg.chat.id,message_id:panelMessageId,text,parse_mode:"HTML",...extra});
       if(!(await isAdmin(env,msg.chat.id,msg.from.id))) { await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run(); await editPanel("فقط ادمین گروه می‌تواند این تنظیم را تغییر دهد."); return true; }
       const raw=msg.text.trim();
-      if(panelPending.action==="botadmin_add") {
-        if(!isSuperuser(msg.from.id)) { await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run(); await editPanel("مدیریت ادمین‌های ربات فقط برای Sudo فعال است."); return true; }
-        if(raw==="/cancel") { await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run(); await editPanel("افزودن ادمین ربات لغو شد."); return true; }
+      if(panelPending.action==="group_botadmin_add") {
+        if(!(await isAdmin(env,msg.chat.id,msg.from.id))) { await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run(); await editPanel("فقط مدیران همین گروه می‌توانند این فهرست را تغییر دهند."); return true; }
+        if(raw==="/cancel") { await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run(); await editPanel("افزودن مدیر ربات لغو شد."); return true; }
         const targetUser=await commandTarget(env,{...msg,reply_to_message:null});
         const numeric=raw.match(/^\d{5,20}$/)?.[0];
         const target=String(targetUser?.id||numeric||"");
         if(!/^\d{5,20}$/.test(target)||targetUser?.is_bot||isSuperuser(target)||target===String(msg.from.id)) { await editPanel("کاربر معتبر نیست. شناسه عددی ۵ تا ۲۰ رقمی بفرست یا روی پیام یک کاربر ریپلای کن. برای لغو /cancel بفرست."); return true; }
-        await env.DB.prepare("INSERT INTO bot_admins(user_id,granted_by,granted_at) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET granted_by=excluded.granted_by,granted_at=excluded.granted_at").bind(target,String(msg.from.id),Math.floor(Date.now()/1000)).run();
+        await env.DB.prepare("INSERT INTO group_bot_admins(chat_id,user_id,granted_by,granted_at) VALUES(?,?,?,?) ON CONFLICT(chat_id,user_id) DO UPDATE SET granted_by=excluded.granted_by,granted_at=excluded.granted_at").bind(String(msg.chat.id),target,String(msg.from.id),Math.floor(Date.now()/1000)).run();
         await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
-        await editPanel("کاربر <code>"+target+"</code> به فهرست ادمین‌های ربات اضافه شد. رتبه ادمین تلگرام او تغییر نکرد."); return true;
+        await editPanel("کاربر <code>"+target+"</code> به مدیران ربات همین گروه اضافه شد. دسترسی او به گروه‌های دیگر تعمیم داده نمی‌شود و رتبه ادمین تلگرام تغییر نمی‌کند."); return true;
       }
       if(panelPending.action==="vision_prompt_add") {
         if(raw==="/cancel") {
