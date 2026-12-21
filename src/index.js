@@ -3164,6 +3164,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       }
 
       if(detail.startsWith("CAPTCHA_SEND_FAILED:")) { const apiError=detail.slice("CAPTCHA_SEND_FAILED:".length).trim().slice(0,700); return reply("❌ محدودسازی انجام شد، اما تلگرام پیام کپچا را نپذیرفت.\n\nخطای دقیق تلگرام:\n"+apiError+"\n\nاین متن مشخص می‌کند مشکل از مجوز، قالب پیام یا محدودیت دیگری است."); }
+      if(detail.startsWith("CAPTCHA_SCHEDULE_FAILED:")) return reply("❌ زمان‌سنج اخراج فعال نشد؛ برای جلوگیری از محدودماندن عضو، محدودیت او برداشته شد و پیام تست حذف شد. تنظیم Durable Object مربوط به تست کپچا را بررسی کن.");
       return reply("❌ اجرای کپچا در مرحله‌ای نامشخص ناموفق شد. خطای دقیق در گزارش اجرای ربات ثبت شد.");
     }
     return;
