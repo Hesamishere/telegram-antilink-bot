@@ -4947,17 +4947,78 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if(update.callback_query?.message?.chat?.type==="group" || update.callback_query?.message?.chat?.type==="supergroup") {
     const q=update.callback_query;
     const onceMatch=String(q.data||"").match(/^invite_once:(-?\d{1,20})$/);
-    if(onceMatch) {
+    const limitedMatch=String(q.data||"").match(/^invite_cfg:(h|m|make):(-?\d{1,20}):(\d{1,20})(?::(\d+))?(?::(\d+))?$/);
+    if(onceMatch || limitedMatch) {
       const targetChatId=String(q.message.chat.id);
-      if(onceMatch[1]!==targetChatId || !(await isAdmin(env,targetChatId,q.from.id))) {
-        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط ادمین‌های همین گروه می‌توانند لینک محدود بسازند.",show_alert:true});
+      const ownerId=onceMatch?String(q.from.id):limitedMatch[3];
+      if((onceMatch?onceMatch[1]:limitedMatch[2])!==targetChatId || String(q.from.id)!==ownerId || !(await isAdmin(env,targetChatId,q.from.id))) {
+        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط همان ادمین می‌تواند تنظیمات این لینک را تغییر دهد.",show_alert:true});
         return;
       }
-      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"تنظیمات لینک محدود"});
-      await send(env,targetChatId,
-        "⏳ <b>ساخت لینک دعوت محدود</b>\\nبرای تعیین اعتبار و ظرفیت، در پاسخ به همین پیام دو عدد بفرست:\\n<code>ساعت حداکثر_ورود</code>\\nمثال: <code>12 30</code> یعنی اعتبار ۱۲ ساعت و حداکثر ۳۰ ورود.\\nحداکثر اعتبار: ۳۶۵ روز؛ حداکثر ورود: ۹۹۹۹۹ نفر.\\n<code>[invite-once:"+targetChatId+":"+q.from.id+"]</code>",
-        {parse_mode:"HTML",reply_parameters:{message_id:q.message.message_id,allow_sending_without_reply:true},reply_markup:{force_reply:true,selective:true,input_field_placeholder:"مثال: 12 30"}});
-      return;
+      const editWizard=async(hours,limit)=>{
+        const hourLabel=hours?({1:"۱ ساعت",6:"۶ ساعت",12:"۱۲ ساعت",24:"۲۴ ساعت",72:"۳ روز",168:"۷ روز",720:"۳۰ روز",8760:"۳۶۵ روز"}[hours]||hours+" ساعت"):"انتخاب نشده";
+        const limitLabel=limit?String(limit).replace(/\d/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Number(d)]):"انتخاب نشده";
+        const rows=[
+          [{text:"⏱ اعتبار لینک",callback_data:"invite_cfg:noop:"+targetChatId+":"+ownerId}],
+          [{text:"۱ ساعت",callback_data:"invite_cfg:h:"+targetChatId+":"+ownerId+":1"},{text:"۶ ساعت",callback_data:"invite_cfg:h:"+targetChatId+":"+ownerId+":6"},{text:"۱۲ ساعت",callback_data:"invite_cfg:h:"+targetChatId+":"+ownerId+":12"},{text:"۲۴ ساعت",callback_data:"invite_cfg:h:"+targetChatId+":"+ownerId+":24"}],
+          [{text:"۳ روز",callback_data:"invite_cfg:h:"+targetChatId+":"+ownerId+":72"},{text:"۷ روز",callback_data:"invite_cfg:h:"+targetChatId+":"+ownerId+":168"},{text:"۳۰ روز",callback_data:"invite_cfg:h:"+targetChatId+":"+ownerId+":720"},{text:"۳۶۵ روز",callback_data:"invite_cfg:h:"+targetChatId+":"+ownerId+":8760"}],
+          [{text:"👥 حداکثر ورود",callback_data:"invite_cfg:noop:"+targetChatId+":"+ownerId}],
+          [{text:"۱",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":1"},{text:"۵",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":5"},{text:"۱۰",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":10"},{text:"۳۰",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":30"},{text:"۵۰",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":50"}],
+          [{text:"۱۰۰",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":100"},{text:"۵۰۰",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":500"},{text:"۱۰۰۰",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":1000"},{text:"۹۹۹۹۹",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":99999"}]
+        ];
+        if(hours&&limit) rows.push([{text:"✅ ساخت لینک با این تنظیمات",callback_data:"invite_cfg:make:"+targetChatId+":"+ownerId+":"+hours+":"+limit}]);
+        rows.push([{text:"✖️ انصراف",callback_data:"invite_cfg:cancel:"+targetChatId+":"+ownerId}]);
+        await tg(env,"editMessageText",{chat_id:targetChatId,message_id:q.message.message_id,text:"🔐 <b>تنظیم لینک دعوت محدود</b>\n\n⏱ اعتبار انتخاب‌شده: <b>"+hourLabel+"</b>\n👥 حداکثر ورود انتخاب‌شده: <b>"+limitLabel+"</b>\n\nابتدا اعتبار و سپس ظرفیت را با دکمه‌ها انتخاب کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:rows},disable_web_page_preview:true});
+      };
+      if(onceMatch) {
+        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"تنظیم لینک محدود"});
+        await send(env,targetChatId,"🔐 <b>تنظیم لینک دعوت محدود</b>\n\nاعتبار و حداکثر تعداد ورود را با دکمه‌های زیر انتخاب کن.",{parse_mode:"HTML",reply_markup:{inline_keyboard:[
+          [{text:"⏱ اعتبار: انتخاب کن",callback_data:"invite_cfg:noop:"+targetChatId+":"+ownerId}],
+          [{text:"۱ ساعت",callback_data:"invite_cfg:h:"+targetChatId+":"+ownerId+":1"},{text:"۶ ساعت",callback_data:"invite_cfg:h:"+targetChatId+":"+ownerId+":6"},{text:"۱۲ ساعت",callback_data:"invite_cfg:h:"+targetChatId+":"+ownerId+":12"},{text:"۲۴ ساعت",callback_data:"invite_cfg:h:"+targetChatId+":"+ownerId+":24"}],
+          [{text:"۳ روز",callback_data:"invite_cfg:h:"+targetChatId+":"+ownerId+":72"},{text:"۷ روز",callback_data:"invite_cfg:h:"+targetChatId+":"+ownerId+":168"},{text:"۳۰ روز",callback_data:"invite_cfg:h:"+targetChatId+":"+ownerId+":720"},{text:"۳۶۵ روز",callback_data:"invite_cfg:h:"+targetChatId+":"+ownerId+":8760"}],
+          [{text:"👥 ظرفیت: انتخاب کن",callback_data:"invite_cfg:noop:"+targetChatId+":"+ownerId}],
+          [{text:"۱",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":1"},{text:"۵",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":5"},{text:"۱۰",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":10"},{text:"۳۰",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":30"},{text:"۵۰",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":50"}],
+          [{text:"۱۰۰",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":100"},{text:"۵۰۰",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":500"},{text:"۱۰۰۰",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":1000"},{text:"۹۹۹۹۹",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":99999"}],
+          [{text:"✖️ انصراف",callback_data:"invite_cfg:cancel:"+targetChatId+":"+ownerId}]
+        ]}});
+        return;
+      }
+      if(limitedMatch) {
+        const action=limitedMatch[1], hoursOrLimit=Number(limitedMatch[4]||0), selectedLimit=Number(limitedMatch[5]||0);
+        const oldText=String(q.message.text||"");
+        const oldHours=Number((oldText.match(/اعتبار انتخاب‌شده:\s*<b>(\d+)/)||[])[1]||0);
+        const oldLimit=Number((oldText.match(/حداکثر ورود انتخاب‌شده:\s*<b>(\d+)/)||[])[1]||0);
+        const selectedHours=action==="h"?hoursOrLimit:oldHours;
+        const selectedMembers=action==="m"?hoursOrLimit:oldLimit;
+        if(action==="cancel") {
+          await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"لغو شد."});
+          await tg(env,"editMessageText",{chat_id:targetChatId,message_id:q.message.message_id,text:"ساخت لینک محدود لغو شد."});
+          return;
+        }
+        if(action==="noop") {
+          await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
+          return;
+        }
+        if(action==="make") {
+          const hours=hoursOrLimit, memberLimit=selectedLimit;
+          if(hours<1||hours>8760||memberLimit<1||memberLimit>99999) {
+            await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"تنظیمات نامعتبر است.",show_alert:true}); return;
+          }
+          await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"در حال ساخت لینک..."});
+          try {
+            const created=await tg(env,"createChatInviteLink",{chat_id:targetChatId,name:"Limited invite "+hours+"h/"+memberLimit,expire_date:Math.floor(Date.now()/1000)+hours*3600,member_limit:memberLimit});
+            if(!created?.invite_link) throw new Error("Telegram did not return an invite link");
+            await tg(env,"editMessageText",{chat_id:targetChatId,message_id:q.message.message_id,text:"🔐 <b>لینک دعوت محدود ساخته شد</b>\n\n🔗 <code>"+escapeHtml(created.invite_link)+"</code>\n⏱ اعتبار: <b>"+hours+" ساعت</b>\n👥 حداکثر ورود: <b>"+memberLimit+"</b>",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"📋 کپی لینک",copy_text:{text:created.invite_link}}],[{text:"📤 ارسال لینک",url:"https://t.me/share/url?url="+encodeURIComponent(created.invite_link)}]]},disable_web_page_preview:true});
+            await audit(env,targetChatId,"لینک دعوت محدود ساخته شد؛ اعتبار "+hours+" ساعت و حداکثر "+memberLimit+" ورود.");
+          } catch(error) {
+            await tg(env,"editMessageText",{chat_id:targetChatId,message_id:q.message.message_id,text:"ساخت لینک محدود ناموفق بود: "+escapeHtml(error?.description||error?.message||"خطای تلگرام"),parse_mode:"HTML"});
+          }
+          return;
+        }
+        await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
+        await editWizard(selectedHours,selectedMembers);
+        return;
+      }
     }
     const match=String(q.data||"").match(/^quiet:end:(\d+)$/);
     if(match) {
@@ -4998,34 +5059,6 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if(update.callback_query&&await handleFeatureCallback(env,update,webhookUrl)) return;
   const msg = update.message;
   if (!msg) return;
-  // Process replies to the limited-invite prompt before other handlers.
-  if(["group","supergroup"].includes(msg.chat?.type) && msg.from && !msg.from.is_bot && msg.reply_to_message?.from?.is_bot) {
-    const promptText=String(msg.reply_to_message.text||"");
-    const promptMatch=promptText.match(/\[invite-once:(-?\d{1,20}):(\d{1,20})\]/);
-    if(promptMatch && promptMatch[1]===String(msg.chat.id) && promptMatch[2]===String(msg.from.id)) {
-      if(!(await isAdmin(env,msg.chat.id,msg.from.id))) {
-        await send(env,msg.chat.id,"⛔ فقط ادمین‌های گروه می‌توانند لینک دعوت بسازند.",{reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
-        return;
-      }
-      const raw=String(msg.text||"").trim().replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d));
-      const values=raw.split(/[\s,،|]+/u).filter(Boolean).map(Number);
-      if(values.length!==2 || values.some(v=>!Number.isSafeInteger(v)) || values[0]<1 || values[0]>8760 || values[1]<1 || values[1]>99999) {
-        await send(env,msg.chat.id,"مقادیر نامعتبر است. دو عدد «ساعت حداکثر_ورود» بفرست؛ مثلاً <code>12 30</code>. ساعت: ۱ تا ۸۷۶۰، حداکثر ورود: ۱ تا ۹۹۹۹۹.",{parse_mode:"HTML",reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
-        return;
-      }
-      try {
-        const [hours,memberLimit]=values;
-        const created=await tg(env,"createChatInviteLink",{chat_id:msg.chat.id,name:"Limited invite "+hours+"h/"+memberLimit,expire_date:Math.floor(Date.now()/1000)+hours*3600,member_limit:memberLimit});
-        if(!created?.invite_link) throw new Error("Telegram did not return an invite link");
-        await send(env,msg.chat.id,"🔐 <b>لینک دعوت محدود ساخته شد</b>\\n\\n🔗 <code>"+escapeHtml(created.invite_link)+"</code>\\n⏱ اعتبار: <b>"+hours+" ساعت</b>\\n👥 حداکثر ورود: <b>"+memberLimit+"</b>",{parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"📋 کپی لینک",copy_text:{text:created.invite_link}}],[{text:"📤 ارسال لینک",url:"https://t.me/share/url?url="+encodeURIComponent(created.invite_link)}]]},disable_web_page_preview:true,reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
-        await audit(env,msg.chat.id,"لینک دعوت محدود ساخته شد؛ اعتبار "+hours+" ساعت و حداکثر "+memberLimit+" ورود.");
-      } catch(error) {
-        console.log("limited invite creation failed",error?.message||String(error));
-        await send(env,msg.chat.id,"ساخت لینک محدود ناموفق بود. مطمئن شو ربات ادمین و دارای مجوز دعوت اعضاست. "+escapeHtml(error?.description||error?.message||"خطای تلگرام"),{parse_mode:"HTML",reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
-      }
-      return;
-    }
-  }
   // Handle private invite deep links before command/game handlers. Telegram's
   // /start payload is not consistently preserved by the generic command parser.
   if (msg.chat?.type === "private" && msg.from?.id != null) {
