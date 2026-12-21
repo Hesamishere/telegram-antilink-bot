@@ -13,3 +13,8 @@ assert.match(source, /cfg\.captcha_failure_action==="ban"/, "permanent-ban failu
 assert.match(source, /until_date:now\+60/, "kick policy should preserve the existing temporary-ban/unban behavior");
 
 console.log("captcha settings tests passed");
+
+assert.match(source, /p:captcha:messagegate/, "captcha settings should expose first-message verification");
+assert.match(source, /captcha_message_verified/, "first-message captcha verification should be stored");
+assert.match(source, /is_message_check=1/, "disabling first-message captcha should clear only its pending challenges");
+assert.match(source, /messageCheck:true/, "first-message flow should tag its pending challenge");
