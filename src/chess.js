@@ -82,7 +82,7 @@ export async function startChessGame(env,msg,username) {
   if(!target?.user_id) throw new Error("این کاربر هنوز در گروه شناسایی نشده است؛ باید حداقل یک پیام در گروه فرستاده باشد.");
   if(String(target.user_id)===String(msg.from.id)) throw new Error("نمی‌توانی با خودت بازی کنی.");
   const targetMember=await tg(env,"getChatMember",{chat_id:msg.chat.id,user_id:target.user_id}).catch(()=>null);
-  if(!targetMember||["left","kicked"].includes(targetMember.status)) throw new Error("این کاربر دیگر عضو گروه نیست.");
+  if(!targetMember||["left","kicked"].includes(targetMember.status)||targetMember.user?.is_bot||(targetMember.user?.username&&targetMember.user.username.toLowerCase()!==normalized)) throw new Error("این کاربر دیگر با همین نام کاربری عضو گروه نیست.");
   const id=crypto.randomUUID().replaceAll("-","");
   const whiteName=[msg.from.first_name,msg.from.last_name].filter(Boolean).join(" ")||"سفید";
   const blackName=[target.first_name,target.last_name].filter(Boolean).join(" ")||("@"+normalized);
