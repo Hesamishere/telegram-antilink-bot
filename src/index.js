@@ -3998,7 +3998,7 @@ async function inspectPhotoWithAI(env,msg,chatId) {
     const refused=isModelRefusal(raw);
     if(refused) refusalFrames++;
     rawSamples.push((refused?"MODEL_REFUSAL: ":formatRetried?"FORMAT_RETRY: ":"") + raw.slice(0,500));
-    console.log("nsfw model raw output frame "+(index+1),raw.slice(0,600));
+    // Never write raw model output to platform logs; it may contain user-image descriptions.
     // Accept JSON embedded in Markdown/prose, but never greedily combine multiple frame classifications.
     let parsed=null;
     const jsonCandidates=raw.match(/\{[^{}]*\}/g)||[];
