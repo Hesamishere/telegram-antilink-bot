@@ -2538,7 +2538,8 @@ async function runScheduled(env) {
     try {
       const cfg=safeJson(row.config_json||"{}",{}), interval=Number(cfg.rules_repeat_minutes)||0, last=Number(cfg.rules_last_sent_at)||0;
       if(!interval||!String(cfg.rules_text||"").trim()||now-last<interval*60) continue;
-      cfg.rules_last_sent_at=now; await saveConfig(env,row.chat_id,cfg);
+      const claim=await env.DB.prepare("UPDATE group_settings SET config_json=json_set(config_json,'$.rules_last_sent_at',?) WHERE chat_id=? AND json_valid(config_json) AND COALESCE(CAST(json_extract(config_json,'$.rules_repeat_minutes') AS INTEGER),0)=? AND COALESCE(CAST(json_extract(config_json,'$.rules_last_sent_at') AS INTEGER),0)<=?").bind(now,String(row.chat_id),interval,now-interval*60).run();
+      if(Number(claim.meta?.changes||0)!==1) continue;
       await send(env,row.chat_id,String(cfg.rules_text).slice(0,4096));
     } catch(e) { console.log("recurring group rules send failed",row.chat_id,e?.message||String(e)); }
   }
