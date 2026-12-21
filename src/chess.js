@@ -91,7 +91,7 @@ export async function startChessGame(env,msg,username) {
     .bind(id,String(msg.chat.id),String(msg.from.id),whiteName,String(target.user_id),blackName,initial.fen(),stamp,stamp).run();
   const sent=await tg(env,"sendMessage",{
     chat_id:msg.chat.id,
-    text:"♟️ <b>دعوت به بازی شطرنج</b>\n\n⚪ سفید: "+esc(whiteName)+"\n⚫ سیاه: <a href=\"tg://user?id="+esc(target.user_id)+"\">"+esc(blackName)+"</a>\n\nبازیکن سیاه برای پذیرفتن دعوت روی دکمه زیر بزند.",
+    text:"♟️ <b>دعوت به بازی شطرنج</b>\n\n♔ سفید: "+esc(whiteName)+"\n♚ سیاه: <a href=\"tg://user?id="+esc(target.user_id)+"\">"+esc(blackName)+"</a>\n\nبازیکن سیاه برای پذیرفتن دعوت روی دکمه زیر بزند.",
     parse_mode:"HTML",
     reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true},
     reply_markup:{inline_keyboard:[[{text:"♟️ پذیرش و شروع بازی",callback_data:"chess:accept:"+id}]]}
@@ -126,7 +126,7 @@ export async function handleChessCallback(env,update,apiOrigin) {
     await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این دعوت قبلاً پذیرفته شده است.",show_alert:true});
     return true;
   }
-  const text="♟️ <b>بازی شطرنج شروع شد!</b>\n\n⚪ سفید: <b>"+esc(row.white_name)+"</b>\n⚫ سیاه: <b>"+esc(row.black_name)+"</b>\n\nفقط همین دو بازیکن می‌توانند حرکت کنند. هر دو از دکمه زیر وارد صفحه مشترک بازی شوید.";
+  const text="♟️ <b>بازی شطرنج شروع شد!</b>\n\n♔ سفید: <b>"+esc(row.white_name)+"</b>\n♚ سیاه: <b>"+esc(row.black_name)+"</b>\n\nفقط همین دو بازیکن می‌توانند حرکت کنند. هر دو از دکمه زیر وارد صفحه مشترک بازی شوید.";
   const markup={inline_keyboard:[[{text:"♟️ ورود به صفحه شطرنج",url:link}]]};
   try { await tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text,parse_mode:"HTML",reply_markup:markup}); }
   catch(error) { await tg(env,"sendMessage",{chat_id:q.message.chat.id,text,parse_mode:"HTML",reply_markup:markup}); }
