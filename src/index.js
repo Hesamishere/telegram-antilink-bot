@@ -966,7 +966,7 @@ async function mediaSizeReport(env,chatId,replyMsg,commandMessageId=null) {
 const PANEL_CATEGORIES = {
   security:{title:"🛡️ محافظت و امنیت",description:"قوانین تشخیص تخلف و واکنش خودکار",items:[["🔗 ضدلینک","antilink"],["🤬 ضد فحش","antiswear"],["📨 ضداسپم","antispam"],["🎣 ضد فیشینگ","antiphishing"],["🤖 ضدربات","antibot"],["👥 ضد اتک","antiraid"],["↪️ ضد فوروارد","antiforward"],["✏️ ضد ادیت","antiedit"]]},
   messages:{title:"💬 مدیریت پیام‌ها",description:"کنترل محتوا و رفتار پیام‌ها",items:[["🗑️ حذف خودکار","autodelete"],["👋 خوش‌آمدگویی","welcome"],["🔐 قفل کپچا","captcha"],["↪️ حذف فوروارد کانال","forward_cleanup"]]},
-  members:{title:"👤 مدیریت اعضا",description:"رسیدگی به اعضا و سوابق مدیریتی",items:[["⚖️ سیستم اخطار","warn_policy"],["⭐ اعضای ویژه","vip_manager"],["📋 سوابق مجازات","moderation_history"],["🛡 ادمین‌های ربات","bot_admins"]]},
+  members:{title:"👤 مدیریت اعضا",description:"رسیدگی به اعضا و سوابق مدیریتی",items:[["⚖️ سیستم اخطار","warn_policy"],["⭐ اعضای ویژه","vip_manager"],["⛔ لیست بن‌ها","ban_list"],["🔇 لیست سکوت","mute_list"],["📋 سوابق مجازات","moderation_history"],["🛡 ادمین‌های ربات","bot_admins"]]},
   join:{title:"🚪 عضویت اجباری",description:"تنظیم کانال الزامی برای اعضای گروه",items:[["📢 تنظیم عضویت اجباری","required_join"]]},
   smart:{title:"🧠 بررسی هوشمند مدیا",description:"بررسی مدیا و تنظیم نحوه برخورد",items:[["🧠 بررسی عکس و مدیا","nsfw_review"]]},
   reports:{title:"📊 گزارش و آمار",description:"رتبه‌بندی اعضا، بازه‌های زمانی و گزارش خودکار",items:[["📈 آمار و برترین اعضا","group_stats"],["🌙 گزارش خودکار شبانه","dailyreport"],["🧾 کانال گزارش مدیریتی","audit_channel"]]},
@@ -2287,8 +2287,17 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       return true;
     } else if(data.startsWith("p:tool:")) {
       const parts=data.split(":"),tool=parts[2],section=parts[3];
-      const routes={locks:"p:locks",locktimer:"p:locktimer",auto_responses:"ar:list",group_stats:"p:stats",dailyreport:"p:reports",nsfw_review:"p:feature:nsfw_review:smart",dump:"p:dumpinfo",size:"p:sizeinfo",schedule:"p:scheduleinfo",rules:"p:rulesinfo",channel:"p:channelinfo",audit_channel:"p:loginfo",warn_policy:"p:warnpolicy",vip_manager:"p:vipinfo",moderation_history:"p:historyinfo",bot_admins:"p:botadmins:list",required_join:"p:join:home",game_spin:"p:game:spin",game_arena:"p:game:arena",game_quiz:"p:game:quiz",game_word:"p:game:word",game_oddeven:"p:game:oddeven",game_timer:"p:game:timer"};
+      const routes={locks:"p:locks",locktimer:"p:locktimer",auto_responses:"ar:list",group_stats:"p:stats",dailyreport:"p:reports",nsfw_review:"p:feature:nsfw_review:smart",dump:"p:dumpinfo",size:"p:sizeinfo",schedule:"p:scheduleinfo",rules:"p:rulesinfo",channel:"p:channelinfo",audit_channel:"p:loginfo",warn_policy:"p:warnpolicy",vip_manager:"p:vipinfo",moderation_history:"p:historyinfo",ban_list:"p:moderationlist:ban",mute_list:"p:moderationlist:mute",bot_admins:"p:botadmins:list",required_join:"p:join:home",game_spin:"p:game:spin",game_arena:"p:game:arena",game_quiz:"p:game:quiz",game_word:"p:game:word",game_oddeven:"p:game:oddeven",game_timer:"p:game:timer"};
       const target=routes[tool];
+      if(target==="p:moderationlist:ban" || target==="p:moderationlist:mute") {
+        const kind=target.endsWith(":ban")?"ban":"mute";
+        const listText=await moderationListText(env,chatId,kind);
+        const label=kind==="ban"?"بن‌ها":"سکوت";
+        await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:listText,parse_mode:"HTML",reply_markup:{inline_keyboard:[
+          [{text:"🔄 بروزرسانی فهرست",callback_data:"p:tool:"+tool+":"+section}],
+          [{text:"⬅️ بازگشت به مدیریت اعضا",callback_data:"p:folder:members"}]
+        ]}});
+      }
       if(target==="p:botadmins:list") {
         if(!["group","supergroup"].includes(q.message?.chat?.type) || !(await isAdmin(env,chatId,q.from.id))) {
           await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط مدیران همین گروه می‌توانند فهرست را مدیریت کنند.",show_alert:true}); return true;
