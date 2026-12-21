@@ -67,7 +67,22 @@ async function tg(env, method, payload = {}) {
       }
     };
   }
-  return telegramRequest(env, method, payload);
+  const result=await telegramRequest(env, method, payload);
+  // Auto-delete applies only to messages sent by this bot, never member messages.
+  const outgoingMethods=new Set(["sendMessage","sendPhoto","sendVideo","sendAnimation","sendDocument","sendAudio","sendVoice","sendVideoNote","sendSticker","sendLocation","sendVenue","sendContact","sendPoll","sendDice"]);
+  const chatId=payload?.chat_id;
+  if(outgoingMethods.has(method) && chatId!=null && result?.message_id!=null) {
+    try {
+      const cfg=await config(env,chatId);
+      if(cfg.autodelete===true) {
+        await env.DB.prepare("INSERT OR REPLACE INTO auto_delete_messages(chat_id,message_id,delete_at) VALUES(?,?,?)")
+          .bind(String(chatId),Number(result.message_id),Math.floor(Date.now()/1000)+86400).run();
+      }
+    } catch(error) {
+      console.log("bot auto-delete queue error",error?.message||String(error));
+    }
+  }
+  return result;
 }
 
 const DEFAULT_WELCOME = "سلام {name} 👋\nبه گروه {group} خوش اومدی.";
@@ -965,7 +980,7 @@ const PANEL_FEATURES = {
   antiraid:"ورود ناگهانی تعداد زیادی عضو شناسایی می‌شه.",
   antiforward:"پیام‌های فورواردشده حذف می‌شن.",
   antiedit:"هر پیامی که یکی از اعضای عادی ویرایش کند، حذف می‌شود. پیام‌های ادمین‌ها و ادمین ربات مستثنا هستند.",
-  autodelete:"پیام‌های اعضای گروه پس از ۲۴ ساعت به‌صورت خودکار حذف می‌شن.",
+  autodelete:"پیام‌هایی که خود ربات در گروه ارسال می‌کنه، پس از ۲۴ ساعت به‌صورت خودکار حذف می‌شن.",
   welcome:"به اعضای تازه‌وارد خوش‌آمد گفته می‌شه.",
   captcha:"اعضای تازه‌وارد قبل از ارسال پیام باید تأیید بشن.",
   dailyreport:"گزارش فعالیت گروه هر روز ارسال می‌شه.",
@@ -5521,7 +5536,6 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if(groupCfg.nsfw_review===true && nsfwMediaInfo(msg)) {
     ctx.waitUntil(reviewPhoto(env,msg).catch(e=>console.log("nsfw review background error",e?.message||String(e))));
   }
-  if(groupCfg.autodelete===true && !msg.from.is_bot) { try { await env.DB.prepare("INSERT OR REPLACE INTO auto_delete_messages(chat_id,message_id,delete_at) VALUES(?,?,?)").bind(String(msg.chat.id),Number(msg.message_id),Math.floor(Date.now()/1000)+86400).run(); } catch(e) { console.log("auto-delete queue error",e?.message||String(e)); } }
   const tiktokUrl = extractTikTokUrl(msg.text || msg.caption || "");
   if (tiktokUrl) return downloadTikTok(env, msg.chat.id, msg.message_id, tiktokUrl);
   return moderate(env, ctx, msg);
