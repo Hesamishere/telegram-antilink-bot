@@ -3223,7 +3223,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
           const targetCfg=await config(env,targetChatId);
           const targetChat=await tg(env,"getChat",{chat_id:targetChatId});
           const invite=targetChat.username?"https://t.me/"+targetChat.username:await makeGroupInvite(env,targetChatId,targetCfg,false);
-          return reply("🔗 <b>لینک دعوت " + escapeHtml(targetChat.title || "گروه") + "</b>\\n\\n<code>" + escapeHtml(invite) + "</code>", { parse_mode: "HTML", reply_markup: { inline_keyboard: [[{ text: "📋 کپی کردن لینک", copy_text: { text: invite } }]] }, disable_web_page_preview: true });
+          return reply("🔗 <b>لینک دعوت " + escapeHtml(targetChat.title || "گروه") + "</b>\n\n<code>" + escapeHtml(invite) + "</code>", { parse_mode: "HTML", reply_markup: { inline_keyboard: [[{ text: "📋 کپی کردن لینک", copy_text: { text: invite } }]] }, disable_web_page_preview: true });
         } catch(error) {
           return reply("دریافت لینک خصوصی ممکن نشد. ممکن است ربات دیگر به گروه دسترسی نداشته باشد.");
         }
@@ -3285,7 +3285,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
         }
       }
       await audit(env,chatId,"پاکسازی فهرست بن؛ رفع‌شده: "+cleared+"؛ ناموفق: "+failed);
-      return reply("🧹 پاکسازی فهرست بن انجام شد.\\n\\nرفع بن موفق: "+cleared+"\\nناموفق: "+failed+(failed?"\\nبرای موارد ناموفق، دسترسی Ban Users ربات را بررسی کن.":""));
+      return reply("🧹 پاکسازی فهرست بن انجام شد.\n\nرفع بن موفق: "+cleared+"\nناموفق: "+failed+(failed?"\nبرای موارد ناموفق، دسترسی Ban Users ربات را بررسی کن.":""));
     }
     case "mute": {
       if (!u) return reply("کاربر را منشن کن یا روی پیامش ریپلای بزن. مثال: «سکوت ۳۰ دقیقه» یا «سکوت ۲ ساعت». بدون نوشتن مدت، سکوت دائمی می‌شود.");
@@ -5087,7 +5087,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
           ? "https://t.me/" + targetChat.username
           : await makeGroupInvite(env, targetChatId, targetCfg, false);
         await send(env, msg.chat.id,
-          "🔗 <b>لینک دعوت " + escapeHtml(targetChat.title || "گروه") + "</b>\\n\\n<code>" + escapeHtml(invite) + "</code>",
+          "🔗 <b>لینک دعوت " + escapeHtml(targetChat.title || "گروه") + "</b>\n\n<code>" + escapeHtml(invite) + "</code>",
           { parse_mode: "HTML", reply_markup: { inline_keyboard: [[{ text: "📋 کپی کردن لینک", copy_text: { text: invite } }]] }, disable_web_page_preview: true });
       } catch (error) {
         console.log("private invite deep-link failed", error?.stack || error?.message || String(error));
@@ -5215,7 +5215,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
           const targetCfg=await config(env,targetChatId);
           const targetChat=await tg(env,"getChat",{chat_id:targetChatId});
           const invite=targetChat.username?"https://t.me/"+targetChat.username:await makeGroupInvite(env,targetChatId,targetCfg,false);
-          return send(env,msg.chat.id,"🔗 <b>لینک دعوت "+escapeHtml(targetChat.title||"گروه")+"</b>\\n\\n<code>"+escapeHtml(invite)+"</code>",{parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"📋 کپی کردن لینک",copy_text:{text:invite}}]]},disable_web_page_preview:true});
+          return send(env,msg.chat.id,"🔗 <b>لینک دعوت "+escapeHtml(targetChat.title||"گروه")+"</b>\n\n<code>"+escapeHtml(invite)+"</code>",{parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"📋 کپی کردن لینک",copy_text:{text:invite}}]]},disable_web_page_preview:true});
         } catch(error) {
           console.log("private invite retrieval failed",error?.message||String(error));
           return send(env,msg.chat.id,"دریافت لینک خصوصی ممکن نشد. ممکن است ربات دیگر به گروه دسترسی نداشته باشد یا دسترسی دعوت اعضا نداشته باشد.");
