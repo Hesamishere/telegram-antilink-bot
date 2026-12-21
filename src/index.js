@@ -3232,11 +3232,10 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       try {
         const bot = await tg(env, "getMe", {});
         if (bot?.username) {
-          startOptions = { reply_markup: { inline_keyboard: [[{
-            text: "🟣 افزودن ربات به گروه",
-            url: "https://t.me/" + bot.username + "?startgroup=true",
-            style: "primary"
-          }]] } };
+          startOptions = { reply_markup: { inline_keyboard: [
+            [{text:"🟣 افزودن ربات به گروه",url:"https://t.me/"+bot.username+"?startgroup=true",style:"primary"}],
+            [{text:"💻 سورس کد ربات",url:"https://github.com/Hesamishere/telegram-antilink-bot"}]
+          ] } };
         }
       } catch (error) {
         console.log("start group button setup failed", error?.message || String(error));
@@ -4638,6 +4637,7 @@ async function welcome(env,msg) {
 }
 function privateMenuKeyboard(userId,botUsername=null){
   const rows=[[{text:"📖 راهنما",callback_data:"menu:help"},{text:"🛠 مدیریت گروه‌ها",callback_data:"menu:managegroups"}]];
+  rows.push([{text:"💻 سورس کد ربات",url:"https://github.com/Hesamishere/telegram-antilink-bot"}]);
   if(botUsername) rows.push([{text:"➕ افزودن ربات به گروه",url:"https://t.me/"+botUsername+"?startgroup=true",style:"primary"}]);
   if(isSuperuser(userId)) rows.push(
     [{text:"📢 انتشار پست",callback_data:"menu:post"},{text:"📊 آمار و مصرف",callback_data:"sudo:stats"}],
@@ -5094,6 +5094,20 @@ async function processUpdate(env,ctx,update,webhookUrl) {
       });
     }
     if (cmd?.name === "start") {
+      const privateLinkMatch=String(cmd.args||"").trim().match(/^getlink_(-?\\d{1,20})$/);
+      if(privateLinkMatch) {
+        try {
+          const targetChatId=privateLinkMatch[1];
+          if(!(await isAdmin(env,targetChatId,msg.from.id))) return send(env,msg.chat.id,"⛔ فقط ادمین‌های همان گروه می‌توانند لینک دعوت خصوصی آن را دریافت کنند.");
+          const targetCfg=await config(env,targetChatId);
+          const targetChat=await tg(env,"getChat",{chat_id:targetChatId});
+          const invite=targetChat.username?"https://t.me/"+targetChat.username:await makeGroupInvite(env,targetChatId,targetCfg,false);
+          return send(env,msg.chat.id,"🔗 <b>لینک دعوت "+escapeHtml(targetChat.title||"گروه")+"</b>\\n\\n<code>"+escapeHtml(invite)+"</code>",{parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"📋 کپی کردن لینک",copy_text:{text:invite}}]]},disable_web_page_preview:true});
+        } catch(error) {
+          console.log("private invite retrieval failed",error?.message||String(error));
+          return send(env,msg.chat.id,"دریافت لینک خصوصی ممکن نشد. ممکن است ربات دیگر به گروه دسترسی نداشته باشد یا دسترسی دعوت اعضا نداشته باشد.");
+        }
+      }
       const now=Math.floor(Date.now()/1000);
       const prior=await env.DB.prepare("SELECT user_id FROM bot_users WHERE user_id=?").bind(String(msg.from.id)).first();
       await env.DB.prepare("INSERT INTO bot_users(user_id,first_name,username,first_seen,last_seen) VALUES(?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET first_name=excluded.first_name,username=excluded.username,last_seen=excluded.last_seen")
