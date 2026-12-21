@@ -382,9 +382,17 @@ function buildWelcomeContent(cfg, member, groupTitle, prefix = "") {
   const entities = sourceEntities.flatMap(entity => {
     const start = Number(entity?.offset), end = start + Number(entity?.length);
     if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start) return [];
-    if (replacements.some(item => start < item.end && end > item.start)) return [];
-    const shift = replacements.reduce((total, item) => total + (item.end <= start ? item.value.length - (item.end - item.start) : 0), 0);
-    return [{ ...entity, offset: start + shift }];
+    const mapOffset = (offset, endBoundary = false) => {
+      let shift = 0;
+      for (const item of replacements) {
+        if (offset < item.start) break;
+        if (offset >= item.end) { shift += item.value.length - (item.end - item.start); continue; }
+        return item.start + shift + (endBoundary ? item.value.length : 0);
+      }
+      return offset + shift;
+    };
+    const mappedStart = mapOffset(start, false), mappedEnd = mapOffset(end, true);
+    return mappedEnd > mappedStart ? [{ ...entity, offset: mappedStart, length: mappedEnd - mappedStart }] : [];
   }).concat(mentionEntities);
   if (!template.includes("{name}") && member?.id != null) {
     const name = [member.first_name, member.last_name].filter(Boolean).join(" ") || "کاربر";
@@ -461,7 +469,7 @@ const COMMAND_ALIASES = {
   warn: ["اخطار"], warnings: ["اخطارها"], resetwarn: ["پاک_اخطار"],
   dump: ["دامپ","خروجی_پیام‌ها"], html: ["خروجی_اچ‌تی‌ام‌ال"], size: ["سایز","حجم"],
   id: ["شناسه","آیدی","ایدی"], user: ["کاربر","یوزر"], mention: ["منشن"],
-  spin: ["چرخش","اسپین"], arena: ["آرنا","میدان"], panel: ["پنل","تنظیمات"], stats: ["آمار"], antispam: ["ضداسپم"], antiraid: ["ضد اتک"], captcha: ["کپچا"], setlog: ["تنظیم_گزارش"], setrules: ["تنظیم_قوانین"], schedule: ["زمانبندی","زمان‌بندی"], locks: ["قفل‌ها"], warnsettings: ["تنظیم_اخطار"], setwelcomephoto: ["تنظیم_عکس_خوشامد"], link: ["لینک","لینک_گروه"], newlink: ["لینک_جدید"], admins: ["ادمین‌ها","مدیران"], members: ["اعضا","تعداد_اعضا"], rules: ["قوانین"], report: ["گزارش"], pin: ["سنجاق"], unpin: ["برداشتن_سنجاق"], purge: ["پاکسازی","حذف"], coin: ["سکه","شیر_یا_خط"], dice: ["تاس"], sumdice: ["مجموع_تاس","مجموع تاس"], cancelgame: ["لغو_بازی","لغوبازی"], "8ball": ["هشت_توپ"], leaderboard: ["برترین‌ها","فعال‌ترین‌ها"], quiz: ["سوال","مسابقه"], word: ["کلمه"], events: ["ایونت‌ها","روزشمار"]
+  spin: ["چرخش","اسپین"], arena: ["آرنا","میدان"], panel: ["پنل","تنظیمات"], stats: ["آمار"], antispam: ["ضداسپم"], antiraid: ["ضد اتک"], captcha: ["کپچا"], setlog: ["تنظیم_گزارش"], setrules: ["تنظیم_قوانین"], schedule: ["زمانبندی","زمان‌بندی"], locks: ["قفل‌ها"], warnsettings: ["تنظیم_اخطار"], setwelcomephoto: ["تنظیم_عکس_خوشامد"], setwelcomemedia: ["تنظیم_مدیای_خوشامد","تنظیم_مدیا_خوشامد"], link: ["لینک","لینک_گروه"], newlink: ["لینک_جدید"], admins: ["ادمین‌ها","مدیران"], members: ["اعضا","تعداد_اعضا"], rules: ["قوانین"], report: ["گزارش"], pin: ["سنجاق"], unpin: ["برداشتن_سنجاق"], purge: ["پاکسازی","حذف"], coin: ["سکه","شیر_یا_خط"], dice: ["تاس"], sumdice: ["مجموع_تاس","مجموع تاس"], cancelgame: ["لغو_بازی","لغوبازی"], "8ball": ["هشت_توپ"], leaderboard: ["برترین‌ها","فعال‌ترین‌ها"], quiz: ["سوال","مسابقه"], word: ["کلمه"], events: ["ایونت‌ها","روزشمار"]
 };
 const COMMANDS = new Set([
   "start","help","ping","commands","stats","post","publish","cancel","setbotadmin","unsetbotadmin","groups","mute","unmute","clearmutes","lock","unlock","locksticker","unlocksticker","lockgif","unlockgif","filtersticker","unfiltersticker","filtergif","unfiltergif","tag","untag","ban","unban","joke","bio","vip","unvip",
@@ -570,7 +578,7 @@ function commandOf(text = "", entities = [], hasReply = false) {
     "vip", "unvip", "tag", "untag", "setbotadmin", "unsetbotadmin", "report",
     "settimer", "setwelcome", "setchannel", "setjoin", "antilink", "antiswear",
     "welcome", "dump", "groupinfo", "dice", "sumdice", "quiz", "word", "nsfw", "setlog",
-    "setwelcomephoto", "allowdomain", "removedomain", "setrules", "schedule", "purge",
+    "setwelcomephoto", "setwelcomemedia", "allowdomain", "removedomain", "setrules", "schedule", "purge",
   ]);
   const unprefixedPurgeCount = name === "purge" && /^[0-9۰-۹٠-٩]+$/u.test(args);
   if (args && !argumentCommands.has(name)) return null;
@@ -1263,7 +1271,7 @@ return "📚 <b>راهنمای دستورات ربات</b>\n"
 +"/allowdomain ، /removedomain ، /domains — مدیریت دامنه‌های مجاز\n"
 +"/welcome — روشن/خاموش‌کردن خوشامد\n"
 +"/setwelcome — تنظیم متن خوشامد\n"
-+"/setwelcomephoto — تنظیم عکس خوشامد\n"
++"/setwelcomemedia — تنظیم مدیای خوشامد\n"
 +"/set timer 5m — تنظیم بازی سکوت\n"
 +"\n<b>⚙️ ابزارهای گروه</b> <i>(بسته به دستور، نیازمند ادمین)</i>\n"
 +"/groupinfo — اطلاعات گروه\n"
@@ -2874,7 +2882,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
   const args = cleanArgs ? cleanArgs.split(/\s+/) : [];
   const adminCommands = new Set([
     "dump","size","mute","unmute","clearmutes","lock","unlock","locksticker","unlocksticker","lockgif","unlockgif","filtersticker","unfiltersticker","filtergif","unfiltergif","settimer","tag","untag","ban","unban","vip","unvip","viplist",
-    "warn","warnings","resetwarn","user","mention","setwelcome","setchannel","setjoin","antilink","antiswear","welcome","panel","stats","leaderboard","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains", "setwelcomephoto","link","newlink","pin","unpin","purge","dice","post"
+    "warn","warnings","resetwarn","user","mention","setwelcome","setchannel","setjoin","antilink","antiswear","welcome","panel","stats","leaderboard","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains", "setwelcomephoto","setwelcomemedia","link","newlink","pin","unpin","purge","dice","post"
   ]);
   if (adminCommands.has(cmd.name) && !(await requireAdmin(env, msg))) return;
 
@@ -3699,13 +3707,14 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       } else return reply("استفاده: تنظیم_گزارش @channel یا تنظیم_گزارش off");
       await saveConfig(env,chatId,cfg); return reply(cfg.audit_channel?"گزارش مدیریتی فعال شد.":"گزارش مدیریتی خاموش شد.");
     }
+    case "setwelcomemedia":
     case "setwelcomephoto": {
-      if ((args[0]||"")==="off") { delete cfg.welcome_photo; await saveConfig(env,chatId,cfg); return reply("عکس خوش‌آمد حذف شد."); }
-      const photos=msg.reply_to_message?.photo;
-      if (!photos?.length) return reply("روی یک عکس ریپلای کن و دستور تنظیم_عکس_خوشامد را بفرست؛ برای حذف: تنظیم_عکس_خوشامد off");
-      cfg.welcome_photo=photos[photos.length-1].file_id;
+      if ((args[0]||"")==="off") { delete cfg.welcome_media; delete cfg.welcome_photo; await saveConfig(env,chatId,cfg); return reply("مدیای خوش‌آمد حذف شد."); }
+      const media=welcomeMediaFromMessage(msg.reply_to_message);
+      if (!media) return reply("روی عکس، ویدئو، GIF، فایل، صوت یا ویس ریپلای کن و دستور تنظیم_مدیای_خوشامد را بفرست؛ برای حذف: تنظیم_مدیای_خوشامد off");
+      cfg.welcome_media=media; delete cfg.welcome_photo;
       await saveConfig(env,chatId,cfg);
-      return reply("عکس خوش‌آمد ذخیره شد.");
+      return reply("مدیای خوش‌آمد ذخیره شد: "+media.type);
     }
     case "allowdomain":
     case "removedomain": {
