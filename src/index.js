@@ -1870,7 +1870,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
     if (choice!==row.answer) {
       const next=createFruitCaptcha();
       await env.DB.prepare("UPDATE captcha_pending SET answer=? WHERE token=?").bind(next.answer,token).run();
-      await tg(env,"editMessageText",{chat_id:row.chat_id,message_id:q.message.message_id,text:"❌ پاسخ درست نبود؛ دوباره امتحان کن.\n\n"+next.target+"\n\nکدام گزینه با میوهٔ بالا یکیه؟",reply_markup:{inline_keyboard:[next.choices.map(fruit=>({text:fruit.emoji,callback_data:"c:"+token+":"+fruit.key}))]}});
+      await tg(env,"editMessageText",{chat_id:row.chat_id,message_id:q.message.message_id,text:"❌ پاسخ درست نبود؛ دوباره امتحان کن.\n\n"+next.target+"\n\nکدام گزینه با میوهٔ بالا یکیه؟",reply_markup:{inline_keyboard:[next.choices.map(fruit=>({text:String(fruit.emoji||"")+" "+String(fruit.label||fruit.key||"گزینه"),callback_data:"c:"+token+":"+fruit.key}))]}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این میوه نبود؛ یک سؤال تازه برات گذاشتم.",show_alert:true});
       return true;
     }
@@ -2574,7 +2574,7 @@ async function challengeNewMember(env,chatId,user,cfg={},options={}) {
     throw new Error("CAPTCHA_DB_INSERT_FAILED: "+String(error?.message||error));
   }
   try {
-    await send(env,chatId,mention(user)+" برای تأیید عضویت، "+timeout+" ثانیه فرصت داری میوهٔ بالا را از بین سه گزینه انتخاب کنی.\n\n"+challenge.target+"\n\nکدام گزینه با میوهٔ بالا یکیه؟",{parse_mode:"HTML",reply_markup:{inline_keyboard:[challenge.choices.map(fruit=>({text:fruit.emoji,callback_data:"c:"+token+":"+fruit.key}))]}});
+    await send(env,chatId,mention(user)+" برای تأیید عضویت، "+timeout+" ثانیه فرصت داری میوهٔ بالا را از بین سه گزینه انتخاب کنی.\n\n"+challenge.target+"\n\nکدام گزینه با میوهٔ بالا یکیه؟",{parse_mode:"HTML",reply_markup:{inline_keyboard:[challenge.choices.map(fruit=>({text:String(fruit.emoji||"")+" "+String(fruit.label||fruit.key||"گزینه"),callback_data:"c:"+token+":"+fruit.key}))]}});
   } catch(error) {
     try { await env.DB.prepare("DELETE FROM captcha_pending WHERE token=?").bind(token).run(); } catch {}
     throw new Error("CAPTCHA_SEND_FAILED: "+String(error?.message||error));
