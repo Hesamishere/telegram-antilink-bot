@@ -681,7 +681,7 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE INDEX IF NOT EXISTS spam_events_recent ON spam_events(chat_id,user_id,created_at)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS raid_joins (chat_id TEXT NOT NULL, user_id TEXT NOT NULL, created_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS raid_joins_recent ON raid_joins(chat_id,created_at)"),
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS captcha_pending (token TEXT PRIMARY KEY, chat_id TEXT NOT NULL, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL, answer TEXT NOT NULL DEFAULT 'apple', is_manual_test INTEGER NOT NULL DEFAULT 0, is_message_check INTEGER NOT NULL DEFAULT 0)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS captcha_pending (token TEXT PRIMARY KEY, chat_id TEXT NOT NULL, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL, answer TEXT NOT NULL DEFAULT 'apple', is_manual_test INTEGER NOT NULL DEFAULT 0, is_message_check INTEGER NOT NULL DEFAULT 0, is_message_gate_only INTEGER NOT NULL DEFAULT 0)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS captcha_message_verified (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,verified_at INTEGER NOT NULL,PRIMARY KEY(chat_id,user_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS scheduled_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL, text TEXT NOT NULL, send_at INTEGER NOT NULL, created_by TEXT NOT NULL, claimed_at INTEGER, attempts INTEGER NOT NULL DEFAULT 0)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS channel_sessions (user_id TEXT PRIMARY KEY, group_id TEXT NOT NULL, created_at INTEGER NOT NULL)"),
@@ -724,6 +724,7 @@ async function ensureFeatureTables(env) {
   try { await env.DB.prepare("ALTER TABLE captcha_pending ADD COLUMN answer TEXT NOT NULL DEFAULT 'apple'").run(); } catch(error) { if(!/duplicate column name/i.test(String(error?.message||error))) console.log("captcha_pending answer migration failed",error?.message||String(error)); }
   try { await env.DB.prepare("ALTER TABLE captcha_pending ADD COLUMN is_manual_test INTEGER NOT NULL DEFAULT 0").run(); } catch(error) { if(!/duplicate column name/i.test(String(error?.message||error))) console.log("captcha_pending manual-test migration failed",error?.message||String(error)); }
   try { await env.DB.prepare("ALTER TABLE captcha_pending ADD COLUMN is_message_check INTEGER NOT NULL DEFAULT 0").run(); } catch(error) { if(!/duplicate column name/i.test(String(error?.message||error))) console.log("captcha_pending message-check migration failed",error?.message||String(error)); }
+  try { await env.DB.prepare("ALTER TABLE captcha_pending ADD COLUMN is_message_gate_only INTEGER NOT NULL DEFAULT 0").run(); } catch(error) { if(!/duplicate column name/i.test(String(error?.message||error))) console.log("captcha_pending message-gate-only migration failed",error?.message||String(error)); }
   try { await env.DB.prepare("DELETE FROM panel_owners WHERE created_at < ?").bind(Math.floor(Date.now()/1000)-30*86400).run(); } catch(error) { console.log("stale panel ownership cleanup failed",error?.message||String(error)); }
   try { await env.DB.prepare("ALTER TABLE scheduled_messages ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0").run(); } catch(error) { if(!/duplicate column name/i.test(String(error?.message||error))) console.log("scheduled_messages attempts migration failed",error?.message||String(error)); }
   try { await env.DB.prepare("ALTER TABLE scheduled_messages ADD COLUMN claimed_at INTEGER").run(); } catch(error) { if(!/duplicate column name/i.test(String(error?.message||error))) console.log("scheduled_messages schema migration failed",error?.message||String(error)); }
@@ -1890,7 +1891,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این گزینه معتبر نیست.",show_alert:true}); return true;
     }
     const [,token,choice]=match;
-    const row=await env.DB.prepare("SELECT chat_id,user_id,expires_at,answer,is_manual_test,is_message_check FROM captcha_pending WHERE token=?").bind(token).first();
+    const row=await env.DB.prepare("SELECT chat_id,user_id,expires_at,answer,is_manual_test,is_message_check,is_message_gate_only FROM captcha_pending WHERE token=?").bind(token).first();
     if (!row || Number(row.expires_at)<Math.floor(Date.now()/1000) || String(q.from.id)!==String(row.user_id)) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این تأییدیه معتبر نیست یا منقضی شده.",show_alert:true}); return true;
     }
@@ -1901,7 +1902,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این میوه نبود؛ یک سؤال تازه برات گذاشتم.",show_alert:true});
       return true;
     }
-    await tg(env,"restrictChatMember",{chat_id:row.chat_id,user_id:row.user_id,permissions:FULL_PERMISSIONS});
+    if(Number(row.is_message_gate_only||0)!==1) await tg(env,"restrictChatMember",{chat_id:row.chat_id,user_id:row.user_id,permissions:FULL_PERMISSIONS});
     if(Number(row.is_message_check||0)===1) await env.DB.prepare("INSERT OR REPLACE INTO captcha_message_verified(chat_id,user_id,verified_at) VALUES(?,?,?)").bind(String(row.chat_id),String(row.user_id),Math.floor(Date.now()/1000)).run();
     await env.DB.prepare("DELETE FROM captcha_pending WHERE token=?").bind(token).run();
     await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"تأیید شد؛ خوش آمدی!"});
@@ -2072,11 +2073,6 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
     } else if(data==="p:captcha:messagegate") {
       const enabling=cfg.captcha_message_gate!==true;
       if(!enabling) {
-        const pending=await env.DB.prepare("SELECT user_id FROM captcha_pending WHERE chat_id=? AND is_message_check=1").bind(String(chatId)).all();
-        for(const row of pending.results||[]) {
-          try { await tg(env,"restrictChatMember",{chat_id:chatId,user_id:row.user_id,permissions:FULL_PERMISSIONS}); }
-          catch(error) { console.log("captcha message-gate permission restore failed",row.user_id,error?.message||String(error)); }
-        }
         await env.DB.batch([
           env.DB.prepare("DELETE FROM captcha_pending WHERE chat_id=? AND is_message_check=1").bind(String(chatId)),
           env.DB.prepare("DELETE FROM captcha_message_verified WHERE chat_id=?").bind(String(chatId))
@@ -2624,12 +2620,12 @@ async function challengeNewMember(env,chatId,user,cfg={},options={}) {
   }
   const expires=Math.floor(Date.now()/1000)+timeout;
   try {
-    await tg(env,"restrictChatMember",{chat_id:chatId,user_id:user.id,permissions:{can_send_messages:false}});
+    if(!options.messageGateOnly) await tg(env,"restrictChatMember",{chat_id:chatId,user_id:user.id,permissions:{can_send_messages:false}});
   } catch(error) {
     throw new Error("CAPTCHA_RESTRICT_FAILED: "+String(error?.message||error));
   }
   try {
-    await env.DB.prepare("INSERT OR REPLACE INTO captcha_pending(token,chat_id,user_id,expires_at,answer,is_manual_test,is_message_check) VALUES(?,?,?,?,?,?,?)").bind(token,String(chatId),String(user.id),expires,challenge.answer,options.manualTest?1:0,options.messageCheck?1:0).run();
+    await env.DB.prepare("INSERT OR REPLACE INTO captcha_pending(token,chat_id,user_id,expires_at,answer,is_manual_test,is_message_check,is_message_gate_only) VALUES(?,?,?,?,?,?,?,?)").bind(token,String(chatId),String(user.id),expires,challenge.answer,options.manualTest?1:0,options.messageCheck?1:0,options.messageGateOnly?1:0).run();
   } catch(error) {
     throw new Error("CAPTCHA_DB_INSERT_FAILED: "+String(error?.message||error));
   }
@@ -5196,7 +5192,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
           const verified=await env.DB.prepare("SELECT 1 AS ok FROM captcha_message_verified WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).first();
           if(!verified) {
             try {
-              await challengeNewMember(env,msg.chat.id,msg.from,gateCfg,{messageCheck:true});
+              await challengeNewMember(env,msg.chat.id,msg.from,gateCfg,{messageCheck:true,messageGateOnly:true});
               try { await tg(env,"deleteMessage",{chat_id:msg.chat.id,message_id:msg.message_id}); } catch {}
             } catch(error) { console.log("captcha first-message challenge failed",error?.message||String(error)); }
             return;
