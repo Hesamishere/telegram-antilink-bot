@@ -20,6 +20,7 @@ async function ensureTable(env) {
     status TEXT NOT NULL DEFAULT 'pending', fen TEXT NOT NULL,
     moves_json TEXT NOT NULL DEFAULT '[]', winner_id TEXT,
     result TEXT, invite_message_id INTEGER,
+    invited_id TEXT,
     time_control TEXT NOT NULL DEFAULT 'rapid',
     clock_white_ms INTEGER NOT NULL DEFAULT 600000,
     clock_black_ms INTEGER NOT NULL DEFAULT 600000,
@@ -27,6 +28,7 @@ async function ensureTable(env) {
     created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
   )`).run();
   for (const sql of [
+    "ALTER TABLE chess_games ADD COLUMN invited_id TEXT",
     "ALTER TABLE chess_games ADD COLUMN time_control TEXT NOT NULL DEFAULT 'rapid'",
     "ALTER TABLE chess_games ADD COLUMN clock_white_ms INTEGER NOT NULL DEFAULT 600000",
     "ALTER TABLE chess_games ADD COLUMN clock_black_ms INTEGER NOT NULL DEFAULT 600000",
@@ -121,8 +123,8 @@ export async function startChessGame(env,msg,username,timeControl="rapid") {
   const whiteName=creatorIsWhite?creatorName:targetName;
   const blackName=creatorIsWhite?targetName:creatorName;
   const stamp=now(),initial=new Chess(),clock=presets[timeControl].base;
-  await env.DB.prepare("INSERT INTO chess_games(id,chat_id,white_id,white_name,black_id,black_name,status,fen,moves_json,time_control,clock_white_ms,clock_black_ms,turn_started_at,created_at,updated_at) VALUES(?,?,?,?,?,?,'pending',?,'[]',?,?,?,NULL,?,?)")
-    .bind(id,String(msg.chat.id),whiteId,whiteName,blackId,blackName,initial.fen(),timeControl,clock,clock,stamp,stamp).run();
+  await env.DB.prepare("INSERT INTO chess_games(id,chat_id,white_id,white_name,black_id,black_name,invited_id,status,fen,moves_json,time_control,clock_white_ms,clock_black_ms,turn_started_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,'pending',?,'[]',?,?,?,NULL,?,?)")
+    .bind(id,String(msg.chat.id),whiteId,whiteName,blackId,blackName,String(target.user_id),initial.fen(),timeControl,clock,clock,stamp,stamp).run();
   const sent=await tg(env,"sendMessage",{
     chat_id:msg.chat.id,
     text:"♟️ <b>دعوت به بازی شطرنج</b>\n\n♔ سفید: <a href=\"tg://user?id="+esc(whiteId)+"\">"+esc(whiteName)+"</a>\n♚ سیاه: <a href=\"tg://user?id="+esc(blackId)+"\">"+esc(blackName)+"</a>\n⏱ زمان: <b>"+presets[timeControl].label+"</b>\n🎲 رنگ مهره‌ها تصادفی تعیین شد.\n\nبازیکن سیاه برای پذیرفتن دعوت روی دکمه زیر بزند.",
@@ -147,14 +149,14 @@ export async function handleChessCallback(env,update,apiOrigin) {
     await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این دکمه مربوط به دعوت اصلی نیست.",show_alert:true});
     return true;
   }
-  if(String(q.from?.id)!==String(row.black_id)) {
-    await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط بازیکن سیاه می‌تواند دعوت را بپذیرد.",show_alert:true});
+  if(String(q.from?.id)!==String(row.invited_id||row.black_id)) {
+    await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط کاربری که دعوت شده می‌تواند آن را بپذیرد.",show_alert:true});
     return true;
   }
   const me=await tg(env,"getMe");
   const payload=b64url(JSON.stringify({s:id,a:apiOrigin,m:"chess"}));
   const link="https://t.me/"+me.username+"?startapp="+payload;
-  const claimed=await env.DB.prepare("UPDATE chess_games SET status='active',turn_started_at=?,updated_at=? WHERE id=? AND status='pending' AND black_id=?")
+  const claimed=await env.DB.prepare("UPDATE chess_games SET status='active',turn_started_at=?,updated_at=? WHERE id=? AND status='pending' AND invited_id=?")
     .bind(Date.now(),now(),id,String(q.from.id)).run();
   if(Number(claimed.meta?.changes||0)!==1) {
     await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این دعوت قبلاً پذیرفته شده است.",show_alert:true});
