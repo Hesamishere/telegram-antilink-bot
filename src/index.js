@@ -4947,7 +4947,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if(update.callback_query?.message?.chat?.type==="group" || update.callback_query?.message?.chat?.type==="supergroup") {
     const q=update.callback_query;
     const onceMatch=String(q.data||"").match(/^invite_once:(-?\d{1,20})$/);
-    const limitedMatch=String(q.data||"").match(/^invite_cfg:(h|m|make|cancel|noop):(-?\d{1,20}):(\d{1,20})(?::(\d+))?(?::(\d+))?$/);
+    const limitedMatch=String(q.data||"").match(/^invite_cfg:(h|m|make|cancel|noop|back):(-?\d{1,20}):(\d{1,20})(?::(\d+))?(?::(\d+))?$/);
     if(onceMatch || limitedMatch) {
       const targetChatId=String(q.message.chat.id);
       const ownerId=onceMatch?String(q.from.id):limitedMatch[3];
@@ -4955,30 +4955,32 @@ async function processUpdate(env,ctx,update,webhookUrl) {
         await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط همان ادمین می‌تواند تنظیمات این لینک را تغییر دهد.",show_alert:true});
         return;
       }
-      const editWizard=async(hours,limit)=>{
+      const editWizard=async(hours,limit,step)=>{
         const hourLabel=hours?({1:"۱ ساعت",6:"۶ ساعت",12:"۱۲ ساعت",24:"۲۴ ساعت",72:"۳ روز",168:"۷ روز",720:"۳۰ روز",8760:"۳۶۵ روز"}[hours]||hours+" ساعت"):"انتخاب نشده";
-        const limitLabel=limit?String(limit).replace(/\d/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Number(d)]):"انتخاب نشده";
+        const limitLabel=limit?String(limit).replace(/\\d/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Number(d)]):"انتخاب نشده";
         const hourButton=(label,value)=>({text:label,callback_data:"invite_cfg:h:"+targetChatId+":"+ownerId+":"+value,...(hours===value?{style:"primary"}:{})});
         const limitButton=(label,value)=>({text:label,callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":"+value,...(limit===value?{style:"primary"}:{})});
-        const rows=[
-          [{text:"⏱ اعتبار لینک",callback_data:"invite_cfg:noop:"+targetChatId+":"+ownerId}],
-          [hourButton("۱ ساعت",1),hourButton("۶ ساعت",6),hourButton("۱۲ ساعت",12),hourButton("۲۴ ساعت",24)],
-          [hourButton("۳ روز",72),hourButton("۷ روز",168),hourButton("۳۰ روز",720),hourButton("۳۶۵ روز",8760)],
-          [{text:"👥 حداکثر ورود",callback_data:"invite_cfg:noop:"+targetChatId+":"+ownerId}],
-          [limitButton("۱",1),limitButton("۵",5),limitButton("۱۰",10),limitButton("۳۰",30),limitButton("۵۰",50)],
-          [limitButton("۱۰۰",100),limitButton("۵۰۰",500),limitButton("۱۰۰۰",1000),limitButton("۹۹۹۹۹",99999)]
-        ];
-        if(hours&&limit) rows.push([{text:"✅ ساخت لینک با این تنظیمات",callback_data:"invite_cfg:make:"+targetChatId+":"+ownerId+":"+hours+":"+limit}]);
+        const rows=[];
+        if(step==="capacity") {
+          rows.push([{text:"👥 مرحله ۱ از ۲ — حداکثر تعداد ورود",callback_data:"invite_cfg:noop:"+targetChatId+":"+ownerId}]);
+          rows.push([limitButton("۱",1),limitButton("۵",5),limitButton("۱۰",10),limitButton("۳۰",30),limitButton("۵۰",50)]);
+          rows.push([limitButton("۱۰۰",100),limitButton("۵۰۰",500),limitButton("۱۰۰۰",1000),limitButton("۹۹۹۹۹",99999)]);
+        } else {
+          rows.push([{text:"⏱ مرحله ۲ از ۲ — تاریخ انقضا",callback_data:"invite_cfg:noop:"+targetChatId+":"+ownerId}]);
+          rows.push([hourButton("۱ ساعت",1),hourButton("۶ ساعت",6),hourButton("۱۲ ساعت",12),hourButton("۲۴ ساعت",24)]);
+          rows.push([hourButton("۳ روز",72),hourButton("۷ روز",168),hourButton("۳۰ روز",720),hourButton("۳۶۵ روز",8760)]);
+          rows.push([{text:"👥 ظرفیت انتخاب‌شده: "+limitLabel,callback_data:"invite_cfg:back:"+targetChatId+":"+ownerId}]);
+          if(hours&&limit) rows.push([{text:"✅ ساخت لینک با این تنظیمات",callback_data:"invite_cfg:make:"+targetChatId+":"+ownerId+":"+hours+":"+limit}]);
+        }
         rows.push([{text:"✖️ انصراف",callback_data:"invite_cfg:cancel:"+targetChatId+":"+ownerId}]);
-        await tg(env,"editMessageText",{chat_id:targetChatId,message_id:q.message.message_id,text:"🔐 <b>تنظیم لینک دعوت محدود</b>\n\n⏱ اعتبار انتخاب‌شده: <b>"+(hours||"—")+"</b> ساعت ("+hourLabel+")\n👥 حداکثر ورود انتخاب‌شده: <b>"+(limit||"—")+"</b> ("+limitLabel+")\n\nابتدا اعتبار و سپس ظرفیت را با دکمه‌ها انتخاب کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:rows},disable_web_page_preview:true});
+        const status=step==="capacity"
+          ? "👥 حداکثر ورود: <b>"+(limit||"—")+"</b> ("+limitLabel+")\\n\\nابتدا ظرفیت لینک را انتخاب کن."
+          : "👥 حداکثر ورود: <b>"+limit+"</b> ("+limitLabel+")\\n⏱ اعتبار انتخاب‌شده: <b>"+(hours||"—")+"</b> ساعت ("+hourLabel+")\\n\\nحالا تاریخ انقضای لینک را انتخاب کن.";
+        await tg(env,"editMessageText",{chat_id:targetChatId,message_id:q.message.message_id,text:"🔐 <b>تنظیم لینک دعوت محدود</b>\\n\\n"+status,parse_mode:"HTML",reply_markup:{inline_keyboard:rows},disable_web_page_preview:true});
       };
       if(onceMatch) {
         await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"تنظیم لینک محدود"});
-        await send(env,targetChatId,"🔐 <b>تنظیم لینک دعوت محدود</b>\n\nاعتبار و حداکثر تعداد ورود را با دکمه‌های زیر انتخاب کن.",{parse_mode:"HTML",reply_markup:{inline_keyboard:[
-          [{text:"⏱ اعتبار: انتخاب کن",callback_data:"invite_cfg:noop:"+targetChatId+":"+ownerId}],
-          [{text:"۱ ساعت",callback_data:"invite_cfg:h:"+targetChatId+":"+ownerId+":1"},{text:"۶ ساعت",callback_data:"invite_cfg:h:"+targetChatId+":"+ownerId+":6"},{text:"۱۲ ساعت",callback_data:"invite_cfg:h:"+targetChatId+":"+ownerId+":12"},{text:"۲۴ ساعت",callback_data:"invite_cfg:h:"+targetChatId+":"+ownerId+":24"}],
-          [{text:"۳ روز",callback_data:"invite_cfg:h:"+targetChatId+":"+ownerId+":72"},{text:"۷ روز",callback_data:"invite_cfg:h:"+targetChatId+":"+ownerId+":168"},{text:"۳۰ روز",callback_data:"invite_cfg:h:"+targetChatId+":"+ownerId+":720"},{text:"۳۶۵ روز",callback_data:"invite_cfg:h:"+targetChatId+":"+ownerId+":8760"}],
-          [{text:"👥 ظرفیت: انتخاب کن",callback_data:"invite_cfg:noop:"+targetChatId+":"+ownerId}],
+        await send(env,targetChatId,"🔐 <b>تنظیم لینک دعوت محدود</b>\\n\\n👥 <b>مرحله ۱ از ۲: حداکثر تعداد ورود</b>\\n\\nابتدا ظرفیت لینک را انتخاب کن.",{parse_mode:"HTML",reply_markup:{inline_keyboard:[
           [{text:"۱",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":1"},{text:"۵",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":5"},{text:"۱۰",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":10"},{text:"۳۰",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":30"},{text:"۵۰",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":50"}],
           [{text:"۱۰۰",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":100"},{text:"۵۰۰",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":500"},{text:"۱۰۰۰",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":1000"},{text:"۹۹۹۹۹",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":99999"}],
           [{text:"✖️ انصراف",callback_data:"invite_cfg:cancel:"+targetChatId+":"+ownerId}]
@@ -5001,6 +5003,11 @@ async function processUpdate(env,ctx,update,webhookUrl) {
           await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
           return;
         }
+        if(action==="back") {
+          await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
+          await editWizard(0,oldLimit,"capacity");
+          return;
+        }
         if(action==="make") {
           const hours=hoursOrLimit, memberLimit=selectedLimit;
           if(hours<1||hours>8760||memberLimit<1||memberLimit>99999) {
@@ -5018,7 +5025,8 @@ async function processUpdate(env,ctx,update,webhookUrl) {
           return;
         }
         await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
-        await editWizard(selectedHours,selectedMembers);
+        if(action==="m") await editWizard(0,selectedMembers,"expiry");
+        else await editWizard(selectedHours,selectedMembers,"expiry");
         return;
       }
     }
