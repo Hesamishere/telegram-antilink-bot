@@ -2264,7 +2264,6 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
         await env.DB.prepare("INSERT OR REPLACE INTO active_word_games(chat_id,word,created_at) VALUES(?,?,?)").bind(String(chatId),word,Math.floor(Date.now()/1000)).run();
         const sent=await send(env,chatId,"🔤 <b>حدس کلمه شروع شد!</b>\n\nحروف را مرتب کن:\n<code>"+escapeHtml(letters.join(" "))+"</code>\n\nاولین پاسخ درست برنده است.",{parse_mode:"HTML"});
         await pinGameStart(env,chatId,sent);
-      }
       } else if(game==="sumdice") {
         await promptInPanel(env,q,"sumdice_setup","ساخت بازی مجموع تاس\n\nحریف را منشن کن و تعداد تاس را در Reply همین پیام بنویس.\nمثال: <code>@username 3</code>.");
       } else if(game==="oddeven") {
