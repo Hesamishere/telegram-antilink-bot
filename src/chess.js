@@ -109,6 +109,10 @@ export async function handleChessCallback(env,update,apiOrigin) {
     await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این دعوت دیگر فعال نیست.",show_alert:true});
     return true;
   }
+  if(String(q.message?.chat?.id)!==String(row.chat_id)||Number(q.message?.message_id)!==Number(row.invite_message_id)) {
+    await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این دکمه مربوط به دعوت اصلی نیست.",show_alert:true});
+    return true;
+  }
   if(String(q.from?.id)!==String(row.black_id)) {
     await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط بازیکن سیاه می‌تواند دعوت را بپذیرد.",show_alert:true});
     return true;
