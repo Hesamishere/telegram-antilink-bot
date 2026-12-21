@@ -27,5 +27,8 @@
         "description": "Your own Telegram numeric user ID(s) for global Sudo access. This overrides the existing default owner for this deployment. Separate multiple IDs with commas."
       }
     }
+  },
+  "dependencies": {
+    "chess.js": "^1.4.0"
   }
 }
