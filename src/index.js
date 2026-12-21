@@ -22,9 +22,10 @@ function panelTileMarkup(markup) {
     return text===button.text?button:{...button,text};
   };
   const buttons=markup.inline_keyboard.flat().map(keepOneEmoji);
-  const panelPrefixes=["p:","nsfw:","media:","l:","ar:","usr:"];
+  const panelPrefixes=["p:","nsfw:","media:","l:","ar:","usr:","sudo:"];
   const panelButtons=buttons.filter(button=>typeof button?.callback_data==="string"&&panelPrefixes.some(prefix=>button.callback_data.startsWith(prefix)));
-  if (!panelButtons.length || panelButtons.length!==buttons.length) return markup;
+  if (!panelButtons.length) return markup;
+  if (panelButtons.length!==buttons.length) return {...markup,inline_keyboard:markup.inline_keyboard.map(row=>row.map(keepOneEmoji))};
 
   // Telegram sizes inline buttons by their labels. Keep short choices paired,
   // but give long labels a full-width row instead of squeezing them together.
