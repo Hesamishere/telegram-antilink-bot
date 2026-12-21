@@ -466,7 +466,7 @@ function commandOf(text = "", entities = [], hasReply = false) {
     : "";
   // In a reply, an unprefixed target command normally stands alone. Also
   // accept a valid duration after "mute", e.g. replying with "Mute 12h".
-  if (targetCommand && (hasExplicitTarget || commandIsPrefixed || (hasReply && (tokens.length === 1 || (targetCommand.name === "mute" && parseDuration(replyMuteArgs) !== null))))) {
+  if (targetCommand && (commandIsPrefixed || (targetCommand === tokens[0] && (hasExplicitTarget || (hasReply && (tokens.length === 1 || (targetCommand.name === "mute" && parseDuration(replyMuteArgs) !== null)))))) {
     let numericTargetConsumed = false;
     const args = tokens.filter(t => {
       if (t === targetCommand || t.mention) return false;
