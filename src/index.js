@@ -62,7 +62,7 @@ async function tg(env, method, payload = {}) {
       ...payload,
       reply_markup:{
         ...markup,
-        inline_keyboard:markup.inline_keyboard)
+        inline_keyboard:markup.inline_keyboard
       }
     };
   }
