@@ -3061,14 +3061,14 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       return mediaSizeReport(env,chatId,msg.reply_to_message,msg.message_id);
     }
     case "start": {
-      const privateLinkMatch=String(cleanArgs||"").match(/^getlink_(-?\\d{1,20})$/);
+      const privateLinkMatch=String(cleanArgs||"").match(/^getlink_(-?\d{1,20})$/);
       if(msg.chat?.type==="private" && privateLinkMatch) {
         try {
           const targetChatId=privateLinkMatch[1];
           const targetCfg=await config(env,targetChatId);
           const targetChat=await tg(env,"getChat",{chat_id:targetChatId});
           const invite=targetChat.username?"https://t.me/"+targetChat.username:await makeGroupInvite(env,targetChatId,targetCfg,false);
-          return send(env,chatId,"🔗 <b>لینک دعوت "+escapeHtml(targetChat.title||"گروه")+" </b>\\n\\n<code>"+escapeHtml(invite)+"</code>",{parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"📋 کپی کردن لینک",copy_text:{text:invite}}]]},disable_web_page_preview:true});
+          return send(env,chatId,"🔗 <b>لینک دعوت "+escapeHtml(targetChat.title||"گروه")+" </b>\n\n<code>"+escapeHtml(invite)+"</code>",{parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"📋 کپی کردن لینک",copy_text:{text:invite}}]]},disable_web_page_preview:true});
         } catch(error) {
           return reply("دریافت لینک خصوصی ممکن نشد. ممکن است ربات دیگر به گروه دسترسی نداشته باشد.");
         }
@@ -4562,14 +4562,14 @@ async function notifyJoinRequest(env,request) {
   const hiddenMentions=(admins||[]).filter(item=>item.user&&!item.user.is_bot).map(item=>'<a href="tg://user?id='+item.user.id+'">&#8203;</a>').join("");
   const name=[user.first_name,user.last_name].filter(Boolean).join(" ")||"کاربر";
   const username=user.username?" · @"+escapeHtml(user.username):"";
-  const text="📩 <b>درخواست عضویت جدید</b>\\n\\nکاربر: <a href=\"tg://user?id="+user.id+"\">"+escapeHtml(name)+"</a>"+username+"\\nشناسه: <code>"+user.id+"</code>\\nزمان درخواست: <b>"+escapeHtml(formatJoinRequestTime(request.date))+"</b> (تهران)\\n\\n"+hiddenMentions;
+  const text="📩 <b>درخواست عضویت جدید</b>\n\nکاربر: <a href=\"tg://user?id="+user.id+"\">"+escapeHtml(name)+"</a>"+username+"\nشناسه: <code>"+user.id+"</code>\nزمان درخواست: <b>"+escapeHtml(formatJoinRequestTime(request.date))+"</b> (تهران)\n\n"+hiddenMentions;
   await send(env,chat.id,text,{parse_mode:"HTML",reply_markup:{inline_keyboard:[[
     {text:"✅ تأیید عضویت",callback_data:"jr:approve:"+chat.id+":"+user.id,style:"success"},
     {text:"❌ رد درخواست",callback_data:"jr:decline:"+chat.id+":"+user.id,style:"danger"}
   ]]},disable_web_page_preview:true});
 }
 async function handleJoinRequestDecision(env,q) {
-  const match=String(q.data||"").match(/^jr:(approve|decline):(-?\\d{1,20}):(\\d{1,20})$/);
+  const match=String(q.data||"").match(/^jr:(approve|decline):(-?\d{1,20}):(\d{1,20})$/);
   if(!match) return false;
   const [,action,chatId,userId]=match;
   if(!q.message||String(q.message.chat.id)!==chatId) {
@@ -4582,7 +4582,7 @@ async function handleJoinRequestDecision(env,q) {
     await tg(env,action==="approve"?"approveChatJoinRequest":"declineChatJoinRequest",{chat_id:chatId,user_id:userId});
     await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:action==="approve"?"درخواست تأیید شد.":"درخواست رد شد."});
     const resultText=action==="approve"?"✅ درخواست عضویت تأیید شد.":"❌ درخواست عضویت رد شد.";
-    await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:q.message.text+"\\n\\n"+resultText+" توسط "+'<a href="tg://user?id='+q.from.id+'">'+escapeHtml([q.from.first_name,q.from.last_name].filter(Boolean).join(" ")||"ادمین")+"</a>",parse_mode:"HTML",reply_markup:{inline_keyboard:[]}});
+    await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:q.message.text+"\n\n"+resultText+" توسط "+'<a href="tg://user?id='+q.from.id+'">'+escapeHtml([q.from.first_name,q.from.last_name].filter(Boolean).join(" ")||"ادمین")+"</a>",parse_mode:"HTML",reply_markup:{inline_keyboard:[]}});
   } catch(error) {
     await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"عملیات انجام نشد؛ شاید درخواست قبلاً بررسی شده باشد.",show_alert:true});
   }
