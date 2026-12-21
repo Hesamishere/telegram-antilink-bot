@@ -90,7 +90,6 @@ const PACK_EMOJI = Object.freeze({ ...PEOPLE_EMOJI, ...PARTY_EMOJI, ...MARKET_EM
 const CACHE_MS = 30000;
 export const EMOJI_PANEL_CALLBACK = "sudo:emoji";
 const EMOJI_PANEL_BUTTON = "➕ افزودن ایموجی پرمیوم";
-const EMOJI_MANAGE_BUTTON = "💎 مدیریت تمام ایموجی‌های ربات";
 
 let dynamicEmoji = {};
 let disabledEmoji = new Set();
@@ -271,14 +270,12 @@ function injectSudoPanelButton(payload) {
   const flat = rows.flat();
   if (!flat.some((button) => button?.callback_data === "sudo:stats")) return payload;
   const hasAdd = flat.some((button) => button?.callback_data === EMOJI_PANEL_CALLBACK);
-  const hasManage = flat.some((button) => button?.callback_data === "sudo:emoji:managepage:0");
-  if (hasAdd && hasManage) return payload;
+  if (hasAdd) return payload;
   const next = [];
   for (const row of rows) {
     next.push(row);
     if (Array.isArray(row) && row.some((button) => button?.callback_data === "sudo:stats")) {
-      if (!hasManage) next.push([{ text: EMOJI_MANAGE_BUTTON, callback_data: "sudo:emoji:managepage:0" }]);
-      if (!hasAdd) next.push([{ text: EMOJI_PANEL_BUTTON, callback_data: EMOJI_PANEL_CALLBACK }]);
+      next.push([{ text: EMOJI_PANEL_BUTTON, callback_data: EMOJI_PANEL_CALLBACK }]);
     }
   }
   return { ...payload, reply_markup: { ...payload.reply_markup, inline_keyboard: next } };
