@@ -4873,7 +4873,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
         }
         if(!raw) { await editPanel("متن خالی قابل ذخیره نیست. متن را دوباره در Reply همین پیام بفرست یا /cancel بزن."); return true; }
         if(raw.length>3500) { await editPanel("متن بیش از حد طولانی است؛ حداکثر ۳۵۰۰ نویسه مجاز است. کوتاه‌تر بفرست."); return true; }
-        const cfg=await config(env,msg.chat.id); cfg.welcome_text=raw; cfg.welcome_entities=Array.isArray(msg.entities)?msg.entities:[]; await saveConfig(env,msg.chat.id,cfg);
+        const cfg=await config(env,msg.chat.id); cfg.welcome_text=String(msg.text||""); cfg.welcome_entities=Array.isArray(msg.entities)?msg.entities:[]; await saveConfig(env,msg.chat.id,cfg);
         await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
         await audit(env,msg.chat.id,"متن خوش‌آمدگویی از پنل تغییر کرد.");
         await editPanel("✅ متن خوش‌آمدگویی ذخیره شد.",{reply_markup:{inline_keyboard:[[{text:"👁 پیش‌نمایش پیام",callback_data:"p:welcome:preview"}],[{text:"بازگشت به تنظیمات خوش‌آمد",callback_data:"p:welcome:settings"}]]}});
