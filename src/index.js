@@ -3157,7 +3157,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
           await trackModeration(env,chatId,u,"mute",false,"لغو سکوت پیش از ورود",null);
           await trackModeration(env,chatId,u,"restriction",false,"لغو محدودیت پیش از ورود",null);
           await audit(env,chatId,"سکوت در انتظار ورود کاربر "+u.id+" لغو شد.");
-          return reply("🔊 سکوت و محدودیتِ در انتظار ورودِ "+mention(u)+" لغو شد.",{parse_mode:"HTML"});
+          return reply("🔈 سکوت و محدودیتِ در انتظار ورودِ "+mention(u)+" لغو شد.",{parse_mode:"HTML"});
         }
         const chat=await tg(env,"getChat",{chat_id:chatId});
         const permissions={...FULL_PERMISSIONS,...(chat?.permissions||{})};
@@ -3165,7 +3165,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
         await trackModeration(env,chatId,u,"mute",false,"رفع سکوت",null);
         await trackModeration(env,chatId,u,"restriction",false,"رفع محدودیت",null);
         await audit(env,chatId,"تمام محدودیت‌های اختصاصی کاربر "+u.id+" برداشته شد.");
-        return reply("🔊 "+mention(u)+" سکوت و محدودیت‌های اختصاصی‌اش برداشته شد.",{parse_mode:"HTML"});
+        return reply("🔈 "+mention(u)+" سکوت و محدودیت‌های اختصاصی‌اش برداشته شد.",{parse_mode:"HTML"});
       } catch(error) {
         console.log("manual unmute failed",chatId,u.id,error?.message||String(error));
         return reply("❌ رفع سکوت ناموفق بود. دسترسی Restrict Members ربات را بررسی کن.");
