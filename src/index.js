@@ -462,9 +462,12 @@ function commandOf(text = "", entities = [], hasReply = false) {
   const targetCommand = tokens.find(t => t.name && targetCommands.has(t.name) && !t.mention);
   const hasExplicitTarget = tokens.some(t => t.mention || t.numeric);
   const commandIsPrefixed = /^[/.]/u.test(targetCommand?.value || "");
-  // In a reply, an unprefixed target command must stand alone; otherwise
-  // ordinary phrases such as "بن بست" can be mistaken for the ban command.
-  if (targetCommand && (hasExplicitTarget || commandIsPrefixed || (hasReply && tokens.length === 1))) {
+  const replyMuteArgs = targetCommand?.name === "mute"
+    ? tokens.filter(t => t !== targetCommand && !t.mention && !t.numeric).map(t => t.value).join(" ").trim()
+    : "";
+  // In a reply, an unprefixed target command normally stands alone. Also
+  // accept a valid duration after "mute", e.g. replying with "Mute 12h".
+  if (targetCommand && (hasExplicitTarget || commandIsPrefixed || (hasReply && (tokens.length === 1 || (targetCommand.name === "mute" && parseDuration(replyMuteArgs) !== null))))) {
     let numericTargetConsumed = false;
     const args = tokens.filter(t => {
       if (t === targetCommand || t.mention) return false;
