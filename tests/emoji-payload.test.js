@@ -126,3 +126,16 @@ const captionEntityPayload = applyCustomEmojiPayload("sendPhoto", {
 assert.ok(captionEntityPayload.caption_entities.some(entity =>
   entity.type === "custom_emoji" && entity.custom_emoji_id === "5235989279024373566"
 ), "caption custom emoji should be preserved alongside caption entities");
+
+// A warning sign that cannot become the button's premium icon must not stay behind as plain text.
+const warnButtons = applyCustomEmojiPayload("editMessageReplyMarkup", {
+  chat_id: 1,
+  message_id: 1,
+  reply_markup: { inline_keyboard: [[
+    { text: "\u2696\uFE0F \u062C\u0631\u06CC\u0645\u0647: \u26A0\uFE0F \u062B\u0628\u062A \u0627\u062E\u0637\u0627\u0631", callback_data: "p:punish:antilink" },
+    { text: "\u26A0\uFE0F \u062A\u0623\u06CC\u06CC\u062F \u0628\u0646", callback_data: "b:yes:1" },
+  ]] },
+}).reply_markup.inline_keyboard.flat();
+for (const button of warnButtons) assert.ok(!/\u26A0/u.test(button.text), "plain warning sign left in button: " + button.text);
+assert.ok(warnButtons[1].icon_custom_emoji_id, "a lone warning sign should still become the premium icon");
+console.log("inline warning emoji test passed");
