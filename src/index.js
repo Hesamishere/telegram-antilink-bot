@@ -407,7 +407,7 @@ function buildWelcomeContent(cfg, member, groupTitle, prefix = "") {
 async function sendWelcomeMessage(env, chatId, cfg, member, groupTitle, prefix = "") {
   const content = buildWelcomeContent(cfg, member, groupTitle, prefix);
   const media = getWelcomeMedia(cfg);
-  const extra = cfg?.rules_url ? { reply_markup: { inline_keyboard: [[{ text: "📜 قوانین گروه", url: cfg.rules_url }]] } } : {};
+  const extra = {};
   if (media) {
     const caption = content.text.slice(0, 1024);
     const captionEntities = content.entities.filter(entity => entity.offset + entity.length <= caption.length);
@@ -2374,19 +2374,33 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:result});
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📣 <b>کانال متصل قطع شد.</b>",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"➕ اتصال کانال",callback_data:"p:channel:set"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:tools"}]]}}); return true;
     } else if(data==="p:rulesinfo") {
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📜 <b>قوانین گروه</b>\n\nوضعیت لینک قوانین: <b>"+(cfg.rules_url?"🟢 ثبت شده":"⚪ ثبت نشده")+"</b>\n"+(cfg.rules_url?escapeHtml(cfg.rules_url):"هنوز لینکی برای قوانین ثبت نشده است."),parse_mode:"HTML",reply_markup:{inline_keyboard:[
-        [{text:"➕ ثبت یا تغییر لینک قوانین",callback_data:"p:rules:set"}],
-        ...(cfg.rules_url?[[{text:"حذف لینک قوانین",callback_data:"p:rules:off",style:"danger"}],[{text:"🔗 مشاهده قوانین",url:cfg.rules_url}]]:[]),
+      const interval=Number(cfg.rules_repeat_minutes)||0, preview=String(cfg.rules_text||"").trim();
+      const status=preview?"🟢 متن ثبت شده":"⚪ متن ثبت نشده";
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📜 <b>قوانین گروه</b>\\n\\nوضعیت متن: <b>"+status+"</b>\\n"+(preview?"\\n"+escapeHtml(preview.slice(0,500))+(preview.length>500?"…":""):"\\nهنوز متنی ثبت نشده است.")+"\\n\\n<b>ارسال مجدد:</b> "+(interval?"🟢 هر "+interval+" دقیقه":"⚪ خاموش"),parse_mode:"HTML",reply_markup:{inline_keyboard:[
+        [{text:"✏️ ثبت یا ویرایش متن قوانین",callback_data:"p:rules:set"}],
+        [{text:interval?"🔴 خاموش‌کردن ارسال مجدد":"🔁 روشن‌کردن ارسال مجدد",callback_data:interval?"p:rules:repeat:off":"p:rules:repeat:60"}],
+        ...(interval?[[{text:"⏱ تغییر بازه ارسال مجدد",callback_data:"p:rules:repeat:360"}]]:[]),
+        ...(preview?[[{text:"🗑 حذف متن قوانین",callback_data:"p:rules:off",style:"danger"}]]:[]),
         [{text:"⬅️ بازگشت",callback_data:"p:folder:tools"}]
       ]}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="p:rules:set") {
-      await promptInPanel(env,q,"rules_url","لینک قوانین گروه\n\nلینک کامل HTTPS را در Reply همین پیام بفرست.");
+      await promptInPanel(env,q,"rules_text","متن کامل قوانین گروه را در Reply همین پیام بفرست.");
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
+    } else if(data.startsWith("p:rules:repeat:")) {
+      const interval=data.endsWith(":off")?0:Number(data.split(":").pop());
+      if(![0,60,180,360,720,1440].includes(interval)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"بازه نامعتبر است.",show_alert:true}); return true; }
+      cfg.rules_repeat_minutes=interval; cfg.rules_last_sent_at=0; await saveConfig(env,chatId,cfg);
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:interval?"ارسال مجدد فعال شد.":"ارسال مجدد خاموش شد."});
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📜 بازه ارسال مجدد قوانین را انتخاب کن:",reply_markup:{inline_keyboard:[
+        ...[60,180,360,720,1440].map(n=>[{text:n===60?"هر ۱ ساعت":n===180?"هر ۳ ساعت":n===360?"هر ۶ ساعت":n===720?"هر ۱۲ ساعت":"هر ۲۴ ساعت",callback_data:"p:rules:repeat:"+n}]),
+        [{text:"خاموش‌کردن",callback_data:"p:rules:repeat:off",style:"danger"}],
+        [{text:"⬅️ بازگشت به قوانین",callback_data:"p:rulesinfo"}]
+      ]}}); return true;
     } else if(data==="p:rules:off") {
-      delete cfg.rules_url; await saveConfig(env,chatId,cfg);
-      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"لینک قوانین حذف شد."});
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📜 لینک قوانین حذف شد.",reply_markup:{inline_keyboard:[[{text:"➕ ثبت لینک قوانین",callback_data:"p:rules:set"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:tools"}]]}}); return true;
+      delete cfg.rules_text; cfg.rules_last_sent_at=0; await saveConfig(env,chatId,cfg);
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"متن قوانین حذف شد."});
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📜 متن قوانین حذف شد.",reply_markup:{inline_keyboard:[[{text:"➕ ثبت متن قوانین",callback_data:"p:rules:set"}],[{text:"⬅️ بازگشت",callback_data:"p:rulesinfo"}]]}}); return true;
     } else if(data==="p:vipinfo") {
       const ids=(cfg.vips||[]).map(String),rows=await env.DB.prepare("SELECT user_id,username,first_name,last_name FROM group_users WHERE chat_id=?").bind(String(chatId)).all();
       const byId=new Map((rows.results||[]).map(u=>[String(u.user_id),u])),keyboard=[],lines=[];
@@ -2519,6 +2533,15 @@ async function runScheduled(env) {
       await audit(env,row.chat_id,action==="lock"?"قفل زمان‌دار گروه اجرا شد.":"بازشدن زمان‌دار گروه اجرا شد.");
     } catch(e) { console.log("timed group permission action failed",row.chat_id,e?.message||String(e)); }
   }
+  const repeatGroups=await env.DB.prepare("SELECT chat_id,config_json FROM group_settings WHERE CASE WHEN json_valid(config_json) THEN COALESCE(CAST(json_extract(config_json,'$.rules_repeat_minutes') AS INTEGER),0) ELSE 0 END>0 AND CASE WHEN json_valid(config_json) THEN COALESCE(json_extract(config_json,'$.rules_text'),'') ELSE '' END<>'' LIMIT 100").all();
+  for(const row of repeatGroups.results||[]) {
+    try {
+      const cfg=safeJson(row.config_json||"{}",{}), interval=Number(cfg.rules_repeat_minutes)||0, last=Number(cfg.rules_last_sent_at)||0;
+      if(!interval||!String(cfg.rules_text||"").trim()||now-last<interval*60) continue;
+      cfg.rules_last_sent_at=now; await saveConfig(env,row.chat_id,cfg);
+      await send(env,row.chat_id,String(cfg.rules_text).slice(0,4096));
+    } catch(e) { console.log("recurring group rules send failed",row.chat_id,e?.message||String(e)); }
+  }
   const day=tehranDateKey(now), clock=tehranClock(now);
   // Countdown announcements are daily at local midnight; the module checks the configured timezone.
   await runEventCountdown(env);
@@ -2646,8 +2669,9 @@ async function groupAdminsText(env,chatId) {
   return "👮 <b>مدیران گروه</b>\n"+(lines.join("\n")||"ادمینی پیدا نشد.");
 }
 async function groupRules(env,chatId,cfg,reply) {
-  if(!cfg.rules_url) return reply("هنوز لینک قوانین تنظیم نشده است. ادمین می‌تواند با /setrules https://example.com/rules تنظیمش کند.");
-  return reply("📜 برای مشاهده قوانین گروه روی دکمه زیر بزن.",{reply_markup:{inline_keyboard:[[{text:"مشاهده قوانین",url:cfg.rules_url}]]}});
+  const text=String(cfg.rules_text||"").trim();
+  if(!text) return reply("هنوز متن قوانین ثبت نشده است. ادمین می‌تواند از پنل گروه، بخش ابزارهای مدیریتی ← قوانین گروه، متن را ثبت کند.");
+  return reply(text);
 }
 async function reportToAdmins(env,msg,target,reason) {
   const admins=await tg(env,"getChatAdministrators",{chat_id:target});
@@ -3786,9 +3810,10 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
     }
     case "domains": return reply("🌐 دامنه‌های مجاز:\n"+((cfg.allowed_domains||[]).join("\n")||"هیچ دامنه‌ای ثبت نشده است."));
     case "setrules": {
-      const url=args[0]||"";
-      if(!/^https:\/\//i.test(url)) return reply("استفاده: تنظیم_قوانین https://example.com/rules");
-      cfg.rules_url=url; await saveConfig(env,chatId,cfg); return reply("لینک قوانین ذخیره شد.");
+      const text=String(cleanArgs||"").trim();
+      if(!text) return reply("برای تنظیم قوانین، متن را از پنل گروه و در Reply پیام درخواست‌شده ارسال کن.");
+      cfg.rules_text=text; cfg.rules_last_sent_at=0; await saveConfig(env,chatId,cfg);
+      return reply("✅ متن قوانین گروه ذخیره شد.");
     }
     case "schedule": {
       const parsed=parseScheduleInput(cleanArgs);
@@ -5103,11 +5128,12 @@ async function processUpdate(env,ctx,update,webhookUrl) {
         await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
         await editPanel(result); return true;
       }
-      if(panelPending.action==="rules_url") {
-        if(!/^https:\/\//i.test(raw)) { await editPanel("لینک قوانین باید با https:// شروع شود. دوباره در Reply همین پیام بفرست."); return true; }
-        const cfg=await config(env,msg.chat.id); cfg.rules_url=raw; await saveConfig(env,msg.chat.id,cfg);
+      if(panelPending.action==="rules_text") {
+        const text=String(msg.text||"").trim();
+        if(!text) { await editPanel("متن قوانین خالی است. متن را در Reply همین پیام بفرست."); return true; }
+        const cfg=await config(env,msg.chat.id); cfg.rules_text=text; cfg.rules_last_sent_at=0; await saveConfig(env,msg.chat.id,cfg);
         await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
-        await editPanel("لینک قوانین گروه ذخیره شد.",{reply_markup:{inline_keyboard:[[{text:"بازگشت",callback_data:"p:rulesinfo"}]]}}); return true;
+        await editPanel("✅ متن قوانین گروه ذخیره شد.",{reply_markup:{inline_keyboard:[[{text:"بازگشت به قوانین",callback_data:"p:rulesinfo"}]]}}); return true;
       }
       if(panelPending.action==="vip_add") {
         const target=await commandTarget(env,{...msg,reply_to_message:null});
