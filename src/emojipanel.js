@@ -279,7 +279,7 @@ export async function handleEmojiPanelCallback(env, q, isSudo) {
       reply_markup: { inline_keyboard: [[{ text: "❌ لغو", callback_data: "sudo:emoji:cancel" }], BACK_ROW] },
     });
   } else if (data === "sudo:emoji") {
-    await setState(env, q.from.id, "await_premium");
+    await setState(env, q.from.id, "await_fallback");
     await setPickPanel(env, q.from.id, chatId, messageId, -2);
     await showStart(env, chatId, messageId);
   } else if (data === "sudo:emoji:cancel") {
@@ -287,7 +287,7 @@ export async function handleEmojiPanelCallback(env, q, isSudo) {
     await clearPickPanel(env, q.from.id);
     await tg(env, "editMessageText", {
       chat_id: chatId, message_id: messageId, text: "❌ ثبت ایموجی لغو شد.", parse_mode: "HTML",
-      reply_markup: { inline_keyboard: [[{ text: "🧩 مدیریت ایموجی‌های ربات", callback_data: "sudo:emoji:managepage:0" }], [{ text: "➕ ثبت ایموجی", callback_data: "sudo:emoji" }], BACK_ROW] },
+      reply_markup: { inline_keyboard: [[{ text: "➕ ثبت ایموجی", callback_data: "sudo:emoji" }], BACK_ROW] },
     });
   } else if (data === "sudo:emoji:list") {
     await showList(env, chatId, messageId);
@@ -325,7 +325,7 @@ export async function handleEmojiPanelMessage(env, msg, isSudo) {
   // Any other command leaves the flow and is processed normally (e.g. /start).
   if (text.startsWith("/")) { await clearState(env, msg.from.id); await clearPickPanel(env, msg.from.id); return false; }
 
-  if (state.step === "await_premium") {\n    const entity = customEmojiEntity(msg);\n    const source = typeof msg.text === "string" ? msg.text : typeof msg.caption === "string" ? msg.caption : "";\n    const fallback = entity && Number.isInteger(Number(entity.offset)) && Number.isInteger(Number(entity.length))\n      ? singleEmoji(source.slice(Number(entity.offset), Number(entity.offset) + Number(entity.length)))\n      : null;\n    if (!entity?.custom_emoji_id || !fallback || source.slice(0, Number(entity.offset)).trim() || source.slice(Number(entity.offset) + Number(entity.length)).trim()) {\n      await reply("⚠️ فقط <b>یک ایموجی پرمیوم</b> بفرست؛ بدون متن اضافه. ایموجی معمولیِ متناظر به‌صورت خودکار تشخیص داده می‌شه.", { reply_markup: CANCEL_KEYBOARD });\n      return true;\n    }\n    const emojiId = String(entity.custom_emoji_id);\n    try {\n      const stickers = await tg(env, "getCustomEmojiStickers", { custom_emoji_ids: [emojiId] });\n      if (Array.isArray(stickers) && !stickers.length) {\n        await reply("⚠️ این ایموجی پرمیوم معتبر نیست. یکی دیگر بفرست.", { reply_markup: CANCEL_KEYBOARD });\n        return true;\n      }\n    } catch (error) { console.log("custom emoji validation skipped", error?.message || String(error)); }\n    await saveCustomEmoji(env, fallback, emojiId, msg.from.id);\n    await clearState(env, msg.from.id);\n    await clearPickPanel(env, msg.from.id);\n    await reply("✅ <b>ایموجی پرمیوم ثبت شد.</b>\\n\\nایموجی: " + esc(fallback) + "\\nشناسه: <code>" + esc(emojiId) + "</code>\\n\\nاز این پس در پیام‌های ربات با نسخهٔ پرمیوم نمایش داده می‌شه.", {\n      reply_markup: { inline_keyboard: [[{ text: "➕ افزودن ایموجی پرمیوم دیگر", callback_data: "sudo:emoji" }], BACK_ROW] }\n    });\n    return true;\n  }\n\n  if (state.step === "await_fallback") {
+  if (state.step === "await_fallback") {
     if (customEmojiEntity(msg)) {
       await reply("⚠️ این ایموجی پرمیوم است. ابتدا یک ایموجی <b>معمولی</b> بفرست؛ نسخهٔ پرمیوم را در مرحلهٔ بعد دریافت می‌کنم.", { reply_markup: CANCEL_KEYBOARD });
       return true;
