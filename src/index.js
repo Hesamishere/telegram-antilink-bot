@@ -1956,7 +1956,8 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
         [{text:"متعادل · ۳ اخطار / ۱۰ دقیقه / ۵ اخطار / ۱ ساعت"+(Number(cfg.warnMuteAt||3)===3&&Number(cfg.warnMuteMinutes||10)===10&&Number(cfg.warnLongAt||5)===5&&Number(cfg.warnLongMinutes||60)===60?" (فعلی)":""),callback_data:"p:warnset:3:10:5:60",...(Number(cfg.warnMuteAt||3)===3&&Number(cfg.warnMuteMinutes||10)===10&&Number(cfg.warnLongAt||5)===5&&Number(cfg.warnLongMinutes||60)===60?{style:"success"}:{})}],
         [{text:"سخت‌گیرانه · ۲ اخطار / ۵ دقیقه / ۴ اخطار / ۳۰ دقیقه"+(Number(cfg.warnMuteAt||3)===2&&Number(cfg.warnMuteMinutes||10)===5&&Number(cfg.warnLongAt||5)===4&&Number(cfg.warnLongMinutes||60)===30?" (فعلی)":""),callback_data:"p:warnset:2:5:4:30",...(Number(cfg.warnMuteAt||3)===2&&Number(cfg.warnMuteMinutes||10)===5&&Number(cfg.warnLongAt||5)===4&&Number(cfg.warnLongMinutes||60)===30?{style:"success"}:{})}],
         [{text:"ملایم · ۴ اخطار / ۱۵ دقیقه / ۶ اخطار / ۲ ساعت"+(Number(cfg.warnMuteAt||3)===4&&Number(cfg.warnMuteMinutes||10)===15&&Number(cfg.warnLongAt||5)===6&&Number(cfg.warnLongMinutes||60)===120?" (فعلی)":""),callback_data:"p:warnset:4:15:6:120",...(Number(cfg.warnMuteAt||3)===4&&Number(cfg.warnMuteMinutes||10)===15&&Number(cfg.warnLongAt||5)===6&&Number(cfg.warnLongMinutes||60)===120?{style:"success"}:{})}],
-        [{text:"🛠 تنظیم دلخواه",callback_data:"p:warncustom"}],\n        [{text:"⬅️ بازگشت",callback_data:"p:folder:members"}]
+        [{text:"🛠 تنظیم دلخواه",callback_data:"p:warncustom"}],
+        [{text:"⬅️ بازگشت",callback_data:"p:folder:members"}]
       ]}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="p:warncustom") {
