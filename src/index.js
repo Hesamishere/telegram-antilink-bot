@@ -4947,7 +4947,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if(update.callback_query?.message?.chat?.type==="group" || update.callback_query?.message?.chat?.type==="supergroup") {
     const q=update.callback_query;
     const onceMatch=String(q.data||"").match(/^invite_once:(-?\d{1,20})$/);
-    const limitedMatch=String(q.data||"").match(/^invite_cfg:(h|m|make):(-?\d{1,20}):(\d{1,20})(?::(\d+))?(?::(\d+))?$/);
+    const limitedMatch=String(q.data||"").match(/^invite_cfg:(h|m|make|cancel|noop):(-?\d{1,20}):(\d{1,20})(?::(\d+))?(?::(\d+))?$/);
     if(onceMatch || limitedMatch) {
       const targetChatId=String(q.message.chat.id);
       const ownerId=onceMatch?String(q.from.id):limitedMatch[3];
