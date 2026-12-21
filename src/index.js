@@ -2636,7 +2636,7 @@ async function challengeManualCaptcha(env,chatId,user,cfg={}) {
     throw new Error("CAPTCHA_RESTRICT_FAILED: "+String(error?.message||error));
   }
   try {
-    await send(env,chatId,mention(user)+" برای تست کپچا، "+timeout+" ثانیه فرصت داری میوهٔ بالا را از بین سه گزینه انتخاب کنی.\\n\\n"+challenge.target+"\\n\\nکدام گزینه با میوهٔ بالا یکیه؟",{parse_mode:"HTML",reply_markup:signed.keyboard});
+    await telegramRequest(env,"sendMessage",{chat_id:chatId,text:mention(user)+" برای تست کپچا، "+timeout+" ثانیه فرصت داری میوهٔ بالا را از بین سه گزینه انتخاب کنی.\n\n"+challenge.target+"\n\nکدام گزینه با میوهٔ بالا یکیه؟",parse_mode:"HTML",reply_markup:signed.keyboard});
   } catch(error) {
     try { await tg(env,"restrictChatMember",{chat_id:chatId,user_id:user.id,permissions:FULL_PERMISSIONS}); }
     catch(restoreError) { console.log("manual CAPTCHA restore after send failure failed",restoreError?.message||String(restoreError)); }
