@@ -458,7 +458,7 @@ function hasLink(msg) {
 const COMMAND_ALIASES = {
   start: ["شروع"], help: ["راهنما","کمک"], ping: ["پینگ"], commands: ["دستورها","دستورات"], post: ["ارسال"], publish: ["انتشار"], cancel: ["لغو"], setbotadmin: ["تنظیم_ادمین_ربات"], unsetbotadmin: ["delbotadmin","حذف_ادمین_ربات"],
   groups: ["گروه‌ها","گروهها","گپ‌ها","گپها"], groupinfo: ["اطلاعات_گروه","گروه"],
-  mute: ["سکوت","میوت"], unmute: ["رفع_سکوت","آنمیوت"], clearmutes: ["پاکسازی_سکوت","پاکسازی_لیست_سکوت","حذف_سکوت"],
+  mute: ["سکوت","میوت"], unmute: ["رفع_سکوت","آنمیوت"], clearmutes: ["پاکسازی_سکوت","پاکسازی_لیست_سکوت","حذف_سکوت"], clearbans: ["پاکسازی_بن","پاکسازی_لیست_بن","حذف_بن"],
   lock: ["قفل","قفل_کردن_گروه"], unlock: ["باز","باز_کردن_گروه","بازکردن_قفل","رفع_قفل"], locksticker: ["قفل_استیکر","قفل_استیکرها"], unlocksticker: ["بازکردن_قفل_استیکر","رفع_قفل_استیکر"], lockgif: ["قفل_گیف"], unlockgif: ["بازکردن_قفل_گیف","رفع_قفل_گیف"], filtersticker: ["فیلتر_پک_استیکر"], unfiltersticker: ["حذف_فیلتر_پک_استیکر"], filtergif: ["فیلتر_گیف"], unfiltergif: ["حذف_فیلتر_گیف"],
   tag: ["لقب"], untag: ["حذف_لقب"], ban: ["بن","اخراج"], unban: ["آنبن","رفع_بن"], joke: ["جوک"], bio: ["بیو","بیوجنراتور"],
   vip: ["ویژه"], unvip: ["حذف_ویژه"], viplist: ["لیست_ویژه"],
@@ -470,7 +470,7 @@ const COMMAND_ALIASES = {
   spin: ["چرخش","اسپین"], arena: ["آرنا","میدان"], panel: ["پنل","تنظیمات"], stats: ["آمار"], antispam: ["ضداسپم"], antiraid: ["ضد اتک"], captcha: ["کپچا"], setlog: ["تنظیم_گزارش"], setrules: ["تنظیم_قوانین"], schedule: ["زمانبندی","زمان‌بندی"], locks: ["قفل‌ها"], warnsettings: ["تنظیم_اخطار"], setwelcomephoto: ["تنظیم_عکس_خوشامد"], setwelcomemedia: ["تنظیم_مدیای_خوشامد","تنظیم_مدیا_خوشامد"], link: ["لینک","لینک_گروه"], newlink: ["لینک_جدید"], admins: ["ادمین‌ها","مدیران"], members: ["اعضا","تعداد_اعضا"], rules: ["قوانین"], report: ["گزارش"], pin: ["سنجاق"], unpin: ["برداشتن_سنجاق"], purge: ["پاکسازی","حذف"], coin: ["سکه","شیر_یا_خط"], dice: ["تاس"], sumdice: ["مجموع_تاس","مجموع تاس"], cancelgame: ["لغو_بازی","لغوبازی"], "8ball": ["هشت_توپ"], leaderboard: ["برترین‌ها","فعال‌ترین‌ها"], quiz: ["سوال","مسابقه"], word: ["کلمه"], events: ["ایونت‌ها","روزشمار"]
 };
 const COMMANDS = new Set([
-  "start","help","ping","commands","stats","post","publish","cancel","setbotadmin","unsetbotadmin","groups","mute","unmute","clearmutes","lock","unlock","locksticker","unlocksticker","lockgif","unlockgif","filtersticker","unfiltersticker","filtergif","unfiltergif","tag","untag","ban","unban","joke","bio","vip","unvip",
+  "start","help","ping","commands","stats","post","publish","cancel","setbotadmin","unsetbotadmin","groups","mute","unmute","clearmutes","clearbans","lock","unlock","locksticker","unlocksticker","lockgif","unlockgif","filtersticker","unfiltersticker","filtergif","unfiltergif","tag","untag","ban","unban","joke","bio","vip","unvip",
   "viplist","setwelcome","setchannel","setjoin","antilink","antiswear","welcome","purge",
 ]);
 // Treat Persian alef variants as equivalent in command names (ا / آ).
@@ -1271,6 +1271,8 @@ return "📚 <b>راهنمای دستورات ربات</b>\n"
 +"\n<b>👥 مدیریت اعضا</b> <i>(نیازمند دسترسی مدیریت)</i>\n"
 +"/mute — سکوت عضو؛ ریپلای + زمان مثل 30m یا 2h\n"
 +"/unmute — رفع سکوت؛ ریپلای\n"
++"/clearmutes — رفع سکوت همه اعضای ثبت‌شده در فهرست\n"
++"/clearbans — رفع بن همه اعضای ثبت‌شده در فهرست\n"
 +"/ban ، /unban — مسدودکردن و رفع مسدودی؛ ریپلای\n"
 +"/warn — اخطار؛ ریپلای\n"
 +"/warnings — مشاهده اخطارها؛ ریپلای\n"
@@ -3017,7 +3019,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
   }
   const args = cleanArgs ? cleanArgs.split(/\s+/) : [];
   const adminCommands = new Set([
-    "dump","size","mute","unmute","clearmutes","lock","unlock","locksticker","unlocksticker","lockgif","unlockgif","filtersticker","unfiltersticker","filtergif","unfiltergif","settimer","tag","untag","ban","unban","vip","unvip","viplist",
+    "dump","size","mute","unmute","clearmutes","clearbans","lock","unlock","locksticker","unlocksticker","lockgif","unlockgif","filtersticker","unfiltersticker","filtergif","unfiltergif","settimer","tag","untag","ban","unban","vip","unvip","viplist",
     "warn","warnings","resetwarn","user","mention","setwelcome","setchannel","setjoin","antilink","antiswear","welcome","panel","stats","leaderboard","antispam","antiraid","captcha","setlog","setrules","schedule","locks","warnsettings","antiforward","antiphishing","antibot","autodelete","dailyreport","nsfw","allowdomain","removedomain","domains", "setwelcomephoto","setwelcomemedia","link","newlink","pin","unpin","purge","dice","post"
   ]);
   if (adminCommands.has(cmd.name) && !(await requireAdmin(env, msg))) return;
@@ -3259,6 +3261,24 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       }
       await audit(env,chatId,"پاکسازی فهرست سکوت؛ رفع‌شده: "+cleared+"؛ ناموفق: "+failed);
       return reply("🧹 پاکسازی فهرست سکوت انجام شد.\n\nرفع سکوت موفق: "+cleared+"\nناموفق: "+failed+(failed?"\nبرای موارد ناموفق، دسترسی ربات و وضعیت عضویت را بررسی کن.":""));
+    }
+    case "clearbans": {
+      if (!["group","supergroup"].includes(msg.chat.type)) return reply("این دستور را داخل گروه اجرا کن.");
+      const rows = await env.DB.prepare("SELECT user_id FROM moderation_records WHERE chat_id=? AND kind='ban' AND active=1").bind(String(chatId)).all();
+      let cleared = 0, failed = 0;
+      for (const row of rows.results || []) {
+        try {
+          await tg(env,"unbanChatMember",{chat_id:chatId,user_id:Number(row.user_id),only_if_banned:true});
+          await env.DB.prepare("UPDATE moderation_records SET active=0,reason=?,expires_at=NULL,updated_at=? WHERE chat_id=? AND user_id=? AND kind='ban' AND active=1")
+            .bind("پاکسازی فهرست بن توسط ادمین",Math.floor(Date.now()/1000),String(chatId),String(row.user_id)).run();
+          cleared++;
+        } catch (error) {
+          failed++;
+          console.log("clear ban failed",chatId,row.user_id,error?.message||String(error));
+        }
+      }
+      await audit(env,chatId,"پاکسازی فهرست بن؛ رفع‌شده: "+cleared+"؛ ناموفق: "+failed);
+      return reply("🧹 پاکسازی فهرست بن انجام شد.\\n\\nرفع بن موفق: "+cleared+"\\nناموفق: "+failed+(failed?"\\nبرای موارد ناموفق، دسترسی Ban Users ربات را بررسی کن.":""));
     }
     case "mute": {
       if (!u) return reply("کاربر را منشن کن یا روی پیامش ریپلای بزن. مثال: «سکوت ۳۰ دقیقه» یا «سکوت ۲ ساعت». بدون نوشتن مدت، سکوت دائمی می‌شود.");
