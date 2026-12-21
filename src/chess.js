@@ -58,6 +58,15 @@ async function verifyInitData(initData,token) {
   if(!raw) throw new Error("اطلاعات کاربر تلگرام وجود ندارد.");
   return JSON.parse(raw);
 }
+async function announceChessResult(env,row) {
+  const winner=row.winner_id===row.white_id?row.white_name:row.winner_id===row.black_id?row.black_name:null;
+  let text;
+  if(row.result==="checkmate") text="🏆 <b>پایان بازی شطرنج!</b>\n\nبرنده: <b>"+esc(winner||"بازیکن")+"</b>\nبا کیش‌ومات بازی را برد.";
+  else if(row.result==="resigned") text="🏳️ <b>بازی شطرنج به پایان رسید.</b>\n\n🏆 برنده: <b>"+esc(winner||"بازیکن")+"</b>\nحریف تسلیم شد.";
+  else text="🤝 <b>بازی شطرنج مساوی شد.</b>";
+  try { await tg(env,"sendMessage",{chat_id:row.chat_id,text,parse_mode:"HTML",...(row.invite_message_id?{reply_parameters:{message_id:row.invite_message_id,allow_sending_without_reply:true}}:{})}); }
+  catch(error) { console.log("chess result announcement failed",error?.message||String(error)); }
+}
 async function loadGame(env,id) {
   return env.DB.prepare("SELECT * FROM chess_games WHERE id=?").bind(id).first();
 }
@@ -169,6 +178,7 @@ export async function handleChessApi(request,env) {
         .bind(game.fen(),JSON.stringify(game.history()),status,winnerId,resultName,now(),id,row.fen).run();
       if(Number(updated.meta?.changes||0)!==1) return response({error:"حرکت هم‌زمان دیگری ثبت شده؛ صفحه را تازه می‌کنیم."},409);
       const fresh=await loadGame(env,id);
+      if(status==="finished") await announceChessResult(env,fresh);
       return response({game:publicGame(fresh,user.id),lastMove:{from:move.from,to:move.to,san:move.san}});
     }
     if(request.method==="POST"&&url.pathname==="/api/chess/resign") {
@@ -182,7 +192,9 @@ export async function handleChessApi(request,env) {
       const updated=await env.DB.prepare("UPDATE chess_games SET status='finished',winner_id=?,result='resigned',updated_at=? WHERE id=? AND status='active'")
         .bind(winnerId,now(),id).run();
       if(Number(updated.meta?.changes||0)!==1) return response({error:"بازی هم‌زمان به پایان رسیده است."},409);
-      return response({game:publicGame(await loadGame(env,id),user.id)});
+      const finished=await loadGame(env,id);
+      await announceChessResult(env,finished);
+      return response({game:publicGame(finished,user.id)});
     }
     return response({error:"مسیر پیدا نشد."},404);
   } catch(error) {
