@@ -2971,7 +2971,6 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
     }
     case "mute": {
       if (!u) return reply("کاربر را منشن کن یا روی پیامش ریپلای بزن. مثال: «سکوت ۳۰ دقیقه» یا «سکوت ۲ ساعت». بدون نوشتن مدت، سکوت دائمی می‌شود.");
-      if (u.is_bot) return reply("ربات را نمی‌توان سکوت کرد.");
       const durationInput=args.join(" ").trim();
       const duration=parseDuration(durationInput);
       if(duration===null) return reply("زمان نامعتبر است. نمونه‌ها: سکوت ۳۰ دقیقه، سکوت ۲ ساعت، سکوت ۷ روز.");
@@ -2984,12 +2983,11 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
         return reply(duration ? mention(u)+" به مدت "+label+" سکوت شد." : mention(u)+" برای همیشه سکوت شد.",{parse_mode:"HTML"});
       } catch(error) {
         console.log("manual mute failed",chatId,u.id,error?.message||String(error));
-        return reply("اعمال سکوت ناموفق بود. دسترسی Restrict Members ربات و ادمین‌بودن هدف را بررسی کن.");
+        return reply("اعمال سکوت ناموفق بود: "+String(error?.message||"خطای تلگرام").slice(0,180)+"\nدسترسی Restrict Members ربات و وضعیت هدف را بررسی کن.");
       }
     }
     case "ban": {
       if (!u) return reply("کاربر را منشن کن یا روی پیامش ریپلای بزن. مثال: @username بن");
-      if (u.is_bot) return reply("ربات را نمی‌توان بن کرد.");
       try {
         const member = await tg(env,"getChatMember",{chat_id:chatId,user_id:u.id});
         if (["administrator","creator"].includes(member.status)) return reply("ادمین گروه قابل بن نیست.");
