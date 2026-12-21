@@ -947,7 +947,7 @@ async function mediaSizeReport(env,chatId,replyMsg,commandMessageId=null) {
 
 const PANEL_CATEGORIES = {
   security:{title:"🛡️ محافظت و امنیت",description:"قوانین تشخیص تخلف و واکنش خودکار",items:[["🔗 ضدلینک","antilink"],["🤬 ضد فحش","antiswear"],["📨 ضداسپم","antispam"],["🎣 ضد فیشینگ","antiphishing"],["🤖 ضدربات","antibot"],["👥 ضد اتک","antiraid"],["↪️ ضد فوروارد","antiforward"],["✏️ ضد ادیت","antiedit"]]},
-  messages:{title:"💬 مدیریت پیام‌ها",description:"کنترل محتوا و رفتار پیام‌ها",items:[["🗑️ پاکسازی خودکار پیام‌ها","autodelete"],["🎉 پیام خوش‌آمدگویی","welcome"],["🧩 تأیید عضویت با کپچا","captcha"],["📡 پاکسازی فوروارد کانال","forward_cleanup"]]},
+  messages:{title:"💬 مدیریت پیام‌ها",description:"کنترل محتوا و رفتار پیام‌ها",items:[["🗑️ حذف خودکار","autodelete"],["👋 خوش‌آمدگویی","welcome"],["🔐 قفل کپچا","captcha"],["↪️ حذف فوروارد کانال","forward_cleanup"]]},
   members:{title:"👤 مدیریت اعضا",description:"رسیدگی به اعضا و سوابق مدیریتی",items:[["⚖️ سیستم اخطار","warn_policy"],["⭐ اعضای ویژه","vip_manager"],["📋 سوابق مجازات","moderation_history"],["🛡 ادمین‌های ربات","bot_admins"]]},
   join:{title:"🚪 عضویت اجباری",description:"تنظیم کانال الزامی برای اعضای گروه",items:[["📢 تنظیم عضویت اجباری","required_join"]]},
   smart:{title:"🧠 بررسی هوشمند مدیا",description:"بررسی مدیا و تنظیم نحوه برخورد",items:[["🧠 بررسی عکس و مدیا","nsfw_review"]]},
