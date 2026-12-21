@@ -4893,7 +4893,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
         await tg(env, "setWebhook", {
           url: webhookUrl,
           secret_token: env.WEBHOOK_SECRET,
-          allowed_updates: ["message", "edited_message", "channel_post", "edited_channel_post", "callback_query", "my_chat_member", "chat_member"]
+          allowed_updates: ["message", "edited_message", "channel_post", "edited_channel_post", "callback_query", "my_chat_member", "chat_member", "chat_join_request"]
         });
       } catch (error) {
         console.log("enable channel spin updates error", error?.message || String(error));
