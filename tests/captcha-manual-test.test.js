@@ -10,9 +10,16 @@ assert.match(source, /cmd\.name==="captcha" && args\[0\]==="test"/, "manual capt
 assert.match(source, /msg\.reply_to_message\?\.from \|\| \(mentionedUsername\(msg\) \? u : null\)/, "manual captcha test should resolve @username targets");
 assert.match(source, /تست کپچا @username/, "manual captcha test should explain @username usage");
 assert.match(source, /getChatMember.*target\.id/s, "manual test should validate target membership");
-assert.match(source, /challengeNewMember\(env,chatId,member\.user\|\|target,cfg,\{manualTest:true\}\)/, "manual test should mark its CAPTCHA challenge as a test");
-assert.match(source, /is_manual_test INTEGER NOT NULL DEFAULT 0/, "pending CAPTCHA rows should distinguish manual tests");
-assert.match(source, /if \(!Number\(row\.is_manual_test\|\|0\) && cfg\.welcome!==false\)/, "manual CAPTCHA completion must not send a welcome message");
+assert.match(source, /challengeManualCaptcha\(env,chatId,member\.user\|\|target,cfg\)/, "manual test should use the D1-independent CAPTCHA flow");
+const manualFlow = source.match(/async function challengeManualCaptcha\([\\s\\S]*?\\n}\\nasync function challengeNewMember/)?.[0] || "";
+assert.ok(manualFlow, "manual CAPTCHA flow should be defined separately");
+assert.doesNotMatch(manualFlow, /env\\.DB|\\baudit\\(/, "manual CAPTCHA flow must not write CAPTCHA or audit data to D1");
+assert.match(manualFlow, /telegramRequest\\(env,"sendMessage"/, "manual CAPTCHA message should bypass D1-backed auto-delete tracking");
+assert.match(source, /data\.startsWith\("mt:"\)/, "manual CAPTCHA callbacks should use their own signed callback flow");
+assert.match(source, /manualCaptchaSignature\(env,chatId,userId,answer,expires,nonce\)/, "manual CAPTCHA callbacks should be authenticated without a database token");
+assert.match(source, /until_date:signed\.expires/, "manual CAPTCHA restrictions should expire automatically if the test is abandoned");
+
+
 assert.match(source, /DELETE FROM captcha_pending WHERE chat_id=\? AND user_id=\?/, "new challenges should invalidate prior pending tokens");
 
 console.log("manual captcha test command tests passed");
