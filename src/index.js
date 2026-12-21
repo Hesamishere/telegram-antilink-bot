@@ -2976,6 +2976,18 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       if(duration===null) return reply("زمان نامعتبر است. نمونه‌ها: سکوت ۳۰ دقیقه، سکوت ۲ ساعت، سکوت ۷ روز.");
       const until=duration?Math.floor(Date.now()/1000)+duration:0;
       try {
+        let member=null;
+        try { member=await tg(env,"getChatMember",{chat_id:chatId,user_id:u.id}); }
+        catch(error) {
+          if(!/user not found|USER_NOT_PARTICIPANT|PARTICIPANT_ID_INVALID/i.test(String(error?.message||""))) throw error;
+        }
+        const notJoined=!member||["left","kicked"].includes(member.status);
+        if(notJoined) {
+          await trackModeration(env,chatId,u,"mute",true,"سکوت دستی؛ اعمال هنگام ورود",until||null);
+          const label=duration?(duration%86400===0?(duration/86400)+" روز":duration%3600===0?(duration/3600)+" ساعت":Math.ceil(duration/60)+" دقیقه"):"دائمی";
+          await audit(env,chatId,"سکوت کاربر "+u.id+" برای زمان ورود ثبت شد؛ مدت: "+label);
+          return reply("🔇 سکوت "+mention(u)+" ثبت شد و به‌محض ورود به گروه اعمال می‌شود."+(duration?" مدت: "+label:" سکوت دائمی است."),{parse_mode:"HTML"});
+        }
         await tg(env,"restrictChatMember",{chat_id:chatId,user_id:u.id,permissions:{can_send_messages:false},...(until?{until_date:until}:{})});
         await trackModeration(env,chatId,u,"mute",true,"سکوت دستی",until||null);
         const label=duration?(duration%86400===0?(duration/86400)+" روز":duration%3600===0?(duration/3600)+" ساعت":Math.ceil(duration/60)+" دقیقه"):"دائمی";
@@ -2989,8 +3001,12 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
     case "ban": {
       if (!u) return reply("کاربر را منشن کن یا روی پیامش ریپلای بزن. مثال: @username بن");
       try {
-        const member = await tg(env,"getChatMember",{chat_id:chatId,user_id:u.id});
-        if (["administrator","creator"].includes(member.status)) return reply("ادمین گروه قابل بن نیست.");
+        let member=null;
+        try { member=await tg(env,"getChatMember",{chat_id:chatId,user_id:u.id}); }
+        catch(error) {
+          if(!/user not found|USER_NOT_PARTICIPANT|PARTICIPANT_ID_INVALID/i.test(String(error?.message||""))) throw error;
+        }
+        if (["administrator","creator"].includes(member?.status)) return reply("ادمین گروه قابل بن نیست.");
         await tg(env,"banChatMember",{chat_id:chatId,user_id:u.id});
         await trackModeration(env,chatId,u,"ban",true,"بن دستی",null);
         await audit(env,chatId,"کاربر "+u.id+" بن شد.");
@@ -3009,6 +3025,17 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
     case "unmute": {
       if (!u) return reply("برای رفع سکوت، روی پیام کاربر ریپلای کن یا او را منشن کن.");
       try {
+        let member=null;
+        try { member=await tg(env,"getChatMember",{chat_id:chatId,user_id:u.id}); }
+        catch(error) {
+          if(!/user not found|USER_NOT_PARTICIPANT|PARTICIPANT_ID_INVALID/i.test(String(error?.message||""))) throw error;
+        }
+        if(!member||["left","kicked"].includes(member.status)) {
+          await trackModeration(env,chatId,u,"mute",false,"لغو سکوت پیش از ورود",null);
+          await trackModeration(env,chatId,u,"restriction",false,"لغو محدودیت پیش از ورود",null);
+          await audit(env,chatId,"سکوت در انتظار ورود کاربر "+u.id+" لغو شد.");
+          return reply("سکوت و محدودیتِ در انتظار ورودِ "+mention(u)+" لغو شد.",{parse_mode:"HTML"});
+        }
         const chat=await tg(env,"getChat",{chat_id:chatId});
         const permissions={...FULL_PERMISSIONS,...(chat?.permissions||{})};
         await tg(env,"restrictChatMember",{chat_id:chatId,user_id:u.id,permissions,use_independent_chat_permissions:true});
@@ -4243,9 +4270,24 @@ async function welcome(env,msg) {
     }
   }
   const cfg=await config(env,msg.chat.id);
-  if(cfg.welcome===false&&!cfg.captcha&&!cfg.antiraid&&!cfg.antibot) return;
   await ensureFeatureTables(env);
   const now=Math.floor(Date.now()/1000);
+  for(const member of members) {
+    if(!member?.id||member.is_bot) continue;
+    const pending=await env.DB.prepare("SELECT expires_at FROM moderation_records WHERE chat_id=? AND user_id=? AND kind='mute' AND active=1").bind(String(msg.chat.id),String(member.id)).first();
+    if(!pending) continue;
+    if(pending.expires_at&&Number(pending.expires_at)<=now) {
+      await trackModeration(env,msg.chat.id,member,"mute",false,"پایان مدت سکوت پیش از ورود",null);
+      continue;
+    }
+    try {
+      await tg(env,"restrictChatMember",{chat_id:msg.chat.id,user_id:member.id,permissions:{can_send_messages:false},...(pending.expires_at?{until_date:Number(pending.expires_at)}:{})});
+      await audit(env,msg.chat.id,"سکوت ثبت‌شده برای عضو تازه‌وارد "+member.id+" اعمال شد.");
+    } catch(error) {
+      console.log("pending mute on join failed",msg.chat.id,member.id,error?.message||String(error));
+    }
+  }
+  if(cfg.welcome===false&&!cfg.captcha&&!cfg.antiraid&&!cfg.antibot) return;
   for(const member of members) await env.DB.prepare("INSERT INTO raid_joins(chat_id,user_id,created_at) VALUES(?,?,?)").bind(String(msg.chat.id),String(member.id),now).run();
   await env.DB.prepare("DELETE FROM raid_joins WHERE created_at<?").bind(now-3600).run();
   const joins=await env.DB.prepare("SELECT COUNT(*) AS n FROM raid_joins WHERE chat_id=? AND created_at>=?").bind(String(msg.chat.id),now-60).first();
