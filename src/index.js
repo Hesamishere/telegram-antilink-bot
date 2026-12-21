@@ -4562,7 +4562,7 @@ async function notifyJoinRequest(env,request) {
   const hiddenMentions=(admins||[]).filter(item=>item.user&&!item.user.is_bot).map(item=>'<a href="tg://user?id='+item.user.id+'">&#8203;</a>').join("");
   const name=[user.first_name,user.last_name].filter(Boolean).join(" ")||"کاربر";
   const username=user.username?" · @"+escapeHtml(user.username):"";
-  const text="📩 <b>درخواست عضویت جدید</b>\n\nکاربر: <a href=\"tg://user?id="+user.id+"\">"+escapeHtml(name)+"</a>"+username+"\nشناسه: <code>"+user.id+"</code>\nزمان درخواست: <b>"+escapeHtml(formatJoinRequestTime(request.date))+"</b> (تهران)\n\n"+hiddenMentions;
+  const text="📩 <b>درخواست عضویت جدید</b>\n\n👤 <b>کاربر:</b> <a href=\"tg://user?id="+user.id+"\">"+escapeHtml(name)+"</a>\n🔗 <b>یوزرنیم:</b> "+(user.username?"@"+escapeHtml(user.username):"ندارد")+"\n\n🕒 <b>زمان درخواست:</b> "+escapeHtml(formatJoinRequestTime(request.date))+"\n\n"+hiddenMentions;
   await send(env,chat.id,text,{parse_mode:"HTML",reply_markup:{inline_keyboard:[[
     {text:"✅ تأیید عضویت",callback_data:"jr:approve:"+chat.id+":"+user.id,style:"success"},
     {text:"❌ رد درخواست",callback_data:"jr:decline:"+chat.id+":"+user.id,style:"danger"}
