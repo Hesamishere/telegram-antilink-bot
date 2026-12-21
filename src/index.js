@@ -62,10 +62,7 @@ async function tg(env, method, payload = {}) {
       ...payload,
       reply_markup:{
         ...markup,
-        inline_keyboard:markup.inline_keyboard.map(row=>row.map(button=>({
-          ...button,
-          ...(button.style ? {} : {style:"primary"})
-        })))
+        inline_keyboard:markup.inline_keyboard)
       }
     };
   }
@@ -1065,7 +1062,7 @@ function nsfwSettingsKeyboard(cfg) {
 function customVisionRulesKeyboard(rows=[]) {
   const list=(rows||[]).slice(0,12);
   const keyboard=list.map(row=>[
-    {text:(Number(row.enabled)?"🟢 ":"⚪ ")+String(row.prompt).trim().slice(0,28),callback_data:"nsfw:rule:toggle:"+row.id,style:Number(row.enabled)?"success":"primary"},
+    {text:(Number(row.enabled)?"🟢 ":"⚪ ")+String(row.prompt).trim().slice(0,28),callback_data:"nsfw:rule:toggle:"+row.id,style:Number(row.enabled)?"success":"danger"},
     {text:"🗑 حذف",callback_data:"nsfw:rule:delete:"+row.id,style:"danger"}
   ]);
   if(!list.length) keyboard.push([{text:"هنوز قانونی ثبت نشده است",callback_data:"nsfw:rules",style:"primary"}]);
