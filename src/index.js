@@ -2629,16 +2629,17 @@ async function manualCaptchaKeyboard(env,chatId,userId,challenge,timeout=300) {
 async function challengeManualCaptcha(env,chatId,user,cfg={}) {
   const challenge=createFruitCaptcha();
   const timeout=Math.max(60,Math.min(600,Number(cfg.captcha_timeout_seconds)||300));
+  const signed=await manualCaptchaKeyboard(env,chatId,user.id,challenge,timeout);
   try {
     await tg(env,"restrictChatMember",{chat_id:chatId,user_id:user.id,permissions:{can_send_messages:false}});
   } catch(error) {
     throw new Error("CAPTCHA_RESTRICT_FAILED: "+String(error?.message||error));
   }
-  const signed=await manualCaptchaKeyboard(env,chatId,user.id,challenge,timeout);
-  const replyMarkup=signed.keyboard;
   try {
-    await send(env,chatId,mention(user)+" برای تست کپچا، "+timeout+" ثانیه فرصت داری میوهٔ بالا را از بین سه گزینه انتخاب کنی.\\n\\n"+challenge.target+"\\n\\nکدام گزینه با میوهٔ بالا یکیه؟",{parse_mode:"HTML",reply_markup:replyMarkup});
+    await send(env,chatId,mention(user)+" برای تست کپچا، "+timeout+" ثانیه فرصت داری میوهٔ بالا را از بین سه گزینه انتخاب کنی.\\n\\n"+challenge.target+"\\n\\nکدام گزینه با میوهٔ بالا یکیه؟",{parse_mode:"HTML",reply_markup:signed.keyboard});
   } catch(error) {
+    try { await tg(env,"restrictChatMember",{chat_id:chatId,user_id:user.id,permissions:FULL_PERMISSIONS}); }
+    catch(restoreError) { console.log("manual CAPTCHA restore after send failure failed",restoreError?.message||String(restoreError)); }
     throw new Error("CAPTCHA_SEND_FAILED: "+String(error?.message||error));
   }
 }
