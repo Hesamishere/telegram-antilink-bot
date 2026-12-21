@@ -3053,7 +3053,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
         return reply("❌ مرحله محدودسازی عضو ناموفق بود. وضعیت ادمین ربات و دسترسی «محدودکردن اعضا» را بررسی کن.");
       }
       if(detail.startsWith("CAPTCHA_DB_CLEANUP_FAILED:")||detail.startsWith("CAPTCHA_DB_INSERT_FAILED:")) return reply("❌ مرحله ذخیره‌سازی کپچا در دیتابیس ناموفق بود. خطای دیتابیس در گزارش اجرای ربات ثبت شد.");
-      if(detail.startsWith("CAPTCHA_SEND_FAILED:")) return reply("❌ محدودسازی انجام شد، اما ارسال پیام کپچا شکست خورد. دسترسی ارسال پیام ربات در گروه را بررسی کن.");
+      if(detail.startsWith("CAPTCHA_SEND_FAILED:")) { const apiError=detail.slice("CAPTCHA_SEND_FAILED:".length).trim().slice(0,700); return reply("❌ محدودسازی انجام شد، اما تلگرام پیام کپچا را نپذیرفت.\n\nخطای دقیق تلگرام:\n"+apiError+"\n\nاین متن مشخص می‌کند مشکل از مجوز، قالب پیام یا محدودیت دیگری است."); }
       return reply("❌ اجرای کپچا در مرحله‌ای نامشخص ناموفق شد. خطای دقیق در گزارش اجرای ربات ثبت شد.");
     }
     try { await audit(env,chatId,"تست کپچا برای کاربر "+target.id+" توسط مدیر "+msg.from.id+" اجرا شد."); }
