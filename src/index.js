@@ -2727,13 +2727,13 @@ async function applyWarningPolicy(env,chatId,user,count) {
   if(count>=longAt) {
     const until=Math.floor(Date.now()/1000)+longMinutes*60;await tg(env,"restrictChatMember",{chat_id:chatId,user_id:user.id,permissions:{can_send_messages:false},until_date:until});await trackModeration(env,chatId,user,"mute",true,"سکوت خودکار به‌دلیل اخطار",until);
     await clearWarnings(env,chatId,user.id);
-    return "حد نصاب "+longAt+" اخطار؛ سکوت "+longMinutes+" دقیقه‌ای اعمال شد و شمارنده پاک شد.";
+    return "🔇 حد نصاب "+longAt+" اخطار؛ سکوت "+longMinutes+" دقیقه‌ای اعمال شد و شمارنده پاک شد.";
   }
   if(count>=muteAt) {
     const until=Math.floor(Date.now()/1000)+shortMinutes*60;await tg(env,"restrictChatMember",{chat_id:chatId,user_id:user.id,permissions:{can_send_messages:false},until_date:until});await trackModeration(env,chatId,user,"mute",true,"سکوت خودکار به‌دلیل اخطار",until);
-    return "حد نصاب "+muteAt+" اخطار؛ سکوت "+shortMinutes+" دقیقه‌ای اعمال شد.";
+    return "🔇 حد نصاب "+muteAt+" اخطار؛ سکوت "+shortMinutes+" دقیقه‌ای اعمال شد.";
   }
-  return "اخطار "+count+"/"+longAt;
+  return "⚠️ اخطار "+count+"/"+longAt;
 }
 async function warnAndDelete(env,ctx,chatId,user,reason,markup,feature=null,configuredAction=null) {
   const cfg=await config(env,chatId);
@@ -2762,7 +2762,7 @@ async function warnAndDelete(env,ctx,chatId,user,reason,markup,feature=null,conf
     return;
   }
   const count=await addWarning(env,chatId,user.id), warningAction=await applyWarningPolicy(env,chatId,user,count);
-  const sent=await send(env,chatId,mention(user)+" تخلف: "+escapeHtml(reason)+". "+escapeHtml(warningAction),{parse_mode:"HTML",...(markup?{reply_markup:markup}:{})});
+  const sent=await send(env,chatId,"⚠️ "+mention(user)+" تخلف: "+escapeHtml(reason)+". "+escapeHtml(warningAction),{parse_mode:"HTML",...(markup?{reply_markup:markup}:{})});
   await audit(env,chatId,"اخطار برای "+user.id+": "+reason+" ("+count+")");
   ctx.waitUntil((async()=>{await new Promise(resolve=>setTimeout(resolve,20000));try{await tg(env,"deleteMessage",{chat_id:chatId,message_id:sent.message_id});}catch { /* Cleanup tolerates messages that are already missing or no longer deletable. */ }})());
 }
@@ -3036,7 +3036,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
         return reply("🔇 "+(duration ? mention(u)+" به مدت "+label+" سکوت شد." : mention(u)+" برای همیشه سکوت شد."),{parse_mode:"HTML"});
       } catch(error) {
         console.log("manual mute failed",chatId,u.id,error?.message||String(error));
-        return reply("اعمال سکوت ناموفق بود: "+String(error?.message||"خطای تلگرام").slice(0,180)+"\nدسترسی Restrict Members ربات و وضعیت هدف را بررسی کن.");
+        return reply("❌ اعمال سکوت ناموفق بود: "+String(error?.message||"خطای تلگرام").slice(0,180)+"\nدسترسی Restrict Members ربات و وضعیت هدف را بررسی کن.");
       }
     }
     case "ban": {
@@ -3086,7 +3086,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
         return reply("🔊 "+mention(u)+" سکوت و محدودیت‌های اختصاصی‌اش برداشته شد.",{parse_mode:"HTML"});
       } catch(error) {
         console.log("manual unmute failed",chatId,u.id,error?.message||String(error));
-        return reply("رفع سکوت ناموفق بود. دسترسی Restrict Members ربات را بررسی کن.");
+        return reply("❌ رفع سکوت ناموفق بود. دسترسی Restrict Members ربات را بررسی کن.");
       }
     }
     case "settimer": {
@@ -3190,14 +3190,14 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       return reply(`تگ تلگرام ${mention(u)} حذف شد.`, { parse_mode: "HTML" });
     }
     case "warn": {
-      if(!u) return reply("روی پیام کاربر ریپلای کن یا او را منشن کن.");
-      if(u.is_bot) return reply("برای ربات‌ها اخطار ثبت نمی‌شود.");
+      if(!u) return reply("⚠️ روی پیام کاربر ریپلای کن یا او را منشن کن.");
+      if(u.is_bot) return reply("⚠️ برای ربات‌ها اخطار ثبت نمی‌شود.");
       try {
         const member=await tg(env,"getChatMember",{chat_id:chatId,user_id:u.id});
-        if(["administrator","creator"].includes(member.status)) return reply("به ادمین یا مالک گروه نمی‌توان اخطار داد.");
+        if(["administrator","creator"].includes(member.status)) return reply("⚠️ به ادمین یا مالک گروه نمی‌توان اخطار داد.");
       } catch(error) {
         console.log("warn target role check failed",chatId,u.id,error?.message||String(error));
-        return reply("وضعیت کاربر مشخص نشد؛ اخطار ثبت نشد.");
+        return reply("❌ وضعیت کاربر مشخص نشد؛ اخطار ثبت نشد.");
       }
       const count=await addWarning(env,chatId,u.id), action=await applyWarningPolicy(env,chatId,u,count);
       await audit(env,chatId,"اخطار دستی برای "+u.id+": "+count);
