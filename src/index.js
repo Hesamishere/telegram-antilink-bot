@@ -2671,7 +2671,7 @@ async function challengeManualCaptcha(env,chatId,user,cfg={}) {
   }
   let sent;
   try {
-    sent=await telegramRequest(env,"sendMessage",{chat_id:chatId,text:"🔐 <b>تست کپچا</b>\\n\\n"+mention(user)+" برای تکمیل آزمون، <b>"+timeout+" ثانیه</b> فرصت داری.\\n\\n🍉 <b>میوهٔ نمایش‌داده‌شده:</b>\\n"+challenge.target+"\\n\\n👇 <b>کدام گزینه با میوهٔ بالا مطابقت دارد؟</b>",parse_mode:"HTML",reply_markup:signed.keyboard});
+    sent=await telegramRequest(env,"sendMessage",{chat_id:chatId,text:"🔐 <b>تست کپچا</b>\n\n"+mention(user)+" برای تکمیل آزمون، <b>"+timeout+" ثانیه</b> فرصت داری.\n\n🍉 <b>میوهٔ نمایش‌داده‌شده:</b>\n"+challenge.target+"\n\n👇 <b>کدام گزینه با میوهٔ بالا مطابقت دارد؟</b>",parse_mode:"HTML",reply_markup:signed.keyboard});
   } catch(error) {
     try { await tg(env,"restrictChatMember",{chat_id:chatId,user_id:user.id,permissions:FULL_PERMISSIONS}); }
     catch(restoreError) { console.log("manual CAPTCHA restore after send failure failed",restoreError?.message||String(restoreError)); }
