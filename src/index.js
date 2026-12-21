@@ -4946,7 +4946,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   }
   if(update.callback_query?.message?.chat?.type==="group" || update.callback_query?.message?.chat?.type==="supergroup") {
     const q=update.callback_query;
-    const onceMatch=String(q.data||"").match(/^invite_once:(-?\\d{1,20})$/);
+    const onceMatch=String(q.data||"").match(/^invite_once:(-?\d{1,20})$/);
     if(onceMatch) {
       const targetChatId=String(q.message.chat.id);
       if(onceMatch[1]!==targetChatId || !(await isAdmin(env,targetChatId,q.from.id))) {
@@ -5001,14 +5001,14 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   // Process replies to the limited-invite prompt before other handlers.
   if(["group","supergroup"].includes(msg.chat?.type) && msg.from && !msg.from.is_bot && msg.reply_to_message?.from?.is_bot) {
     const promptText=String(msg.reply_to_message.text||"");
-    const promptMatch=promptText.match(/\\[invite-once:(-?\\d{1,20}):(\\d{1,20})\\]/);
+    const promptMatch=promptText.match(/\[invite-once:(-?\d{1,20}):(\d{1,20})\]/);
     if(promptMatch && promptMatch[1]===String(msg.chat.id) && promptMatch[2]===String(msg.from.id)) {
       if(!(await isAdmin(env,msg.chat.id,msg.from.id))) {
         await send(env,msg.chat.id,"⛔ فقط ادمین‌های گروه می‌توانند لینک دعوت بسازند.",{reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
         return;
       }
       const raw=String(msg.text||"").trim().replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d));
-      const values=raw.split(/[\\s,،|]+/u).filter(Boolean).map(Number);
+      const values=raw.split(/[\s,،|]+/u).filter(Boolean).map(Number);
       if(values.length!==2 || values.some(v=>!Number.isSafeInteger(v)) || values[0]<1 || values[0]>8760 || values[1]<1 || values[1]>99999) {
         await send(env,msg.chat.id,"مقادیر نامعتبر است. دو عدد «ساعت حداکثر_ورود» بفرست؛ مثلاً <code>12 30</code>. ساعت: ۱ تا ۸۷۶۰، حداکثر ورود: ۱ تا ۹۹۹۹۹.",{parse_mode:"HTML",reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
         return;
