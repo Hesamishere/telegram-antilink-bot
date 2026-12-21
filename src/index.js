@@ -5531,7 +5531,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
       return;
     }
   }
-  const chessCommand=String(msg.text||"").trim().match(/^(?:\\/?chess(?:@\\w+)?|شطرنج)\\s+@([A-Za-z0-9_]{5,32})$/i);
+  const chessCommand=String(msg.text||"").trim().match(/^(?:\/?chess(?:@\w+)?|شطرنج)\s+@([A-Za-z0-9_]{5,32})$/i);
   if(chessCommand) {
     try { await startChessGame(env,msg,chessCommand[1]); }
     catch(error) { await send(env,msg.chat.id,"ساخت بازی شطرنج ناموفق بود: "+escapeHtml(error?.message||"خطای نامشخص"),{reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}}); }
