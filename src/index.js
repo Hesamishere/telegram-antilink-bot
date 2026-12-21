@@ -2074,7 +2074,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       const enabling=cfg.captcha_message_gate!==true;
       if(!enabling) {
         await env.DB.batch([
-          env.DB.prepare("DELETE FROM captcha_pending WHERE chat_id=? AND is_message_check=1").bind(String(chatId)),
+          env.DB.prepare("DELETE FROM captcha_pending WHERE chat_id=? AND is_message_gate_only=1").bind(String(chatId)),
           env.DB.prepare("DELETE FROM captcha_message_verified WHERE chat_id=?").bind(String(chatId))
         ]);
       }
@@ -2630,7 +2630,7 @@ async function challengeNewMember(env,chatId,user,cfg={},options={}) {
     throw new Error("CAPTCHA_DB_INSERT_FAILED: "+String(error?.message||error));
   }
   try {
-    await send(env,chatId,mention(user)+" برای تأیید عضویت، "+timeout+" ثانیه فرصت داری میوهٔ بالا را از بین سه گزینه انتخاب کنی.\n\n"+challenge.target+"\n\nکدام گزینه با میوهٔ بالا یکیه؟",{parse_mode:"HTML",reply_markup:{inline_keyboard:[challenge.choices.map(fruit=>({text:String(fruit.emoji||"")+" "+String(fruit.label||fruit.key||"گزینه"),callback_data:"c:"+token+":"+fruit.key}))]}});
+    await send(env,chatId,mention(user)+(options.messageGateOnly?" برای فعال‌شدن امکان پیام‌دادن، ":" برای تأیید عضویت، ")+timeout+" ثانیه فرصت داری میوهٔ بالا را از بین سه گزینه انتخاب کنی.\n\n"+challenge.target+"\n\nکدام گزینه با میوهٔ بالا یکیه؟",{parse_mode:"HTML",reply_markup:{inline_keyboard:[challenge.choices.map(fruit=>({text:String(fruit.emoji||"")+" "+String(fruit.label||fruit.key||"گزینه"),callback_data:"c:"+token+":"+fruit.key}))]}});
   } catch(error) {
     try { await env.DB.prepare("DELETE FROM captcha_pending WHERE token=?").bind(token).run(); } catch {}
     throw new Error("CAPTCHA_SEND_FAILED: "+String(error?.message||error));
@@ -4843,7 +4843,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
           await env.DB.batch([
             env.DB.prepare("DELETE FROM group_users WHERE chat_id=? AND user_id=?").bind(String(chat.id),String(member.user.id)),
             env.DB.prepare("DELETE FROM captcha_message_verified WHERE chat_id=? AND user_id=?").bind(String(chat.id),String(member.user.id)),
-            env.DB.prepare("DELETE FROM captcha_pending WHERE chat_id=? AND user_id=? AND is_message_check=1").bind(String(chat.id),String(member.user.id))
+            env.DB.prepare("DELETE FROM captcha_pending WHERE chat_id=? AND user_id=? AND is_message_gate_only=1").bind(String(chat.id),String(member.user.id))
           ]);
         }
       } catch(e) { console.log("chat member sync error",e?.message||String(e)); }
