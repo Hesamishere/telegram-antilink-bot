@@ -405,10 +405,14 @@ function colorizeInlineKeyboard(payload) {
                   .trim(),
               }
             : button;
+          // Status belongs to the current-state part of the label. Ignore the
+          // action after a separator (e.g. "روشن · خاموش کن").
+          const currentLabel = label.split(/\s+[·—]\s+/u, 1)[0].trim();
           const state = /(?:^|[:_])(?:off|disable|disabled|inactive)(?:$|[:_])/i.test(callback) ||
-            /(?:غیرفعال|خاموش)(?:\s|‌|\)|\]|$)/u.test(label) ? "disabled" :
+            /(?:غیرفعال|خاموش)(?:\s|‌|\)|\]|$)/u.test(currentLabel) ? "disabled" :
             /(?:^|[:_])(?:on|enable|enabled|active)(?:$|[:_])/i.test(callback) ||
-            /(?:فعال|روشن)(?:\s|‌|\)|\]|$)/u.test(label) ? "enabled" : null;
+            /(?:فعال|روشن)(?:\s|‌|\)|\]|$)/u.test(currentLabel) ? "enabled" : null;
+          const hasExplicitStyle = ["primary", "success", "danger"].includes(button.style);
 
           let result = withBackSign;
           let iconKind = "generic";
@@ -420,19 +424,19 @@ function colorizeInlineKeyboard(payload) {
             result = transparent;
             iconKind = "back";
           } else if (isGame(button)) {
-            result = { ...withBackSign, style: "primary" };
+            result = hasExplicitStyle ? withBackSign : { ...withBackSign, style: "primary" };
             iconKind = gameKind(button) || "game";
           } else if (callback.startsWith("p:folder:") || /(?:^|:)(?:details?|settings|manage|open|info)(?:$|:)/i.test(callback)) {
-            result = { ...withBackSign, style: "primary" };
+            result = hasExplicitStyle ? withBackSign : { ...withBackSign, style: "primary" };
             iconKind = callback.startsWith("p:folder:") ? "folder" : "settings";
           } else if (state === "enabled") {
-            result = { ...withBackSign, style: "success" };
+            result = hasExplicitStyle ? withBackSign : { ...withBackSign, style: "success" };
             iconKind = "enabled";
           } else if (state === "disabled") {
-            result = { ...withBackSign, style: "danger" };
+            result = hasExplicitStyle ? withBackSign : { ...withBackSign, style: "danger" };
             iconKind = "disabled";
           } else if (destructiveCallback.test(callback) || destructiveLabel.test(label)) {
-            result = { ...withBackSign, style: "danger" };
+            result = hasExplicitStyle ? withBackSign : { ...withBackSign, style: "danger" };
             iconKind = "destructive";
           } else if (/آمار|گزارش|وضعیت/u.test(label)) {
             iconKind = "stats";
