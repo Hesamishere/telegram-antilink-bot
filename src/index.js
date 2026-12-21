@@ -14,11 +14,11 @@ import { startSumDiceGame, startSumDiceChannelGame, handleSumDiceMessage, handle
 
 function panelTileMarkup(markup) {
   if (!markup?.inline_keyboard?.length) return markup;
-  const emojiPattern=/(?:\\p{Extended_Pictographic}(?:\\uFE0F|\\uFE0E)?(?:\\u200D\\p{Extended_Pictographic}(?:\\uFE0F|\\uFE0E)?)*)|(?:\\p{Regional_Indicator}{2})|(?:[0-9#*]\\uFE0F?\\u20E3)/gu;
+  const emojiPattern=/(?:\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?)*)|(?:\p{Regional_Indicator}{2})|(?:[0-9#*]\uFE0F?\u20E3)/gu;
   const keepOneEmoji=button=>{
     if(typeof button?.text!=="string") return button;
     let kept=false;
-    const text=button.text.replace(emojiPattern,glyph=>{if(!kept){kept=true;return glyph;}return "";}).replace(/\\s{2,}/g," ").trim();
+    const text=button.text.replace(emojiPattern,glyph=>{if(!kept){kept=true;return glyph;}return "";}).replace(/\s{2,}/g," ").trim();
     return text===button.text?button:{...button,text};
   };
   const buttons=markup.inline_keyboard.flat().map(keepOneEmoji);
@@ -1848,18 +1848,18 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       if(!isSuperuser(q.from.id)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"مدیریت ادمین‌های ربات فقط برای Sudo فعال است.",show_alert:true}); return true; }
       const parts=data.split(":");
       if(parts[2]==="add") {
-        await promptInPanel(env,q,"botadmin_add","<b>افزودن ادمین ربات</b>\\n\\nشناسه عددی کاربر را بفرست یا در همین گروه روی پیام او ریپلای کن. این دسترسی رتبه ادمین تلگرام را تغییر نمی‌دهد. برای لغو /cancel بفرست.");
+        await promptInPanel(env,q,"botadmin_add","<b>افزودن ادمین ربات</b>\n\nشناسه عددی کاربر را بفرست یا در همین گروه روی پیام او ریپلای کن. این دسترسی رتبه ادمین تلگرام را تغییر نمی‌دهد. برای لغو /cancel بفرست.");
         await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
       }
       if(parts[2]==="remove") {
         const target=String(parts[3]||"");
-        if(!/^\\d{5,20}$/.test(target)||isSuperuser(target)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"شناسه نامعتبر است.",show_alert:true}); return true; }
+        if(!/^\d{5,20}$/.test(target)||isSuperuser(target)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"شناسه نامعتبر است.",show_alert:true}); return true; }
         const removed=await env.DB.prepare("DELETE FROM bot_admins WHERE user_id=?").bind(target).run();
         await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:Number(removed.meta?.changes||0)?"دسترسی ادمین ربات حذف شد.":"این کاربر ادمین ربات نبود."});
         const admins=await env.DB.prepare("SELECT user_id FROM bot_admins ORDER BY granted_at DESC,user_id ASC").all();
         const rows=(admins.results||[]).map(admin=>[{text:"👤 "+String(admin.user_id),callback_data:"p:botadmins:remove:"+String(admin.user_id),style:"danger"}]);
         rows.push([{text:"➕ افزودن ادمین ربات",callback_data:"p:botadmins:add",style:"success"}],[{text:"⬅️ بازگشت به مدیریت اعضا",callback_data:"p:folder:members"}]);
-        await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"<b>🛡 ادمین‌های ربات</b>\\n\\n"+((admins.results||[]).length?"این کاربران دسترسی مدیریتی داخلی ربات و پنل را دارند.":"هنوز ادمین رباتی ثبت نشده است."),parse_mode:"HTML",reply_markup:{inline_keyboard:rows}});
+        await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"<b>🛡 ادمین‌های ربات</b>\n\n"+((admins.results||[]).length?"این کاربران دسترسی مدیریتی داخلی ربات و پنل را دارند.":"هنوز ادمین رباتی ثبت نشده است."),parse_mode:"HTML",reply_markup:{inline_keyboard:rows}});
         return true;
       }
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
@@ -2059,7 +2059,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
         const rows=(admins.results||[]).map(admin=>[{text:"👤 "+String(admin.user_id),callback_data:"p:botadmins:remove:"+String(admin.user_id),style:"danger"}]);
         rows.push([{text:"➕ افزودن ادمین ربات",callback_data:"p:botadmins:add",style:"success"}]);
         rows.push([{text:"⬅️ بازگشت به مدیریت اعضا",callback_data:"p:folder:members"}]);
-        await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"<b>🛡 ادمین‌های ربات</b>\\n\\n"+((admins.results||[]).length?"این کاربران بدون ادمین‌شدن در تلگرام، دسترسی مدیریتی داخلی ربات و پنل را دارند. برای حذف دسترسی روی شناسه بزن.":"هنوز ادمین رباتی ثبت نشده است."),parse_mode:"HTML",reply_markup:{inline_keyboard:rows}});
+        await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"<b>🛡 ادمین‌های ربات</b>\n\n"+((admins.results||[]).length?"این کاربران بدون ادمین‌شدن در تلگرام، دسترسی مدیریتی داخلی ربات و پنل را دارند. برای حذف دسترسی روی شناسه بزن.":"هنوز ادمین رباتی ثبت نشده است."),parse_mode:"HTML",reply_markup:{inline_keyboard:rows}});
       }
       else if(target==="p:locks"){await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🔐 <b>تنظیم قفل انواع پیام</b>\nروی هر مورد بزن تا مجوز ارسال تغییر کند.",parse_mode:"HTML",reply_markup:locksKeyboard(cfg)});}
       else if(target==="ar:list"){const rows=await env.DB.prepare("SELECT id,trigger_word,response_type,enabled FROM auto_responses WHERE chat_id=? ORDER BY id DESC LIMIT 20").bind(String(chatId)).all();const keyboard=[];for(const row of rows.results||[]){const enabled=Number(row.enabled)!==0;keyboard.push([{text:String(row.trigger_word).slice(0,24)+" · "+row.response_type+(enabled?" (فعال)":" (خاموش)"),callback_data:"ar:toggle:"+row.id,style:enabled?"success":"danger"},{text:"حذف",callback_data:"ar:delete:"+row.id,style:"danger"}]);}keyboard.push([{text:"➕ افزودن پاسخ",callback_data:"ar:add"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:"+section}]);await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"💬 <b>پاسخ خودکار</b>\n\nبرای فعال/غیرفعال‌کردن روی ردیف بزن؛ برای حذف از 🗑 استفاده کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});}
@@ -2949,7 +2949,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
         }
       }
       await audit(env,chatId,"پاکسازی فهرست سکوت؛ رفع‌شده: "+cleared+"؛ ناموفق: "+failed);
-      return reply("🧹 پاکسازی فهرست سکوت انجام شد.\\n\\nرفع سکوت موفق: "+cleared+"\\nناموفق: "+failed+(failed?"\\nبرای موارد ناموفق، دسترسی ربات و وضعیت عضویت را بررسی کن.":""));
+      return reply("🧹 پاکسازی فهرست سکوت انجام شد.\n\nرفع سکوت موفق: "+cleared+"\nناموفق: "+failed+(failed?"\nبرای موارد ناموفق، دسترسی ربات و وضعیت عضویت را بررسی کن.":""));
     }
     case "mute": {
       if (!u) return reply("کاربر را منشن کن یا روی پیامش ریپلای بزن. مثال: «سکوت ۳۰ دقیقه» یا «سکوت ۲ ساعت». بدون نوشتن مدت، سکوت دائمی می‌شود.");
@@ -4692,7 +4692,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if(msg.from && !msg.from.is_bot && !msg.sender_chat && !msg.new_chat_members && !msg.left_chat_member) {
     const groupCfg=await config(env,msg.chat.id);
     const requiredChannels=requiredJoinChannels(groupCfg);
-    if(requiredChannels.length&&!(await isAdmin(env,msg.chat.id,msg.from.id))){try{const missing=[];for(const c of requiredChannels){const m=await tg(env,"getChatMember",{chat_id:c.id,user_id:msg.from.id});const joined=["member","administrator","creator"].includes(m.status)||(m.status==="restricted"&&m.is_member===true);if(!joined)missing.push(c);}if(missing.length){try{await tg(env,"deleteMessage",{chat_id:msg.chat.id,message_id:msg.message_id});}catch { /* Cleanup tolerates messages that are already missing or no longer deletable. */ }try{await tg(env,"restrictChatMember",{chat_id:msg.chat.id,user_id:msg.from.id,permissions:{can_send_messages:false}});await trackModeration(env,msg.chat.id,msg.from,"mute",true,"عدم عضویت در کانال اجباری",null);}catch(e){console.log("required join permanent mute failed",e?.message||String(e));}await send(env,msg.chat.id,"📢 برای ارسال پیام، ابتدا عضو همهٔ کانال‌های زیر شو:\\n"+missing.map(c=>"• <b>"+escapeHtml(c.title||"کانال")+"</b>").join("\\n"),{parse_mode:"HTML",reply_markup:{inline_keyboard:[...missing.filter(c=>c.link).map(c=>[{text:"عضویت در "+String(c.title||"کانال").slice(0,35),url:c.link}]),[{text:"✅ عضو شدم؛ بررسی کن",callback_data:"rj:"+msg.from.id}]]}});return;}}catch(e){console.log("required join check error",e?.message||String(e));}}
+    if(requiredChannels.length&&!(await isAdmin(env,msg.chat.id,msg.from.id))){try{const missing=[];for(const c of requiredChannels){const m=await tg(env,"getChatMember",{chat_id:c.id,user_id:msg.from.id});const joined=["member","administrator","creator"].includes(m.status)||(m.status==="restricted"&&m.is_member===true);if(!joined)missing.push(c);}if(missing.length){try{await tg(env,"deleteMessage",{chat_id:msg.chat.id,message_id:msg.message_id});}catch { /* Cleanup tolerates messages that are already missing or no longer deletable. */ }try{await tg(env,"restrictChatMember",{chat_id:msg.chat.id,user_id:msg.from.id,permissions:{can_send_messages:false}});await trackModeration(env,msg.chat.id,msg.from,"mute",true,"عدم عضویت در کانال اجباری",null);}catch(e){console.log("required join permanent mute failed",e?.message||String(e));}await send(env,msg.chat.id,"📢 برای ارسال پیام، ابتدا عضو همهٔ کانال‌های زیر شو:\n"+missing.map(c=>"• <b>"+escapeHtml(c.title||"کانال")+"</b>").join("\n"),{parse_mode:"HTML",reply_markup:{inline_keyboard:[...missing.filter(c=>c.link).map(c=>[{text:"عضویت در "+String(c.title||"کانال").slice(0,35),url:c.link}]),[{text:"✅ عضو شدم؛ بررسی کن",callback_data:"rj:"+msg.from.id}]]}});return;}}catch(e){console.log("required join check error",e?.message||String(e));}}
   }
   if(msg.from && !msg.from.is_bot && commandOf(msg.text||"",msg.entities||[])?.name!=="settimer") {
     try {
@@ -4711,9 +4711,9 @@ async function processUpdate(env,ctx,update,webhookUrl) {
         if(!isSuperuser(msg.from.id)) { await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run(); await editPanel("مدیریت ادمین‌های ربات فقط برای Sudo فعال است."); return true; }
         if(raw==="/cancel") { await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run(); await editPanel("افزودن ادمین ربات لغو شد."); return true; }
         const targetUser=await commandTarget(env,{...msg,reply_to_message:null});
-        const numeric=raw.match(/^\\d{5,20}$/)?.[0];
+        const numeric=raw.match(/^\d{5,20}$/)?.[0];
         const target=String(targetUser?.id||numeric||"");
-        if(!/^\\d{5,20}$/.test(target)||targetUser?.is_bot||isSuperuser(target)||target===String(msg.from.id)) { await editPanel("کاربر معتبر نیست. شناسه عددی ۵ تا ۲۰ رقمی بفرست یا روی پیام یک کاربر ریپلای کن. برای لغو /cancel بفرست."); return true; }
+        if(!/^\d{5,20}$/.test(target)||targetUser?.is_bot||isSuperuser(target)||target===String(msg.from.id)) { await editPanel("کاربر معتبر نیست. شناسه عددی ۵ تا ۲۰ رقمی بفرست یا روی پیام یک کاربر ریپلای کن. برای لغو /cancel بفرست."); return true; }
         await env.DB.prepare("INSERT INTO bot_admins(user_id,granted_by,granted_at) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET granted_by=excluded.granted_by,granted_at=excluded.granted_at").bind(target,String(msg.from.id),Math.floor(Date.now()/1000)).run();
         await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
         await editPanel("کاربر <code>"+target+"</code> به فهرست ادمین‌های ربات اضافه شد. رتبه ادمین تلگرام او تغییر نکرد."); return true;
@@ -4871,7 +4871,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   }
   if(msg.from && !msg.from.is_bot && msg.text) {
     const normalized=normalizeAutoTrigger(msg.text);
-    const tokens=normalized.split(new RegExp("[^\\p{L}\\p{N}_]+","u")).filter(Boolean);
+    const tokens=normalized.split(new RegExp("[^\p{L}\p{N}_]+","u")).filter(Boolean);
     const responseRows=await getAutoResponses(env,msg.chat.id);
     const matched=responseRows.find(row=>tokens.includes(normalizeAutoTrigger(row.trigger_word)));
     if(matched) {
