@@ -5030,7 +5030,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   // /start payload is not consistently preserved by the generic command parser.
   if (msg.chat?.type === "private" && msg.from?.id != null) {
     const startText = String(msg.text || "").trim();
-    const inviteStart = startText.match(/^\\/start(?:@\\w+)?\\s+(getlink_-?\\d{1,20})(?:\\s|$)/i) || startText.match(/^\\/start(?:@\\w+)?\\s+(-?\\d{5,20})(?:\\s|$)/i);
+    const inviteStart = startText.match(/^\/start(?:@\w+)?\s+(getlink_-?\d{1,20})(?:\s|$)/i) || startText.match(/^\/start(?:@\w+)?\s+(-?\d{5,20})(?:\s|$)/i);
     if (inviteStart) {
       const targetChatId = inviteStart[1].startsWith("getlink_") ? inviteStart[1].slice("getlink_".length) : inviteStart[1];
       try {
