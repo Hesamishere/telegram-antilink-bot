@@ -2653,7 +2653,7 @@ async function manualCaptchaKeyboard(env,chatId,userId,challenge,timeout=300,exp
     text:String(fruit.emoji||"")+" "+String(fruit.label||fruit.key||"گزینه"),
     callback_data:"mt:"+challenge.answer+":"+expires+":"+nonce+":"+await manualCaptchaSignature(env,chatId,userId,challenge.answer,expires,nonce,fruit.key)+":"+fruit.key
   })));
-  return {expires,keyboard:{inline_keyboard:buttons.map(button=>[button])}};
+  return {expires,keyboard:{inline_keyboard:[buttons]}};
 }
 async function challengeManualCaptcha(env,chatId,user,cfg={}) {
   const timeout=Math.max(60,Math.min(600,Number(cfg.captcha_timeout_seconds)||300));
