@@ -1865,7 +1865,11 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
     if(Number(row.is_message_check||0)===1 && cfg.captcha_message_gate===true) await env.DB.prepare("INSERT OR REPLACE INTO captcha_message_verified(chat_id,user_id,verified_at) VALUES(?,?,?)").bind(String(row.chat_id),String(row.user_id),Math.floor(Date.now()/1000)).run();
     await env.DB.prepare("DELETE FROM captcha_pending WHERE token=?").bind(token).run();
     await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"تأیید شد؛ خوش آمدی!"});
-    try { await tg(env,"deleteMessage",{chat_id:row.chat_id,message_id:q.message.message_id}); } catch { /* Cleanup tolerates messages that are already missing or no longer deletable. */ }
+    try {
+      await tg(env,"editMessageText",{chat_id:row.chat_id,message_id:q.message.message_id,
+        text:Number(row.is_manual_test||0)===1?"✅ تست کپچا با موفقیت تأیید شد.":"✅ کپچا با موفقیت تأیید شد.\n\nعضویت شما تأیید شد.",
+        reply_markup:{inline_keyboard:[]}});
+    } catch(error) { console.log("captcha success message edit failed",error?.message||String(error)); }
     if (!Number(row.is_manual_test||0) && cfg.welcome!==false) {
       const member=await tg(env,"getChatMember",{chat_id:row.chat_id,user_id:row.user_id});
       await sendWelcomeMessage(env,row.chat_id,cfg,member.user,q.message.chat.title||"");
