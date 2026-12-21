@@ -4771,6 +4771,10 @@ async function handleJoinRequestDecision(env,q) {
 }
 
 async function processUpdate(env,ctx,update,webhookUrl) {
+  // Each Worker isolate has its own in-memory emoji registry. Refresh it during
+  // update processing so D1-registered premium emoji IDs are available here.
+  try { await loadCustomEmoji(env); }
+  catch (error) { console.log("custom emoji refresh error", error?.message || String(error)); }
   try { await ensureChannelPostUpdates(env, webhookUrl); }
   catch (error) { console.log("enable channel post updates error", error?.message || String(error)); }
   await ensureFeatureTables(env);
