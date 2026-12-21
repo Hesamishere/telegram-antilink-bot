@@ -4657,7 +4657,8 @@ function privateMenuKeyboard(userId,botUsername=null){
   if(botUsername) rows.push([{text:"➕ افزودن ربات به گروه",url:"https://t.me/"+botUsername+"?startgroup=true",style:"primary"}]);
   if(isSuperuser(userId)) rows.push(
     [{text:"📢 انتشار پست",callback_data:"menu:post"},{text:"📊 آمار و مصرف",callback_data:"sudo:stats"}],
-    [{text:"🧩 ایموجی‌های بدون پرمیوم",callback_data:"sudo:emoji:missing:0"}]
+    [{text:"🧩 ایموجی‌های بدون پرمیوم",callback_data:"sudo:emoji:missing:0"}],
+    [{text:"📥 واردکردن پک RestrictedEmoji",callback_data:"sudo:emoji:importpack"}]
   );
   return {inline_keyboard:rows};
 }
