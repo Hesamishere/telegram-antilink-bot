@@ -5,8 +5,8 @@ const source = readFileSync(new URL("../src/index.js", import.meta.url), "utf8")
 
 assert.match(source, /clearmutes: \["پاکسازی_سکوت","پاکسازی_لیست_سکوت","حذف_سکوت"\]/, "mute-list cleanup aliases should be registered");
 assert.match(source, /clearbans: \["پاکسازی_بن","پاکسازی_لیست_بن","حذف_بن"\]/, "ban-list cleanup aliases should be registered");
-assert.match(source, /(?:لیست\[ _\]\+\)\?سکوت/, "Persian multi-word mute-list command should be parsed");
-assert.match(source, /(?:لیست\[ _\]\+\)\?بن/, "Persian multi-word ban-list command should be parsed");
+assert.ok(source.includes("(?:لیست[ _]+)?سکوت"), "Persian multi-word mute-list command should be parsed");
+assert.ok(source.includes("(?:لیست[ _]+)?بن"), "Persian multi-word ban-list command should be parsed");
 assert.match(source, /"clearmutes","clearbans"/, "both cleanup commands should be registered as admin commands");
 assert.match(source, /case "clearmutes":/, "mute-list cleanup handler should exist");
 assert.match(source, /case "clearbans":/, "ban-list cleanup handler should exist");
