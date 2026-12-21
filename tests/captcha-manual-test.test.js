@@ -11,10 +11,12 @@ assert.match(source, /msg\.reply_to_message\?\.from \|\| \(mentionedUsername\(ms
 assert.match(source, /تست کپچا @username/, "manual captcha test should explain @username usage");
 assert.match(source, /getChatMember.*target\.id/s, "manual test should validate target membership");
 assert.match(source, /challengeManualCaptcha\(env,chatId,member\.user\|\|target,cfg\)/, "manual test should use the D1-independent CAPTCHA flow");
-const manualFlow = source.match(/async function challengeManualCaptcha\([\\s\\S]*?\\n}\\nasync function challengeNewMember/)?.[0] || "";
+const manualStart = source.indexOf("async function challengeManualCaptcha");
+const manualEnd = source.indexOf("async function challengeNewMember", manualStart);
+const manualFlow = manualStart >= 0 && manualEnd > manualStart ? source.slice(manualStart, manualEnd) : "";
 assert.ok(manualFlow, "manual CAPTCHA flow should be defined separately");
-assert.doesNotMatch(manualFlow, /env\\.DB|\\baudit\\(/, "manual CAPTCHA flow must not write CAPTCHA or audit data to D1");
-assert.match(manualFlow, /telegramRequest\\(env,"sendMessage"/, "manual CAPTCHA message should bypass D1-backed auto-delete tracking");
+assert.doesNotMatch(manualFlow, /env\.DB|\baudit\(/, "manual CAPTCHA flow must not write CAPTCHA or audit data to D1");
+assert.match(manualFlow, /telegramRequest\(env,"sendMessage"/, "manual CAPTCHA message should bypass D1-backed auto-delete tracking");
 assert.match(source, /data\.startsWith\("mt:"\)/, "manual CAPTCHA callbacks should use their own signed callback flow");
 assert.match(source, /manualCaptchaSignature\(env,chatId,userId,answer,expires,nonce\)/, "manual CAPTCHA callbacks should be authenticated without a database token");
 assert.match(source, /until_date:signed\.expires/, "manual CAPTCHA restrictions should expire automatically if the test is abandoned");
