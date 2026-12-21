@@ -1787,7 +1787,14 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
     await advanceQuizRound(env,session,next);
     return true;
   }
-  if(data.startsWith("help:")) {\n    const page=Number(data.slice(5));\n    if(!Number.isInteger(page)||page<0||page>=HELP_SECTIONS.length) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این بخش از راهنما معتبر نیست."}); return true; }\n    await tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:helpPanelText(page),parse_mode:"HTML",reply_markup:helpPanelKeyboard(page)});\n    await tg(env,"answerCallbackQuery",{callback_query_id:q.id});\n    return true;\n  }\n  if(data.startsWith("menu:")) {
+  if(data.startsWith("help:")) {
+    const page=Number(data.slice(5));
+    if(!Number.isInteger(page)||page<0||page>=HELP_SECTIONS.length) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این بخش از راهنما معتبر نیست."}); return true; }
+    await tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:helpPanelText(page),parse_mode:"HTML",reply_markup:helpPanelKeyboard(page)});
+    await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
+    return true;
+  }
+  if(data.startsWith("menu:")) {
     const action=data.slice(5), chatId=q.message?.chat?.id;
     await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
     if(!chatId) return true;
