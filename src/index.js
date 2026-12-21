@@ -628,10 +628,10 @@ function commandOf(text = "", entities = [], hasReply = false) {
 }
 function parseQuietDuration(input) {
   const raw=String(input||"").trim().toLowerCase().replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d)).replaceAll("ي","ی").replaceAll("ك","ک");
-  const m=raw.match(/^(\d+)\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours|دقیقه|دقیقه‌ای|ساعت)?$/iu);
+  const m=raw.match(/^(\d+)\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days|روز|روزه|دقیقه|دقیقه‌ای|ساعت)?$/iu);
   if(!m) return null;
   const n=Number(m[1]), unit=(m[2]||"m").toLowerCase();
-  const seconds=n*(["h","hr","hrs","hour","hours","ساعت"].includes(unit)?3600:60);
+  const seconds=n*(["d","day","days","روز","روزه"].includes(unit)?86400:["h","hr","hrs","hour","hours","ساعت"].includes(unit)?3600:60);
   return Number.isSafeInteger(seconds)&&seconds>=60&&seconds<=7*86400?seconds:null;
 }
 function tehranTimeActionTimestamp(input,now=Math.floor(Date.now()/1000)) {
