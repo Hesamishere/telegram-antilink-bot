@@ -2097,7 +2097,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
     } else if(data.startsWith("p:captcha:timeout:") || data.startsWith("p:captcha:failure:")) {
       if(data.startsWith("p:captcha:timeout:")) {
         const value=Number(data.split(":")[3]);
-        if(![30,60,120,300].includes(value)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"زمان انتخاب‌شده معتبر نیست.",show_alert:true}); return true; }
+        if(![60,120,300,600].includes(value)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"زمان انتخاب‌شده معتبر نیست.",show_alert:true}); return true; }
         cfg.captcha_timeout_seconds=value;
       } else {
         const value=data.split(":")[3];
@@ -2106,9 +2106,10 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       }
       await saveConfig(env,chatId,cfg);
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"تنظیم کپچا ذخیره شد."});
-      const timeout=Number(cfg.captcha_timeout_seconds)||300, failure=cfg.captcha_failure_action==="ban"?"بن دائمی":"اخراج از گروه";
+      const timeout=Number(cfg.captcha_timeout_seconds)||300, failure=cfg.captcha_failure_action==="ban"?"بن دائمی":"اخراج از گروه", gate=cfg.captcha_message_gate===true;
       const timeoutOptions=[[60,"۱ دقیقه"],[120,"۲ دقیقه"],[300,"۵ دقیقه"],[600,"۱۰ دقیقه"]];
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🔐 <b>تنظیمات کپچا</b>\n\nزمان پاسخ: <b>"+timeout+" ثانیه</b>\nبرخورد در صورت تمام‌شدن زمان: <b>"+failure+"</b>\n\nزمان و نوع برخورد دلخواه را انتخاب کن:",parse_mode:"HTML",reply_markup:{inline_keyboard:[
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🔐 <b>تنظیمات کپچا</b>\\n\\nزمان پاسخ: <b>"+timeout+" ثانیه</b>\\nبرخورد در صورت تمام‌شدن زمان: <b>"+failure+"</b>\\nکپچا هنگام اولین پیام: <b>"+(gate?"روشن":"خاموش")+"</b>\\n\\nزمان، نوع برخورد و بررسی اعضا را تنظیم کن:",parse_mode:"HTML",reply_markup:{inline_keyboard:[
+        [{text:(gate?"🟢":"⚪")+" کپچا هنگام اولین پیام: "+(gate?"روشن":"خاموش"),callback_data:"p:captcha:messagegate",style:gate?"success":"danger"}],
         timeoutOptions.map(([v,label])=>({text:label+(timeout===v?" ✓":""),callback_data:"p:captcha:timeout:"+v,...(timeout===v?{style:"success"}:{})})),
         [{text:"👢 فقط اخراج از گروه"+(cfg.captcha_failure_action!=="ban"?" ✓":""),callback_data:"p:captcha:failure:kick",...(cfg.captcha_failure_action!=="ban"?{style:"success"}:{})}],
         [{text:"⛔ بن دائمی"+(cfg.captcha_failure_action==="ban"?" ✓":""),callback_data:"p:captcha:failure:ban",...(cfg.captcha_failure_action==="ban"?{style:"success"}:{})}],
