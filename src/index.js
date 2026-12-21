@@ -1003,6 +1003,7 @@ function panelKeyboard(cfg, section=null, feature=null, isSudo=false) {
       ...(feature==="nsfw_review"?[[{text:"🎚 تنظیم حساسیت و مدیا",callback_data:"p:nsfw"}]]:[]),
       ...(feature==="antispam"?[[{text:"⏱ تنظیم شدت ضداسپم",callback_data:"p:spam"}]]:[]),
       ...(feature==="welcome"?[[{text:"⚙️ تنظیمات پیام خوش‌آمد",callback_data:"p:welcome:settings"}]]:[]),
+      ...(feature==="captcha"?[[{text:"⚙️ تنظیمات کپچا",callback_data:"p:captcha:settings"}]]:[]),
       [{text:"⬅️ بازگشت به دسته",callback_data:"p:folder:"+section}]
     ]};
   }
@@ -1037,11 +1038,12 @@ function panelKeyboard(cfg, section=null, feature=null, isSudo=false) {
   return {inline_keyboard:rows};
 }
 function panelFeatureText(cfg,key) {
+  const captchaSettings=key==="captcha"?"\nزمان پاسخ: <b>"+(Number(cfg.captcha_timeout_seconds)||300)+" ثانیه</b>\nبرخورد با عدم تأیید: <b>"+(cfg.captcha_failure_action==="ban"?"بن دائمی":"اخراج از گروه")+"</b>":"";
   const title=Object.values(PANEL_CATEGORIES).flatMap(c=>c.items).find(x=>x[1]===key)?.[0]||key;
   const hasPunishment=["antilink","antiswear","antispam","antiphishing","antiforward","antibot","antiraid"].includes(key);
   const action=cfg["punish_"+key]||"warn";
   const actionLabel=PANEL_ACTIONS.find(x=>x[0]===action)?.[1]||"⚠️ ثبت اخطار";
-  return "<b>"+title+"</b> — "+(panelFeatureEnabled(cfg,key)?"🟢 روشن":"⚪ خاموش")+"\n"+(PANEL_FEATURES[key]||"")+(hasPunishment?"\nواکنش به تخلف: <b>"+actionLabel+"</b>":"");
+  return "<b>"+title+"</b> — "+(panelFeatureEnabled(cfg,key)?"🟢 روشن":"⚪ خاموش")+"\n"+(PANEL_FEATURES[key]||"")+captchaSettings+(hasPunishment?"\nواکنش به تخلف: <b>"+actionLabel+"</b>":"");
 }
 function panelPunishmentKeyboard(key,cfg) {
   const current=cfg["punish_"+key]||"warn";
@@ -2019,6 +2021,38 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:panelFeatureText(cfg,key),parse_mode:"HTML",reply_markup:panelKeyboard(cfg,section,key)});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:cfg[key]?"قابلیت فعال شد.":"قابلیت خاموش شد."});
       await audit(env,chatId,"وضعیت "+key+" از پنل به "+(cfg[key]?"فعال":"خاموش")+" تغییر کرد."); return true;
+    } else if(data==="p:captcha:settings") {
+      const timeout=Number(cfg.captcha_timeout_seconds)||300;
+      const failure=cfg.captcha_failure_action==="ban"?"ban":"kick";
+      const timeoutOptions=[[30,"۳۰ ثانیه"],[60,"۱ دقیقه"],[120,"۲ دقیقه"],[300,"۵ دقیقه"]];
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🔐 <b>تنظیمات کپچا</b>\n\nزمان پاسخ: <b>"+timeout+" ثانیه</b>\nبرخورد در صورت تمام‌شدن زمان: <b>"+(failure==="ban"?"بن دائمی":"اخراج از گروه")+"</b>\n\nزمان و نوع برخورد دلخواه را انتخاب کن:",parse_mode:"HTML",reply_markup:{inline_keyboard:[
+        timeoutOptions.map(([value,label])=>({text:label+(timeout===value?" ✓":""),callback_data:"p:captcha:timeout:"+value,...(timeout===value?{style:"success"}:{})})),
+        [{text:"👢 فقط اخراج از گروه"+(failure==="kick"?" ✓":""),callback_data:"p:captcha:failure:kick",...(failure==="kick"?{style:"success"}:{})}],
+        [{text:"⛔ بن دائمی"+(failure==="ban"?" ✓":""),callback_data:"p:captcha:failure:ban",...(failure==="ban"?{style:"success"}:{})}],
+        [{text:"⬅️ بازگشت به کپچا",callback_data:"p:feature:captcha:messages"}]
+      ]}});
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
+    } else if(data.startsWith("p:captcha:timeout:") || data.startsWith("p:captcha:failure:")) {
+      if(data.startsWith("p:captcha:timeout:")) {
+        const value=Number(data.split(":")[3]);
+        if(![30,60,120,300].includes(value)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"زمان انتخاب‌شده معتبر نیست.",show_alert:true}); return true; }
+        cfg.captcha_timeout_seconds=value;
+      } else {
+        const value=data.split(":")[3];
+        if(!["kick","ban"].includes(value)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"نوع برخورد معتبر نیست.",show_alert:true}); return true; }
+        cfg.captcha_failure_action=value;
+      }
+      await saveConfig(env,chatId,cfg);
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"تنظیم کپچا ذخیره شد."});
+      const timeout=Number(cfg.captcha_timeout_seconds)||300, failure=cfg.captcha_failure_action==="ban"?"بن دائمی":"اخراج از گروه";
+      const timeoutOptions=[[30,"۳۰ ثانیه"],[60,"۱ دقیقه"],[120,"۲ دقیقه"],[300,"۵ دقیقه"]];
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🔐 <b>تنظیمات کپچا</b>\n\nزمان پاسخ: <b>"+timeout+" ثانیه</b>\nبرخورد در صورت تمام‌شدن زمان: <b>"+failure+"</b>\n\nزمان و نوع برخورد دلخواه را انتخاب کن:",parse_mode:"HTML",reply_markup:{inline_keyboard:[
+        timeoutOptions.map(([v,label])=>({text:label+(timeout===v?" ✓":""),callback_data:"p:captcha:timeout:"+v,...(timeout===v?{style:"success"}:{})})),
+        [{text:"👢 فقط اخراج از گروه"+(cfg.captcha_failure_action!=="ban"?" ✓":""),callback_data:"p:captcha:failure:kick",...(cfg.captcha_failure_action!=="ban"?{style:"success"}:{})}],
+        [{text:"⛔ بن دائمی"+(cfg.captcha_failure_action==="ban"?" ✓":""),callback_data:"p:captcha:failure:ban",...(cfg.captcha_failure_action==="ban"?{style:"success"}:{})}],
+        [{text:"⬅️ بازگشت به کپچا",callback_data:"p:feature:captcha:messages"}]
+      ]}});
+      await audit(env,chatId,"تنظیمات کپچا تغییر کرد."); return true;
     } else if(data==="p:welcome:settings") {
       const template=String(cfg.welcome_text||DEFAULT_WELCOME);
       const media=getWelcomeMedia(cfg);
@@ -2515,14 +2549,15 @@ async function detectSpam(env,msg,cfg) {
   await env.DB.prepare("DELETE FROM spam_events WHERE created_at<?").bind(now-120).run();
   return Number(recent?.duplicates||0)>=1 || Number(recent?.n||0)>=maxMessages;
 }
-async function challengeNewMember(env,chatId,user) {
+async function challengeNewMember(env,chatId,user,cfg={}) {
   const bytes=new Uint8Array(8); crypto.getRandomValues(bytes);
   const token=[...bytes].map(x=>x.toString(16).padStart(2,"0")).join("");
   const challenge=createFruitCaptcha();
-  const expires=Math.floor(Date.now()/1000)+300;
+  const timeout=Math.max(30,Math.min(300,Number(cfg.captcha_timeout_seconds)||300));
+  const expires=Math.floor(Date.now()/1000)+timeout;
   await tg(env,"restrictChatMember",{chat_id:chatId,user_id:user.id,permissions:{can_send_messages:false}});
   await env.DB.prepare("INSERT OR REPLACE INTO captcha_pending(token,chat_id,user_id,expires_at,answer) VALUES(?,?,?,?,?)").bind(token,String(chatId),String(user.id),expires,challenge.answer).run();
-  await send(env,chatId,mention(user)+" برای تأیید عضویت، در ۵ دقیقه میوهٔ بالا را از بین سه گزینه انتخاب کن.\n\n"+challenge.target+"\n\nکدام گزینه با میوهٔ بالا یکیه؟",{parse_mode:"HTML",reply_markup:{inline_keyboard:[challenge.choices.map(fruit=>({text:fruit.emoji,callback_data:"c:"+token+":"+fruit.key}))]}});
+  await send(env,chatId,mention(user)+" برای تأیید عضویت، "+timeout+" ثانیه فرصت داری میوهٔ بالا را از بین سه گزینه انتخاب کنی.\n\n"+challenge.target+"\n\nکدام گزینه با میوهٔ بالا یکیه؟",{parse_mode:"HTML",reply_markup:{inline_keyboard:[challenge.choices.map(fruit=>({text:fruit.emoji,callback_data:"c:"+token+":"+fruit.key}))]}});
 }
 async function runScheduled(env) {
   await ensureFeatureTables(env);
@@ -2646,7 +2681,11 @@ async function runScheduled(env) {
   await env.DB.prepare("UPDATE moderation_records SET active=0,updated_at=? WHERE active=1 AND expires_at IS NOT NULL AND expires_at<=?").bind(now,now).run();
   const expired=await env.DB.prepare("SELECT token,chat_id,user_id FROM captcha_pending WHERE expires_at<=?").bind(now).all();
   for(const item of expired.results||[]) {
-    try { await tg(env,"banChatMember",{chat_id:item.chat_id,user_id:item.user_id,until_date:now+60}); await tg(env,"unbanChatMember",{chat_id:item.chat_id,user_id:item.user_id,only_if_banned:true}); } catch(error) { console.log("captcha ban cleanup failed",error?.message||String(error)); }
+    try {
+      const cfg=await config(env,item.chat_id);
+      if(cfg.captcha_failure_action==="ban") await tg(env,"banChatMember",{chat_id:item.chat_id,user_id:item.user_id});
+      else { await tg(env,"banChatMember",{chat_id:item.chat_id,user_id:item.user_id,until_date:now+60}); await tg(env,"unbanChatMember",{chat_id:item.chat_id,user_id:item.user_id,only_if_banned:true}); }
+    } catch(error) { console.log("captcha expiry action failed",error?.message||String(error)); }
     await env.DB.prepare("DELETE FROM captcha_pending WHERE token=?").bind(item.token).run();
   }}
 
@@ -4505,7 +4544,7 @@ async function welcome(env,msg) {
   for(const member of members) {
     if(member.is_bot && cfg.antibot===true) { try { await tg(env,"banChatMember",{chat_id:msg.chat.id,user_id:member.id}); await audit(env,msg.chat.id,"ربات تازه‌وارد مسدود شد: "+member.id); } catch(e) { console.log("anti-bot error",e?.message||String(e)); } continue; }
     if(member.is_bot) continue;
-    if(cfg.captcha===true||raidActive) {try{await challengeNewMember(env,msg.chat.id,member);}catch(e){console.log("captcha challenge error",e?.message||String(e));}continue;}
+    if(cfg.captcha===true||raidActive) {try{await challengeNewMember(env,msg.chat.id,member,cfg);}catch(e){console.log("captcha challenge error",e?.message||String(e));}continue;}
     if(cfg.welcome===false) continue;
     await sendWelcomeMessage(env,msg.chat.id,cfg,member,msg.chat.title||"");
   }
