@@ -4984,6 +4984,33 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if(update.callback_query&&await handleFeatureCallback(env,update,webhookUrl)) return;
   const msg = update.message;
   if (!msg) return;
+  // Handle private invite deep links before command/game handlers. Telegram's
+  // /start payload is not consistently preserved by the generic command parser.
+  if (msg.chat?.type === "private" && msg.from?.id != null) {
+    const startText = String(msg.text || "").trim();
+    const inviteStart = startText.match(/^\\/start(?:@\\w+)?\\s+(getlink_-?\\d{1,20})(?:\\s|$)/i);
+    if (inviteStart) {
+      const targetChatId = inviteStart[1].slice("getlink_".length);
+      try {
+        if (!(await isAdmin(env, targetChatId, msg.from.id))) {
+          await send(env, msg.chat.id, "⛔ فقط ادمین‌های همان گروه می‌توانند لینک دعوت خصوصی آن را دریافت کنند.");
+          return;
+        }
+        const targetCfg = await config(env, targetChatId);
+        const targetChat = await tg(env, "getChat", { chat_id: targetChatId });
+        const invite = targetChat.username
+          ? "https://t.me/" + targetChat.username
+          : await makeGroupInvite(env, targetChatId, targetCfg, false);
+        await send(env, msg.chat.id,
+          "🔗 <b>لینک دعوت " + escapeHtml(targetChat.title || "گروه") + "</b>\\n\\n<code>" + escapeHtml(invite) + "</code>",
+          { parse_mode: "HTML", reply_markup: { inline_keyboard: [[{ text: "📋 کپی کردن لینک", copy_text: { text: invite } }]] }, disable_web_page_preview: true });
+      } catch (error) {
+        console.log("private invite deep-link failed", error?.stack || error?.message || String(error));
+        await send(env, msg.chat.id, "دریافت لینک خصوصی ممکن نشد. دسترسی ربات به گروه و مجوز دعوت اعضا را بررسی کن.");
+      }
+      return;
+    }
+  }
   // Bulk deletion must run before game/echo handlers, which may consume ordinary group messages.
   if (["group", "supergroup"].includes(msg.chat?.type)) {
     const earlyCommand = commandOf(msg.text || "", msg.entities || [], !!msg.reply_to_message);
