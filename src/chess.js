@@ -181,7 +181,7 @@ export async function handleChessApi(request,env) {
       let row=await loadGame(env,id);
       if(!row) return response({error:"بازی پیدا نشد."},404);
       if(![String(row.white_id),String(row.black_id)].includes(String(user.id))) return response({error:"این بازی فقط برای دو بازیکن دعوت‌شده قابل دسترسی است."},403);
-      if(row.status==="pending") return response({error:"بازیکن سیاه هنوز دعوت را نپذیرفته است."},409);
+      if(row.status==="pending") return response({error:"بازیکن دعوت‌شده هنوز دعوت را نپذیرفته است."},409);
       if(row.status==="active"&&row.turn_started_at) {
         const turn=(new Chess(row.fen)).turn();
         const remaining=Number(turn==="w"?row.clock_white_ms:row.clock_black_ms)-Math.max(0,Date.now()-Number(row.turn_started_at));
