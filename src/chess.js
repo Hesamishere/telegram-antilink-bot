@@ -1,0 +1,185 @@
+import { Chess } from "chess.js";
+import { telegramRequest } from "./telegram.js";
+
+const tg = telegramRequest;
+const ALLOWED_ORIGIN = "https://hesamishere.github.io";
+const now = () => Math.floor(Date.now() / 1000);
+const esc = value => String(value ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
+
+function b64url(value) {
+  const bytes = new TextEncoder().encode(value);
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replaceAll("+","-").replaceAll("/","_").replace(/=+$/g,"");
+}
+async function ensureTable(env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS chess_games (
+    id TEXT PRIMARY KEY, chat_id TEXT NOT NULL,
+    white_id TEXT NOT NULL, white_name TEXT NOT NULL,
+    black_id TEXT NOT NULL, black_name TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending', fen TEXT NOT NULL,
+    moves_json TEXT NOT NULL DEFAULT '[]', winner_id TEXT,
+    result TEXT, invite_message_id INTEGER,
+    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+  )`).run();
+}
+function corsHeaders() {
+  return {
+    "content-type":"application/json; charset=utf-8",
+    "access-control-allow-origin":ALLOWED_ORIGIN,
+    "access-control-allow-methods":"GET, POST, OPTIONS",
+    "access-control-allow-headers":"content-type, X-Telegram-Init-Data",
+    "vary":"Origin"
+  };
+}
+function response(data,status=200) {
+  return new Response(JSON.stringify(data),{status,headers:corsHeaders()});
+}
+function safeEqual(a,b) {
+  a=String(a);b=String(b);
+  let diff=a.length^b.length;
+  for(let i=0;i<Math.max(a.length,b.length);i++) diff|=(a.charCodeAt(i)||0)^(b.charCodeAt(i)||0);
+  return diff===0;
+}
+async function verifyInitData(initData,token) {
+  if(!initData||!token) throw new Error("بازی را از داخل تلگرام باز کن.");
+  const params=new URLSearchParams(initData),hash=params.get("hash");
+  const authDate=Number(params.get("auth_date")||0),time=now();
+  if(!hash||!authDate||authDate>time+60||time-authDate>86400) throw new Error("اطلاعات ورود تلگرام نامعتبر یا منقضی شده است.");
+  const check=[...params.entries()].filter(([key])=>key!=="hash").sort(([a],[b])=>a<b?-1:a>b?1:0).map(([key,value])=>key+"="+value).join("\n");
+  const enc=new TextEncoder();
+  const webKey=await crypto.subtle.importKey("raw",enc.encode("WebAppData"),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+  const secret=await crypto.subtle.sign("HMAC",webKey,enc.encode(token));
+  const signKey=await crypto.subtle.importKey("raw",secret,{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+  const digest=await crypto.subtle.sign("HMAC",signKey,enc.encode(check));
+  const actual=[...new Uint8Array(digest)].map(byte=>byte.toString(16).padStart(2,"0")).join("");
+  if(!safeEqual(actual,hash)) throw new Error("اعتبار ورود تلگرام تأیید نشد.");
+  const raw=params.get("user");
+  if(!raw) throw new Error("اطلاعات کاربر تلگرام وجود ندارد.");
+  return JSON.parse(raw);
+}
+async function loadGame(env,id) {
+  return env.DB.prepare("SELECT * FROM chess_games WHERE id=?").bind(id).first();
+}
+function publicGame(row,userId) {
+  const color=String(userId)===String(row.white_id)?"w":"b";
+  return {
+    id:row.id,status:row.status,fen:row.fen,moves:JSON.parse(row.moves_json||"[]"),
+    white:{id:row.white_id,name:row.white_name},black:{id:row.black_id,name:row.black_name},
+    color,winnerId:row.winner_id||null,result:row.result||null,
+    turn:row.status==="active"?(new Chess(row.fen)).turn():null,
+    updatedAt:Number(row.updated_at||0)
+  };
+}
+export async function startChessGame(env,msg,username) {
+  await ensureTable(env);
+  if(!msg.from?.id||!["group","supergroup"].includes(msg.chat?.type)) throw new Error("شطرنج را داخل گروه اجرا کن.");
+  const normalized=String(username||"").replace(/^@/,"").toLowerCase();
+  if(!/^[a-z0-9_]{5,32}$/.test(normalized)) throw new Error("شناسه حریف معتبر نیست؛ نمونه: /chess @username");
+  const target=await env.DB.prepare(
+    "SELECT user_id,username,first_name,last_name FROM group_users WHERE chat_id=? AND lower(username)=? ORDER BY updated_at DESC LIMIT 1"
+  ).bind(String(msg.chat.id),normalized).first();
+  if(!target?.user_id) throw new Error("این کاربر هنوز در گروه شناسایی نشده است؛ باید حداقل یک پیام در گروه فرستاده باشد.");
+  if(String(target.user_id)===String(msg.from.id)) throw new Error("نمی‌توانی با خودت بازی کنی.");
+  const targetMember=await tg(env,"getChatMember",{chat_id:msg.chat.id,user_id:target.user_id}).catch(()=>null);
+  if(!targetMember||["left","kicked"].includes(targetMember.status)) throw new Error("این کاربر دیگر عضو گروه نیست.");
+  const id=crypto.randomUUID().replaceAll("-","");
+  const whiteName=[msg.from.first_name,msg.from.last_name].filter(Boolean).join(" ")||"سفید";
+  const blackName=[target.first_name,target.last_name].filter(Boolean).join(" ")||("@"+normalized);
+  const stamp=now(),initial=new Chess();
+  await env.DB.prepare("INSERT INTO chess_games(id,chat_id,white_id,white_name,black_id,black_name,status,fen,moves_json,created_at,updated_at) VALUES(?,?,?,?,?,?,'pending',?,'[]',?,?)")
+    .bind(id,String(msg.chat.id),String(msg.from.id),whiteName,String(target.user_id),blackName,initial.fen(),stamp,stamp).run();
+  const sent=await tg(env,"sendMessage",{
+    chat_id:msg.chat.id,
+    text:"♟️ <b>دعوت به بازی شطرنج</b>\n\n⚪ سفید: "+esc(whiteName)+"\n⚫ سیاه: <a href=\"tg://user?id="+esc(target.user_id)+"\">"+esc(blackName)+"</a>\n\nبازیکن سیاه برای پذیرفتن دعوت روی دکمه زیر بزند.",
+    parse_mode:"HTML",
+    reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true},
+    reply_markup:{inline_keyboard:[[{text:"♟️ پذیرش و شروع بازی",callback_data:"chess:accept:"+id}]]}
+  });
+  await env.DB.prepare("UPDATE chess_games SET invite_message_id=? WHERE id=?").bind(sent.message_id,id).run();
+  return {id};
+}
+export async function handleChessCallback(env,update,apiOrigin) {
+  const q=update?.callback_query;
+  const match=String(q?.data||"").match(/^chess:accept:([a-f0-9]{32})$/i);
+  if(!match) return false;
+  await ensureTable(env);
+  const id=match[1].toLowerCase(),row=await loadGame(env,id);
+  if(!row||row.status!=="pending") {
+    await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این دعوت دیگر فعال نیست.",show_alert:true});
+    return true;
+  }
+  if(String(q.from?.id)!==String(row.black_id)) {
+    await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط بازیکن سیاه می‌تواند دعوت را بپذیرد.",show_alert:true});
+    return true;
+  }
+  const claimed=await env.DB.prepare("UPDATE chess_games SET status='active',updated_at=? WHERE id=? AND status='pending' AND black_id=?")
+    .bind(now(),id,String(q.from.id)).run();
+  if(Number(claimed.meta?.changes||0)!==1) {
+    await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این دعوت قبلاً پذیرفته شده است.",show_alert:true});
+    return true;
+  }
+  const me=await tg(env,"getMe");
+  const payload=b64url(JSON.stringify({s:id,a:apiOrigin,m:"chess"}));
+  const link="https://t.me/"+me.username+"?startapp="+payload;
+  const text="♟️ <b>بازی شطرنج شروع شد!</b>\n\n⚪ سفید: <b>"+esc(row.white_name)+"</b>\n⚫ سیاه: <b>"+esc(row.black_name)+"</b>\n\nفقط همین دو بازیکن می‌توانند حرکت کنند. هر دو از دکمه زیر وارد صفحه مشترک بازی شوید.";
+  await tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text,parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"♟️ ورود به صفحه شطرنج",url:link}]]}});
+  await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"دعوت پذیرفته شد؛ بازی شروع شد."});
+  return true;
+}
+export async function handleChessApi(request,env) {
+  const url=new URL(request.url);
+  if(request.method==="OPTIONS") return new Response(null,{status:204,headers:corsHeaders()});
+  try {
+    await ensureTable(env);
+    const user=await verifyInitData(request.headers.get("X-Telegram-Init-Data")||"",env.BOT_TOKEN);
+    if(request.method==="GET"&&url.pathname==="/api/chess/session") {
+      const id=(url.searchParams.get("id")||"").replace(/[^a-f0-9]/gi,"").slice(0,40);
+      if(!id) return response({error:"شناسه بازی نامعتبر است."},400);
+      const row=await loadGame(env,id);
+      if(!row) return response({error:"بازی پیدا نشد."},404);
+      if(![String(row.white_id),String(row.black_id)].includes(String(user.id))) return response({error:"این بازی فقط برای دو بازیکن دعوت‌شده قابل دسترسی است."},403);
+      if(row.status==="pending") return response({error:"بازیکن سیاه هنوز دعوت را نپذیرفته است."},409);
+      return response({game:publicGame(row,user.id)});
+    }
+    if(request.method==="POST"&&url.pathname==="/api/chess/move") {
+      const body=await request.json(),id=String(body.id||"").replace(/[^a-f0-9]/gi,"").slice(0,40);
+      const row=await loadGame(env,id);
+      if(!row) return response({error:"بازی پیدا نشد."},404);
+      if(row.status!=="active") return response({error:"این بازی فعال نیست."},409);
+      const color=String(user.id)===String(row.white_id)?"w":String(user.id)===String(row.black_id)?"b":null;
+      if(!color) return response({error:"فقط دو بازیکن دعوت‌شده اجازه حرکت دارند."},403);
+      const game=new Chess(row.fen);
+      if(game.turn()!==color) return response({error:"هنوز نوبت تو نیست."},409);
+      const from=String(body.from||""),to=String(body.to||""),promotion=String(body.promotion||"q").toLowerCase();
+      if(!/^[a-h][1-8]$/.test(from)||!/^[a-h][1-8]$/.test(to)||!["q","r","b","n"].includes(promotion)) return response({error:"حرکت نامعتبر است."},400);
+      let move;
+      try { move=game.move({from,to,promotion}); } catch { move=null; }
+      if(!move) return response({error:"این حرکت طبق قوانین شطرنج مجاز نیست."},400);
+      let status="active",winnerId=null,resultName=null;
+      if(game.isCheckmate()) { status="finished";winnerId=String(user.id);resultName="checkmate"; }
+      else if(game.isDraw()) { status="finished";resultName=game.isStalemate()?"stalemate":"draw"; }
+      const updated=await env.DB.prepare("UPDATE chess_games SET fen=?,moves_json=?,status=?,winner_id=?,result=?,updated_at=? WHERE id=? AND status='active' AND fen=?")
+        .bind(game.fen(),JSON.stringify(game.history()),status,winnerId,resultName,now(),id,row.fen).run();
+      if(Number(updated.meta?.changes||0)!==1) return response({error:"حرکت هم‌زمان دیگری ثبت شده؛ صفحه را تازه می‌کنیم."},409);
+      const fresh=await loadGame(env,id);
+      return response({game:publicGame(fresh,user.id),lastMove:{from:move.from,to:move.to,san:move.san}});
+    }
+    if(request.method==="POST"&&url.pathname==="/api/chess/resign") {
+      const body=await request.json(),id=String(body.id||"").replace(/[^a-f0-9]/gi,"").slice(0,40);
+      const row=await loadGame(env,id);
+      if(!row) return response({error:"بازی پیدا نشد."},404);
+      if(row.status!=="active") return response({error:"این بازی فعال نیست."},409);
+      const isWhite=String(user.id)===String(row.white_id),isBlack=String(user.id)===String(row.black_id);
+      if(!isWhite&&!isBlack) return response({error:"فقط دو بازیکن می‌توانند بازی را تمام کنند."},403);
+      const winnerId=isWhite?String(row.black_id):String(row.white_id);
+      const updated=await env.DB.prepare("UPDATE chess_games SET status='finished',winner_id=?,result='resigned',updated_at=? WHERE id=? AND status='active'")
+        .bind(winnerId,now(),id).run();
+      if(Number(updated.meta?.changes||0)!==1) return response({error:"بازی هم‌زمان به پایان رسیده است."},409);
+      return response({game:publicGame(await loadGame(env,id),user.id)});
+    }
+    return response({error:"مسیر پیدا نشد."},404);
+  } catch(error) {
+    return response({error:String(error?.message||"خطای سرور").slice(0,220)},400);
+  }
+}
