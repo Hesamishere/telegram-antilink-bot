@@ -12,3 +12,7 @@ assert.match(source, /challengeNewMember\(env,chatId,member\.user\|\|target,cfg\
 assert.match(source, /DELETE FROM captcha_pending WHERE chat_id=\? AND user_id=\?/, "new challenges should invalidate prior pending tokens");
 
 console.log("manual captcha test command tests passed");
+
+assert.match(source, /msg\.chat\.type!=="supergroup"/, "manual CAPTCHA tests should reject basic groups that Telegram cannot restrict");
+assert.match(source, /getChatMember.*bot\.id/s, "manual CAPTCHA tests should verify the bot's own membership");
+assert.match(source, /botMember\.can_restrict_members!==true/, "manual CAPTCHA tests should require restrict-members permission");
