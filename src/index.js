@@ -1860,7 +1860,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
     if(signature!==expected) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این تأییدیه معتبر نیست.",show_alert:true}); return true; }
     if(choice!==answer) {
       const next=createFruitCaptcha();
-      const signed=await manualCaptchaKeyboard(env,chatId,userId,next);
+      const signed=await manualCaptchaKeyboard(env,chatId,userId,next,Math.max(1,expires-Math.floor(Date.now()/1000)),expires);
       const nextMarkup=signed.keyboard;
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"❌ پاسخ درست نبود؛ دوباره امتحان کن.\n\n"+next.target+"\n\nکدام گزینه با میوهٔ بالا یکیه؟",reply_markup:nextMarkup});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این میوه نبود؛ یک سؤال تازه برات گذاشتم.",show_alert:true});
@@ -2616,8 +2616,8 @@ async function manualCaptchaSignature(env,chatId,userId,answer,expires,nonce) {
   const digest=new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(payload)));
   return [...digest.slice(0,8)].map(byte=>byte.toString(16).padStart(2,"0")).join("");
 }
-async function manualCaptchaKeyboard(env,chatId,userId,challenge,timeout=300) {
-  const expires=Math.floor(Date.now()/1000)+timeout;
+async function manualCaptchaKeyboard(env,chatId,userId,challenge,timeout=300,expiresAt=null) {
+  const expires=expiresAt||Math.floor(Date.now()/1000)+timeout;
   const bytes=new Uint8Array(4); crypto.getRandomValues(bytes);
   const nonce=[...bytes].map(byte=>byte.toString(16).padStart(2,"0")).join("");
   const signature=await manualCaptchaSignature(env,chatId,userId,challenge.answer,expires,nonce);
@@ -2631,7 +2631,7 @@ async function challengeManualCaptcha(env,chatId,user,cfg={}) {
   const timeout=Math.max(60,Math.min(600,Number(cfg.captcha_timeout_seconds)||300));
   const signed=await manualCaptchaKeyboard(env,chatId,user.id,challenge,timeout);
   try {
-    await tg(env,"restrictChatMember",{chat_id:chatId,user_id:user.id,permissions:{can_send_messages:false}});
+    await tg(env,"restrictChatMember",{chat_id:chatId,user_id:user.id,permissions:{can_send_messages:false},until_date:signed.expires});
   } catch(error) {
     throw new Error("CAPTCHA_RESTRICT_FAILED: "+String(error?.message||error));
   }
