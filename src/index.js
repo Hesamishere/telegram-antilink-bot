@@ -572,7 +572,7 @@ function commandOf(text = "", entities = [], hasReply = false) {
     const args = (setTimer[1] || "").trim();
     return { name: "settimer", args, token: "set timer" };
   }
-  const clearMutes = fallback.match(/^(?:[/.])?(?:حذف|پاکسازی)[ _]+سکوت(?:@\w+)?$/u);
+  const captchaTest = fallback.match(/^(?:[/.])?(?:تست|آزمایش|ازمایش)[ _]+کپچا(?:@\\w+)?$/u);\n  if (captchaTest && hasReply) return { name: "captcha", args: "test", token: "تست_کپچا", targetRequired: true };\n  const clearMutes = fallback.match(/^(?:[/.])?(?:حذف|پاکسازی)[ _]+سکوت(?:@\w+)?$/u);
   if (clearMutes) return { name: "clearmutes", args: "", token: "حذف_سکوت" };
   const cancelGame = fallback.match(/^(?:[/.])?لغو[ _]+بازی(?:@\w+)?$/u);
   if (cancelGame) return { name: "cancelgame", args: "", token: "لغو_بازی" };
@@ -594,7 +594,7 @@ function commandOf(text = "", entities = [], hasReply = false) {
     "vip", "unvip", "tag", "untag", "setbotadmin", "unsetbotadmin", "report",
     "settimer", "setwelcome", "setchannel", "setjoin", "antilink", "antiswear",
     "welcome", "dump", "groupinfo", "dice", "sumdice", "quiz", "word", "nsfw", "setlog",
-    "setwelcomephoto", "setwelcomemedia", "allowdomain", "removedomain", "setrules", "schedule", "purge",
+    "setwelcomephoto", "setwelcomemedia", "allowdomain", "removedomain", "setrules", "schedule", "purge", "captcha",
   ]);
   const unprefixedPurgeCount = name === "purge" && /^[0-9۰-۹٠-٩]+$/u.test(args);
   if (args && !argumentCommands.has(name)) return null;
@@ -2554,6 +2554,7 @@ async function challengeNewMember(env,chatId,user,cfg={}) {
   const token=[...bytes].map(x=>x.toString(16).padStart(2,"0")).join("");
   const challenge=createFruitCaptcha();
   const timeout=Math.max(60,Math.min(600,Number(cfg.captcha_timeout_seconds)||300));
+  await env.DB.prepare("DELETE FROM captcha_pending WHERE chat_id=? AND user_id=?").bind(String(chatId),String(user.id)).run();
   const expires=Math.floor(Date.now()/1000)+timeout;
   await tg(env,"restrictChatMember",{chat_id:chatId,user_id:user.id,permissions:{can_send_messages:false}});
   await env.DB.prepare("INSERT OR REPLACE INTO captcha_pending(token,chat_id,user_id,expires_at,answer) VALUES(?,?,?,?,?)").bind(token,String(chatId),String(user.id),expires,challenge.answer).run();
@@ -3001,6 +3002,25 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
   ]);
   if (adminCommands.has(cmd.name) && !(await requireAdmin(env, msg))) return;
 
+  if(cmd.name==="captcha" && args[0]==="test") {
+    if(!["group","supergroup"].includes(msg.chat.type)) return reply("این دستور فقط داخل گروه قابل استفاده است.");
+    const target=msg.reply_to_message?.from;
+    if(!target||target.is_bot||msg.reply_to_message?.sender_chat) return reply("برای اجرای تست، روی پیام یک عضو واقعی ریپلای کن.");
+    if(String(target.id)===String(msg.from?.id)) return reply("برای تست کپچا باید روی پیام یکی از اعضای دیگر ریپلای کنی.");
+    let member;
+    try { member=await tg(env,"getChatMember",{chat_id:chatId,user_id:target.id}); }
+    catch { return reply("وضعیت عضویت این کاربر قابل بررسی نیست."); }
+    if(["left","kicked"].includes(member.status)) return reply("این کاربر در حال حاضر عضو گروه نیست.");
+    if(["administrator","creator"].includes(member.status)) return reply("برای امنیت گروه، نمی‌توان روی مدیران کپچا اجرا کرد.");
+    try {
+      await challengeNewMember(env,chatId,member.user||target,cfg);
+      await audit(env,chatId,"تست کپچا برای کاربر "+target.id+" توسط مدیر "+msg.from.id+" اجرا شد.");
+      return reply("🔐 تست کپچا برای "+mention(member.user||target)+" ارسال شد. تنظیمات زمان پاسخ و برخورد همین گروه اعمال شده‌اند.",{parse_mode:"HTML"});
+    } catch(error) {
+      console.log("manual captcha test failed",error?.message||String(error));
+      return reply("اجرای تست کپچا ناموفق بود؛ دسترسی محدودکردن اعضا و ارسال پیام ربات را بررسی کن.");
+    }
+  }
   switch (cmd.name) {
     case "setbotadmin":
     case "unsetbotadmin": {
