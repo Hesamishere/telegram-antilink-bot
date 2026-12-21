@@ -4958,13 +4958,15 @@ async function processUpdate(env,ctx,update,webhookUrl) {
       const editWizard=async(hours,limit)=>{
         const hourLabel=hours?({1:"۱ ساعت",6:"۶ ساعت",12:"۱۲ ساعت",24:"۲۴ ساعت",72:"۳ روز",168:"۷ روز",720:"۳۰ روز",8760:"۳۶۵ روز"}[hours]||hours+" ساعت"):"انتخاب نشده";
         const limitLabel=limit?String(limit).replace(/\d/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Number(d)]):"انتخاب نشده";
+        const hourButton=(label,value)=>({text:label,callback_data:"invite_cfg:h:"+targetChatId+":"+ownerId+":"+value,...(hours===value?{style:"primary"}:{})});
+        const limitButton=(label,value)=>({text:label,callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":"+value,...(limit===value?{style:"primary"}:{})});
         const rows=[
           [{text:"⏱ اعتبار لینک",callback_data:"invite_cfg:noop:"+targetChatId+":"+ownerId}],
-          [{text:"۱ ساعت",callback_data:"invite_cfg:h:"+targetChatId+":"+ownerId+":1"},{text:"۶ ساعت",callback_data:"invite_cfg:h:"+targetChatId+":"+ownerId+":6"},{text:"۱۲ ساعت",callback_data:"invite_cfg:h:"+targetChatId+":"+ownerId+":12"},{text:"۲۴ ساعت",callback_data:"invite_cfg:h:"+targetChatId+":"+ownerId+":24"}],
-          [{text:"۳ روز",callback_data:"invite_cfg:h:"+targetChatId+":"+ownerId+":72"},{text:"۷ روز",callback_data:"invite_cfg:h:"+targetChatId+":"+ownerId+":168"},{text:"۳۰ روز",callback_data:"invite_cfg:h:"+targetChatId+":"+ownerId+":720"},{text:"۳۶۵ روز",callback_data:"invite_cfg:h:"+targetChatId+":"+ownerId+":8760"}],
+          [hourButton("۱ ساعت",1),hourButton("۶ ساعت",6),hourButton("۱۲ ساعت",12),hourButton("۲۴ ساعت",24)],
+          [hourButton("۳ روز",72),hourButton("۷ روز",168),hourButton("۳۰ روز",720),hourButton("۳۶۵ روز",8760)],
           [{text:"👥 حداکثر ورود",callback_data:"invite_cfg:noop:"+targetChatId+":"+ownerId}],
-          [{text:"۱",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":1"},{text:"۵",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":5"},{text:"۱۰",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":10"},{text:"۳۰",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":30"},{text:"۵۰",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":50"}],
-          [{text:"۱۰۰",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":100"},{text:"۵۰۰",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":500"},{text:"۱۰۰۰",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":1000"},{text:"۹۹۹۹۹",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":99999"}]
+          [limitButton("۱",1),limitButton("۵",5),limitButton("۱۰",10),limitButton("۳۰",30),limitButton("۵۰",50)],
+          [limitButton("۱۰۰",100),limitButton("۵۰۰",500),limitButton("۱۰۰۰",1000),limitButton("۹۹۹۹۹",99999)]
         ];
         if(hours&&limit) rows.push([{text:"✅ ساخت لینک با این تنظیمات",callback_data:"invite_cfg:make:"+targetChatId+":"+ownerId+":"+hours+":"+limit}]);
         rows.push([{text:"✖️ انصراف",callback_data:"invite_cfg:cancel:"+targetChatId+":"+ownerId}]);
