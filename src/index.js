@@ -1952,12 +1952,15 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="p:warnpolicy") {
       const ma=Number(cfg.warnMuteAt||3),mm=Number(cfg.warnMuteMinutes||10),la=Number(cfg.warnLongAt||5),lm=Number(cfg.warnLongMinutes||60);
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"⚖️ <b>سیاست اخطار گروه</b>\n\nاخطار اول تا "+(ma-1)+": فقط ثبت اخطار\nاز اخطار "+ma+": سکوت "+mm+" دقیقه\nاز اخطار "+la+": سکوت "+lm+" دقیقه و پاک‌شدن شمارنده\n\nیکی از الگوهای آماده را انتخاب کن یا برای مقدار دلخواه از /warnsettings استفاده کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:[
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"⚖️ <b>سیاست اخطار گروه</b>\n\nاخطار اول تا "+(ma-1)+": فقط ثبت اخطار\nاز اخطار "+ma+": سکوت "+mm+" دقیقه\nاز اخطار "+la+": سکوت "+lm+" دقیقه و پاک‌شدن شمارنده\n\nیکی از الگوهای آماده را انتخاب کن یا تنظیم دلخواه را از دکمهٔ پایین وارد کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:[
         [{text:"متعادل · ۳ اخطار / ۱۰ دقیقه / ۵ اخطار / ۱ ساعت"+(Number(cfg.warnMuteAt||3)===3&&Number(cfg.warnMuteMinutes||10)===10&&Number(cfg.warnLongAt||5)===5&&Number(cfg.warnLongMinutes||60)===60?" (فعلی)":""),callback_data:"p:warnset:3:10:5:60",...(Number(cfg.warnMuteAt||3)===3&&Number(cfg.warnMuteMinutes||10)===10&&Number(cfg.warnLongAt||5)===5&&Number(cfg.warnLongMinutes||60)===60?{style:"success"}:{})}],
         [{text:"سخت‌گیرانه · ۲ اخطار / ۵ دقیقه / ۴ اخطار / ۳۰ دقیقه"+(Number(cfg.warnMuteAt||3)===2&&Number(cfg.warnMuteMinutes||10)===5&&Number(cfg.warnLongAt||5)===4&&Number(cfg.warnLongMinutes||60)===30?" (فعلی)":""),callback_data:"p:warnset:2:5:4:30",...(Number(cfg.warnMuteAt||3)===2&&Number(cfg.warnMuteMinutes||10)===5&&Number(cfg.warnLongAt||5)===4&&Number(cfg.warnLongMinutes||60)===30?{style:"success"}:{})}],
         [{text:"ملایم · ۴ اخطار / ۱۵ دقیقه / ۶ اخطار / ۲ ساعت"+(Number(cfg.warnMuteAt||3)===4&&Number(cfg.warnMuteMinutes||10)===15&&Number(cfg.warnLongAt||5)===6&&Number(cfg.warnLongMinutes||60)===120?" (فعلی)":""),callback_data:"p:warnset:4:15:6:120",...(Number(cfg.warnMuteAt||3)===4&&Number(cfg.warnMuteMinutes||10)===15&&Number(cfg.warnLongAt||5)===6&&Number(cfg.warnLongMinutes||60)===120?{style:"success"}:{})}],
-        [{text:"⬅️ بازگشت",callback_data:"p:folder:members"}]
+        [{text:"🛠 تنظیم دلخواه",callback_data:"p:warncustom"}],\n        [{text:"⬅️ بازگشت",callback_data:"p:folder:members"}]
       ]}});
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
+    } else if(data==="p:warncustom") {
+      await promptInPanel(env,q,"warn_policy_custom","🛠 <b>تنظیم دلخواه سیاست اخطار</b>\n\nچهار عدد را به همین ترتیب در پاسخ این پیام بفرست:\n<code>تعداد اخطار اول | دقیقه سکوت اول | تعداد اخطار دوم | دقیقه سکوت دوم</code>\n\nمثال: <code>3 10 5 60</code>\n\nقانون دوم باید تعداد اخطار بیشتری از قانون اول داشته باشد.\nبرای لغو، <code>/cancel</code> بفرست.");
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data.startsWith("p:warnset:")) {
       const v=data.split(":").slice(2).map(Number);
@@ -4780,6 +4783,27 @@ async function processUpdate(env,ctx,update,webhookUrl) {
         if(result.error) { await editPanel(result.error); return true; }
         await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
         await editPanel((action==="lock"?"گروه قفل شد.":"قفل گروه باز شد.")+" اقدام بعدی در <b>"+escapeHtml(result.label)+"</b> به وقت ایران اجرا می‌شود."); return true;
+      }
+      if(panelPending.action==="warn_policy_custom") {
+        if(raw==="/cancel") {
+          await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
+          await editPanel("تنظیم دلخواه سیاست اخطار لغو شد.",{reply_markup:{inline_keyboard:[[{text:"بازگشت به سیاست اخطار",callback_data:"p:warnpolicy"}]]}});
+          return true;
+        }
+        const normalized=raw.replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d));
+        const values=normalized.split(/[\s,،|]+/u).filter(Boolean).map(Number);
+        if(values.length!==4||values.some(x=>!Number.isInteger(x))||values[0]<1||values[2]<=values[0]||values[2]>20||values[1]<1||values[1]>1440||values[3]<1||values[3]>10080) {
+          await editPanel("مقادیر نامعتبر است. چهار عدد را با فاصله بفرست؛ نمونه: <code>3 10 5 60</code>\nحداکثر اخطار دوم ۲۰، سکوت اول ۱۴۴۰ و سکوت دوم ۱۰۰۸۰ دقیقه است. برای لغو /cancel بفرست.");
+          return true;
+        }
+        const [muteAt,muteMinutes,longAt,longMinutes]=values;
+        const cfg=await config(env,msg.chat.id);
+        cfg.warnMuteAt=muteAt; cfg.warnMuteMinutes=muteMinutes; cfg.warnLongAt=longAt; cfg.warnLongMinutes=longMinutes;
+        await saveConfig(env,msg.chat.id,cfg);
+        await audit(env,msg.chat.id,"سیاست اخطار دلخواه از پنل به "+values.join("/")+" تغییر کرد.");
+        await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
+        await editPanel("✅ <b>سیاست اخطار دلخواه ذخیره شد</b>\n\nاز اخطار <b>"+muteAt+"</b>: سکوت <b>"+muteMinutes+"</b> دقیقه\nاز اخطار <b>"+longAt+"</b>: سکوت <b>"+longMinutes+"</b> دقیقه و پاک‌شدن شمارنده.",{reply_markup:{inline_keyboard:[[{text:"بازگشت به سیاست اخطار",callback_data:"p:warnpolicy"}],[{text:"بازگشت به مدیریت اعضا",callback_data:"p:folder:members"}]]}});
+        return true;
       }
       if(panelPending.action==="report_time") {
         const normalized=raw.replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d));
