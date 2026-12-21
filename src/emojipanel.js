@@ -234,7 +234,9 @@ export async function handleEmojiPanelCallback(env, q, isSudo) {
   await tg(env, "answerCallbackQuery", { callback_query_id: q.id });
   await loadCustomEmoji(env, { force: true });
 
-  if (data === "sudo:emoji:importpack") {\n    await importRestrictedEmojiPack(env, chatId, messageId);\n  } else if (data.startsWith("sudo:emoji:missing")) {
+  if (data === "sudo:emoji:importpack") {
+    await importRestrictedEmojiPack(env, chatId, messageId);
+  } else if (data.startsWith("sudo:emoji:missing")) {
     const page=Number(data.split(":")[3]||0);
     await clearState(env,q.from.id); await clearPickPanel(env,q.from.id);
     await setPickPanel(env,q.from.id,chatId,messageId,page);
