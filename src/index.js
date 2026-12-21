@@ -434,7 +434,6 @@ function commandOf(text = "", entities = [], hasReply = false) {
     const token=normalizeCommandToken(groupLockCommand[1]);
     const name=token==="lock"||token==="قفل"||token==="قفلکردنگروه"?"lock":"unlock";
     const args=(groupLockCommand[2]||"").trim();
-    if(args&&!/^[/.]/u.test(normalized)) return null;
     return {name,args,token};
   }
   // Explicitly recognize the Persian bulk-delete form before generic command parsing.
@@ -482,7 +481,6 @@ function commandOf(text = "", entities = [], hasReply = false) {
   const setTimer = fallback.match(/^(?:[/.])?set\s+timer(?:@\w+)?(?:\s+([\s\S]*))?$/iu);
   if (setTimer) {
     const args = (setTimer[1] || "").trim();
-    if (args && !prefixed) return null;
     return { name: "settimer", args, token: "set timer" };
   }
   const clearMutes = fallback.match(/^(?:[/.])?(?:حذف|پاکسازی)[ _]+سکوت(?:@\w+)?$/u);
@@ -492,7 +490,6 @@ function commandOf(text = "", entities = [], hasReply = false) {
   const sumDice = fallback.match(/^(?:[/.])?مجموع[ _]+تاس(?:@\w+)?(?:\s+([\s\S]*))?$/u);
   if (sumDice) {
     const args = (sumDice[1] || "").trim();
-    if (args && !prefixed) return null;
     return { name: "sumdice", args, token: "مجموع_تاس" };
   }
   const compactMissed = raw.match(/^\/nsfw(missedsexual|misseddrugs)(?:@\w+)?$/iu);
@@ -511,7 +508,7 @@ function commandOf(text = "", entities = [], hasReply = false) {
     "setwelcomephoto", "allowdomain", "removedomain", "setrules", "schedule", "purge",
   ]);
   const unprefixedPurgeCount = name === "purge" && /^[0-9۰-۹٠-٩]+$/u.test(args);
-  if (args && ((!m[1] && !unprefixedPurgeCount) || !argumentCommands.has(name))) return null;
+  if (args && !argumentCommands.has(name)) return null;
   return { name, args: args.replace(/^روشن\b/u, "on").replace(/^خاموش\b/u, "off"), token };
 }
 function parseQuietDuration(input) {
