@@ -7,7 +7,7 @@
 //   4) the panel offers "register another" so the cycle can repeat.
 import {
   deleteCustomEmoji, ensureEmojiTable, listCustomEmoji,
-  loadCustomEmoji, normalizeEmoji, saveCustomEmoji, resetCustomEmoji, listKnownEmojiGlyphs, listBotCoreEmojiGlyphs, getCustomEmojiRegistry,
+  loadCustomEmoji, normalizeEmoji, saveCustomEmoji, resetCustomEmoji, listKnownEmojiGlyphs, listBotCoreEmojiGlyphs, getCustomEmojiRegistry, ensureEmojiTable,
 } from "./emoji.js";
 import { telegramRequest } from "./telegram.js";
 
@@ -98,6 +98,46 @@ async function clearPickPanel(env,userId) {
   await ensurePickTable(env);
   await env.DB.prepare("DELETE FROM emoji_panel_pick_state WHERE user_id=?").bind(String(userId)).run();
 }
+
+// Import only unmapped custom emoji from the Telegram emoji pack.
+async function importRestrictedEmojiPack(env, chatId, messageId) {
+  const status = (text) => tg(env, "editMessageText", { chat_id: chatId, message_id: messageId, text, parse_mode: "HTML", reply_markup: { inline_keyboard: [[{ text: "⬅️ بازگشت به مدیریت ایموجی‌ها", callback_data: "sudo:emoji:managepage:0" }], BACK_ROW] } });
+  await status("⏳ <b>در حال دریافت پک ایموجی...</b>\n\nلطفاً کمی صبر کن.");
+  try {
+    const pack = await tg(env, "getStickerSet", { name: "RestrictedEmoji" });
+    const stickers = Array.isArray(pack?.stickers) ? pack.stickers : [];
+    await ensureEmojiTable(env);
+    await loadCustomEmoji(env, { force: true });
+    const known = new Set(Object.keys(getCustomEmojiRegistry()).map(normalizeEmoji));
+    const seen = new Set();
+    const additions = [];
+    let duplicates = 0;
+    let invalid = 0;
+    for (const sticker of stickers) {
+      const fallback = normalizeEmoji(sticker?.emoji || "");
+      const emojiId = String(sticker?.custom_emoji_id || "").trim();
+      if (!fallback || !emojiId || !singleEmoji(fallback)) { invalid++; continue; }
+      if (known.has(fallback) || seen.has(fallback)) { duplicates++; continue; }
+      seen.add(fallback);
+      additions.push({ fallback, emojiId });
+    }
+    let inserted = 0;
+    for (let offset = 0; offset < additions.length; offset += 80) {
+      const chunk = additions.slice(offset, offset + 80);
+      const statements = chunk.map(item => env.DB.prepare(
+        "INSERT OR IGNORE INTO premium_emojis(fallback,emoji_id,created_by,created_at) VALUES(?,?,?,?)"
+      ).bind(item.fallback, item.emojiId, String(chatId), Math.floor(Date.now() / 1000)));
+      const results = await env.DB.batch(statements);
+      inserted += results.filter(result => Number(result?.meta?.changes || 0) > 0).length;
+    }
+    await loadCustomEmoji(env, { force: true });
+    await status("✅ <b>واردسازی پک انجام شد.</b>\n\n📦 تعداد ایموجی‌های پک: <b>" + stickers.length + "</b>\n➕ شناسه‌های جدید ثبت‌شده: <b>" + inserted + "</b>\n♻️ تکراری یا دارای شناسه قبلی: <b>" + duplicates + "</b>\n⚠️ موارد نامعتبر یا بدون شناسه: <b>" + invalid + "</b>\n\nشناسه‌های قبلی بدون تغییر باقی ماندند.");
+  } catch (error) {
+    console.log("emoji pack import failed", error?.message || String(error));
+    await status("❌ <b>واردسازی پک انجام نشد.</b>\n\n" + esc(error?.message || String(error)) + "\n\nبررسی کن ربات به Telegram API دسترسی داشته باشد.");
+  }
+}
+
 async function showManage(env,chatId,messageId,page=0) {
   await loadCustomEmoji(env,{force:true});
   const all=listKnownEmojiGlyphs();
@@ -110,7 +150,7 @@ async function showManage(env,chatId,messageId,page=0) {
   if(current>0) nav.push({text:"⬅️ قبلی",callback_data:"sudo:emoji:managepage:"+(current-1)});
   if(current<pages-1) nav.push({text:"بعدی ➡️",callback_data:"sudo:emoji:managepage:"+(current+1)});
   if(nav.length) keyboard.push(nav);
-  keyboard.push([{text:"➕ افزودن ایموجی دلخواه",callback_data:"sudo:emoji"}],BACK_ROW);
+  keyboard.push([{text:"📥 واردکردن پک RestrictedEmoji",callback_data:"sudo:emoji:importpack"}],[{text:"➕ افزودن ایموجی دلخواه",callback_data:"sudo:emoji"}],BACK_ROW);
   return tg(env,"editMessageText",{chat_id:chatId,message_id:messageId,parse_mode:"HTML",
     text:"💎 <b>مدیریت ایموجی‌های ربات</b>\n\nایموجی موردنظر را انتخاب کن. 💎 یعنی نگاشت پرمیوم دارد.\nصفحه "+(current+1)+" از "+pages+" · "+all.length+" ایموجی",
     reply_markup:{inline_keyboard:keyboard}});
@@ -172,7 +212,7 @@ async function showList(env, chatId, messageId) {
     { text: "✏️ تغییر " + row.fallback, callback_data: "sudo:emoji:change:" + row.id },
     { text: "🗑 حذف", callback_data: "sudo:emoji:del:" + row.id },
   ]);
-  keyboard.push([{ text: "➕ ثبت ایموجی جدید", callback_data: "sudo:emoji" }], BACK_ROW);
+  keyboard.push([{ text: "📥 واردکردن پک RestrictedEmoji", callback_data: "sudo:emoji:importpack" }], [{ text: "➕ ثبت ایموجی جدید", callback_data: "sudo:emoji" }], BACK_ROW);
   const payload = { chat_id: chatId, text, parse_mode: "HTML", reply_markup: { inline_keyboard: keyboard } };
   return tg(env, "editMessageText", { ...payload, message_id: messageId });
 }
@@ -194,7 +234,7 @@ export async function handleEmojiPanelCallback(env, q, isSudo) {
   await tg(env, "answerCallbackQuery", { callback_query_id: q.id });
   await loadCustomEmoji(env, { force: true });
 
-  if (data.startsWith("sudo:emoji:missing")) {
+  if (data === "sudo:emoji:importpack") {\n    await importRestrictedEmojiPack(env, chatId, messageId);\n  } else if (data.startsWith("sudo:emoji:missing")) {
     const page=Number(data.split(":")[3]||0);
     await clearState(env,q.from.id); await clearPickPanel(env,q.from.id);
     await setPickPanel(env,q.from.id,chatId,messageId,page);
