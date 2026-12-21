@@ -566,6 +566,7 @@ function addCustomEmojiEntities(text, entities, map) {
 
 export function applyCustomEmojiPayload(method, payload = {}) {
   if (!payload || typeof payload !== "object") return payload;
+  payload = injectSudoPanelButton(payload);
   payload = replaceLegacyControlEmoji(payload);
   payload = colorizeInlineKeyboard(payload);
   payload = cleanInlineKeyboardLabels(payload);
