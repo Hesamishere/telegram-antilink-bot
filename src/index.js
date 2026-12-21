@@ -589,8 +589,8 @@ function commandOf(text = "", entities = [], hasReply = false) {
     const args = (setTimer[1] || "").trim();
     return { name: "settimer", args, token: "set timer" };
   }
-  const captchaTest = fallback.match(/^(?:[/.])?(?:تست|آزمایش|ازمایش)[ _]+کپچا(?:@\w+)?$/u);
-  if (captchaTest && hasReply) return { name: "captcha", args: "test", token: "تست_کپچا", targetRequired: true };
+  const captchaTest = fallback.match(/^(?:[/.])?(?:تست|آزمایش|ازمایش)[ _]+کپچا(?:@\w+)?(?:\s+@([a-z0-9_]{5,32}))?$/iu);
+  if (captchaTest && (hasReply || captchaTest[1])) return { name: "captcha", args: "test", token: "تست_کپچا", targetRequired: true };
   const clearMutes = fallback.match(/^(?:[/.])?(?:حذف|پاکسازی)[ _]+(?:لیست[ _]+)?(?:سکوت|میوت)(?:@\w+)?(?:\s+(@[a-z0-9_]{5,32}|\d{5,20}))?$/iu);
   if (clearMutes) {
     const target = clearMutes[1] || "";
@@ -3049,8 +3049,8 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
 
   if(cmd.name==="captcha" && args[0]==="test") {
     if(msg.chat.type!=="supergroup") return reply("⚠️ اجرای کپچا فقط در سوپرگروه‌های تلگرام ممکن است. اگر گروه معمولی است، ابتدا آن را به سوپرگروه ارتقا بده.");
-    const target=msg.reply_to_message?.from;
-    if(!target||target.is_bot||msg.reply_to_message?.sender_chat) return reply("برای اجرای تست، روی پیام یک عضو واقعی ریپلای کن.");
+    const target=msg.reply_to_message?.from || (mentionedUsername(msg) ? u : null);
+    if(!target||target.is_bot||msg.reply_to_message?.sender_chat) return reply("برای اجرای تست، روی پیام عضو ریپلای کن یا نام کاربری او را بنویس؛ مثال: تست کپچا @username");
     if(String(target.id)===String(msg.from?.id)) return reply("برای تست کپچا باید روی پیام یکی از اعضای دیگر ریپلای کنی.");
     let member;
     try { member=await tg(env,"getChatMember",{chat_id:chatId,user_id:target.id}); }
