@@ -9,6 +9,7 @@ import { cancelPreviousGames } from "./game-manager.js";
 import { createFruitCaptcha } from "./fruit-captcha.js";
 import { handleEventCommand, handleEventMessage, handleEventCallback, runEventCountdown } from "./events.js";
 import { handleArenaApi, createArenaSession, createChannelArenaSession } from "./arena.js";
+import { handleChessApi, handleChessCallback, startChessGame } from "./chess.js";
 import { startDiceGame, startDiceChannelGame, handleDiceCallback, handleDiceMessage } from "./dice.js";
 import { startSumDiceGame, startSumDiceChannelGame, handleSumDiceMessage, handleSumDiceCallback } from "./sumdice.js";
 // Arena and Spin creation commands are restricted to group admins.
@@ -5081,6 +5082,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
     } catch (error) { console.log("anti-edit handler error", error?.message || String(error)); }
     return;
   }
+  if(update.callback_query&&await handleChessCallback(env,update,new URL(webhookUrl).origin)) return;
   if(update.callback_query&&await handleWheelCallback(env,update,new URL(webhookUrl).origin)) return;
   if(update.callback_query&&await handleFeatureCallback(env,update,webhookUrl)) return;
   const msg = update.message;
@@ -5529,6 +5531,12 @@ async function processUpdate(env,ctx,update,webhookUrl) {
       return;
     }
   }
+  const chessCommand=String(msg.text||"").trim().match(/^(?:\\/?chess(?:@\\w+)?|شطرنج)\\s+@([A-Za-z0-9_]{5,32})$/i);
+  if(chessCommand) {
+    try { await startChessGame(env,msg,chessCommand[1]); }
+    catch(error) { await send(env,msg.chat.id,"ساخت بازی شطرنج ناموفق بود: "+escapeHtml(error?.message||"خطای نامشخص"),{reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}}); }
+    return;
+  }
   const cmd = commandOf(msg.text || "", msg.entities || [], !!msg.reply_to_message);
   if (cmd) {
     return handleCommand(env, ctx, msg, cmd, new URL(webhookUrl).origin);
@@ -5580,8 +5588,11 @@ export default {
     configureSuperusers(env);
     const url = new URL(request.url);
     // Arena API traffic does not use custom emoji data; keep live WebSocket handshakes lean.
-    if (!url.pathname.startsWith("/api/arena")) {
+    if (!url.pathname.startsWith("/api/arena") && !url.pathname.startsWith("/api/chess")) {
       try { await loadCustomEmoji(env); } catch (e) { console.log("custom emoji refresh error", e?.message||String(e)); }
+    }
+    if (url.pathname.startsWith("/api/chess")) {
+      return handleChessApi(request, env);
     }
     if (url.pathname.startsWith("/api/arena")) {
       return handleArenaApi(request, env);
