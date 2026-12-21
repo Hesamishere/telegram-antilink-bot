@@ -66,7 +66,8 @@ const popup = applyCustomEmojiPayload("answerCallbackQuery", {
   callback_query_id: "1",
   text: "تنظیم ذخیره شد."
 });
-assert.equal(stripRtl(popup.text), "✅ تنظیم ذخیره شد.");
+// Popups are sent exactly as written: no keyword-based emoji prefix.
+assert.equal(stripRtl(popup.text), "تنظیم ذخیره شد.");
 assert.equal(popup.parse_mode, undefined);
 
 const rtlMessage = applyCustomEmojiPayload("sendMessage", {

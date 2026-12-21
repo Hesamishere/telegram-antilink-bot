@@ -142,7 +142,7 @@ async function editPanel(env, game, text = panelText(game)) {
 
 export async function handleDiceMessage(env, msg) {
   const replyId = Number(msg.reply_to_message?.message_id || 0);
-  if (!replyId || msg.dice?.emoji !== "🎲" || !msg.from || msg.from.is_bot) return false;
+  if (!replyId || msg.dice?.emoji !== "🎲" || !msg.from || msg.from.is_bot || msg.forward_origin || msg.forward_date || msg.via_bot) return false;
   await ensureDiceTables(env);
   const game = await env.DB.prepare("SELECT * FROM dice_games WHERE chat_id=? AND message_id=? AND status IN ('active','rolling') LIMIT 1").bind(String(msg.chat.id), replyId).first();
   if (!game) return false;

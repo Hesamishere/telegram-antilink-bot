@@ -45,7 +45,7 @@ export async function startSumDiceChannelGame(env,post,groupId,rawArgs){
  await create(env,groupId,post.chat.id,host,target,count);
 }
 export async function handleSumDiceMessage(env,msg){
- const replyId=Number(msg.reply_to_message?.message_id||0);if(!replyId||msg.dice?.emoji!=="🎲"||!msg.from||msg.from.is_bot)return false;
+ const replyId=Number(msg.reply_to_message?.message_id||0);if(!replyId||msg.dice?.emoji!=="🎲"||!msg.from||msg.from.is_bot||msg.forward_origin||msg.forward_date||msg.via_bot)return false;
  await ensure(env);const g=await env.DB.prepare("SELECT * FROM sum_dice_games WHERE chat_id=? AND prompt_id=? AND status='active'").bind(String(msg.chat.id),replyId).first();if(!g)return false;
  const uid=String(msg.from.id),host=uid===String(g.host_id),target=uid===String(g.target_id);if(!host&&!target)return true;
  const key=host?"host_values":"target_values";

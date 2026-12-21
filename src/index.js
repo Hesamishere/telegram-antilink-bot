@@ -125,9 +125,14 @@ async function config(env, chatId) {
     const cleanupSetting = await env.DB.prepare(
       "SELECT enabled FROM forward_cleanup_settings WHERE channel_id=?"
     ).bind(FORWARD_CLEANUP_CHANNEL_ID).first();
-    if (cleanupSetting) cfg.forward_cleanup_enabled = Number(cleanupSetting.enabled) === 1;
+    cfg.forward_cleanup_enabled = cleanupSetting ? Number(cleanupSetting.enabled) === 1 : false;
   }
   return cfg;
+}
+
+async function forwardCleanupFlag(env) {
+  const row = await env.DB.prepare("SELECT enabled FROM forward_cleanup_settings WHERE channel_id=?").bind(FORWARD_CLEANUP_CHANNEL_ID).first();
+  return row ? Number(row.enabled) === 1 : false;
 }
 
 async function saveConfig(env, chatId, cfg) {
@@ -187,30 +192,40 @@ async function recordWebhookUsage(env, update) {
   if (pendingWebhookUsage.webhook_updates >= 25) await flushWebhookUsage(env);
 }
 
-function responseEmoji(text) {
-  const value = String(text || "").replace(/<[^>]*>/g, " ").toLocaleLowerCase("fa");
-  if (/خطا|ناموفق|اشتباه|معتبر نیست|امکان‌پذیر نیست|لغو شد|متوقف شد|شکست/.test(value)) return "⚠️";
-  if (/فقط ادمین|دسترسی|اجازه|مجاز نیست|محدودیت/.test(value)) return "🔒";
-  if (/اخطار|تخلف|فحش|اسپم|تبلیغ/.test(value)) return "⚠️";
-  if (/رفع\s*سکوت|آنمیوت|unmute/.test(value)) return "🔊";
-  if (/سکوت|میوت|mute/.test(value)) return "🔇";
-  if (/لینک|دامنه|آدرس/.test(value)) return "🔗";
-  if (/بازی|مسابقه|گردونه|اسلات|تاس|آرنا|برنده|امتیاز/.test(value)) return "🎮";
-  if (/سؤال|سوال|پاسخ|جواب|کوییز/.test(value)) return "❓";
-  if (/راهنما|اطلاعات|توضیح|وضعیت/.test(value)) return "ℹ️";
-  if (/لیست|فهرست|آمار|گزارش|آرشیو/.test(value)) return "📋";
-  if (/ذخیره|ثبت شد|اضافه شد|حذف شد|فعال شد|غیرفعال شد|شروع شد|انجام شد|موفق/.test(value)) return "✅";
-  if (/یافت نشد|پیدا نکردم|وجود ندارد|ندارم|پیدا نشد/.test(value)) return "🔎";
-  if (/زمان|ساعت|تاریخ|دقیقه|ثانیه/.test(value)) return "🕒";
-  if (/عضو|کاربر|گروه|ادمین/.test(value)) return "👤";
-  if (/خوش.?آمد|سلام|خوش اومدی/.test(value)) return "👋";
-  return "💬";
+async function linkedGroupIdForChannel(env, channelId) {
+  const row = await env.DB.prepare(
+    "SELECT chat_id FROM group_settings WHERE CASE WHEN json_valid(config_json) THEN CAST(json_extract(config_json,'$.channel') AS TEXT) END = ? LIMIT 1"
+  ).bind(String(channelId)).first();
+  return row?.chat_id ?? null;
 }
+
 async function send(env, chatId, text, extra = {}) {
-  const message = String(text ?? "");
-  const hasEmoji = /\p{Extended_Pictographic}/u.test(message);
-  const decoratedText = !message.trim() || hasEmoji ? text : responseEmoji(message) + " " + message;
-  return tg(env, "sendMessage", { chat_id: chatId, text: decoratedText, ...extra });
+  const body = String(text ?? "");
+  if (body.length <= 4096) return tg(env, "sendMessage", { chat_id: chatId, text, ...extra });
+  // Telegram rejects messages over 4096 characters; split long lists on line boundaries.
+  const chunks = [];
+  let current = "";
+  for (const line of body.split("\n")) {
+    for (let rest = line; ; ) {
+      const piece = rest.slice(0, 4000);
+      rest = rest.slice(4000);
+      if (current && current.length + 1 + piece.length > 4000) { chunks.push(current); current = ""; }
+      current = current ? current + "\n" + piece : piece;
+      if (!rest) break;
+      chunks.push(current); current = "";
+    }
+  }
+  if (current) chunks.push(current);
+  let last;
+  for (let i = 0; i < chunks.length; i++) {
+    const { reply_markup, reply_parameters, ...plain } = extra;
+    last = await tg(env, "sendMessage", {
+      chat_id: chatId, text: chunks[i], ...plain,
+      ...(i === 0 && reply_parameters ? { reply_parameters } : {}),
+      ...(i === chunks.length - 1 && reply_markup ? { reply_markup } : {}),
+    });
+  }
+  return last;
 }
 async function promptInPanel(env, q, action, text) {
   const chatId=q.message.chat.id, userId=String(q.from.id), messageId=q.message.message_id;
@@ -323,8 +338,16 @@ function hasAllowedDomain(msg,cfg) {
   const allowed=Array.isArray(cfg.allowed_domains)?cfg.allowed_domains:[];
   if(!allowed.length) return false;
   const text=String(msg.text||msg.caption||"");
-  const urls=text.match(/https?:\/\/\S+|www\.\S+|\b[\w-]+\.[a-z]{2,63}\b/giu)||[];
-  return urls.some(raw=>{try{const host=new URL(raw.startsWith("http")?raw:"https://"+raw).hostname.toLowerCase().replace(/^www\./,"");return allowed.some(d=>host===d||host.endsWith("."+d));}catch{return false;}});
+  const entities=msg.text?(msg.entities||[]):(msg.caption_entities||[]);
+  const urls=[...(text.match(/https?:\/\/\S+|www\.\S+|\b[\w-]+(?:\.[\w-]+)*\.[a-z]{2,63}\b/giu)||[])];
+  // Hidden links (text_link) carry their real URL outside the visible text.
+  for(const e of entities) {
+    if(e.type==="text_link"&&e.url) urls.push(e.url);
+    else if(e.type==="url") urls.push(text.slice(e.offset,e.offset+e.length));
+  }
+  if(!urls.length) return false;
+  // Every link must be allowed; one allowed domain must not whitelist the rest of the message.
+  return urls.every(raw=>{try{const host=new URL(/^https?:\/\//i.test(raw)?raw:"https://"+raw).hostname.toLowerCase().replace(/^www\./,"");return allowed.some(d=>host===d||host.endsWith("."+d));}catch{return false;}});
 }
 function isForwardedMessage(msg) { return !!(msg.forward_origin || msg.forward_from || msg.forward_from_chat || msg.forward_sender_name || msg.forward_date); }
 async function ignoreForwardCleanupMessage(env,chatId,messageId) {
@@ -526,7 +549,7 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS raid_joins (chat_id TEXT NOT NULL, user_id TEXT NOT NULL, created_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS raid_joins_recent ON raid_joins(chat_id,created_at)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS captcha_pending (token TEXT PRIMARY KEY, chat_id TEXT NOT NULL, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL)"),
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS scheduled_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL, text TEXT NOT NULL, send_at INTEGER NOT NULL, created_by TEXT NOT NULL, claimed_at INTEGER)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS scheduled_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL, text TEXT NOT NULL, send_at INTEGER NOT NULL, created_by TEXT NOT NULL, claimed_at INTEGER, attempts INTEGER NOT NULL DEFAULT 0)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS channel_sessions (user_id TEXT PRIMARY KEY, group_id TEXT NOT NULL, created_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS known_groups (chat_id TEXT PRIMARY KEY, title TEXT, username TEXT, type TEXT, bot_status TEXT, updated_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS moderation_records (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,username TEXT,first_name TEXT,last_name TEXT,kind TEXT NOT NULL,reason TEXT,expires_at INTEGER,active INTEGER NOT NULL DEFAULT 1,updated_at INTEGER NOT NULL,PRIMARY KEY(chat_id,user_id,kind))"),
@@ -563,6 +586,7 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS ai_usage_daily (day TEXT NOT NULL,model TEXT NOT NULL,calls INTEGER NOT NULL DEFAULT 0,retries INTEGER NOT NULL DEFAULT 0,frames INTEGER NOT NULL DEFAULT 0,input_tokens_est INTEGER NOT NULL DEFAULT 0,output_tokens_est INTEGER NOT NULL DEFAULT 0,input_tokens_reported INTEGER NOT NULL DEFAULT 0,output_tokens_reported INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(day,model))")
   ]);
   try { await env.DB.prepare("DELETE FROM panel_owners WHERE created_at < ?").bind(Math.floor(Date.now()/1000)-30*86400).run(); } catch(error) { console.log("stale panel ownership cleanup failed",error?.message||String(error)); }
+  try { await env.DB.prepare("ALTER TABLE scheduled_messages ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0").run(); } catch(error) { if(!/duplicate column name/i.test(String(error?.message||error))) console.log("scheduled_messages attempts migration failed",error?.message||String(error)); }
   try { await env.DB.prepare("ALTER TABLE scheduled_messages ADD COLUMN claimed_at INTEGER").run(); } catch(error) { if(!/duplicate column name/i.test(String(error?.message||error))) console.log("scheduled_messages schema migration failed",error?.message||String(error)); }
   for (const column of ["attempts INTEGER NOT NULL DEFAULT 0","claimed_at INTEGER"]) { try { await env.DB.prepare("ALTER TABLE auto_delete_messages ADD COLUMN "+column).run(); } catch(error) { if(!/duplicate column name/i.test(String(error?.message||error))) console.log("auto_delete_messages schema migration failed",error?.message||String(error)); } }
   for (const column of ["joined_first_name TEXT","joined_last_name TEXT","joined_username TEXT","status TEXT NOT NULL DEFAULT 'approved'"]) { try { await env.DB.prepare("ALTER TABLE referral_events ADD COLUMN "+column).run(); } catch(error) { if(!/duplicate column name/i.test(String(error?.message||error))) console.log("referral_events schema migration failed",error?.message||String(error)); } }
@@ -835,12 +859,34 @@ function panelFeatureEnabled(cfg,key) {
   if(key==="welcome") return cfg.welcome!==false;
   return cfg[key]===true;
 }
+const SCHEDULE_MAX_DAYS = 365;
+function tehranLocalToEpoch(y, mo, d, h, mi) {
+  const guess = Date.UTC(y, mo - 1, d, h, mi);
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tehran", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(new Date(guess)).map(x => [x.type, x.value]));
+  const asLocal = Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute);
+  return Math.floor((guess - (asLocal - guess)) / 1000);
+}
+// Accepts "2026-12-31 18:30" (Tehran time), "2026-12-31T18:30Z"/"...+03:30" (ISO) or a relative "30m" / "2h" / "1d".
+function parseScheduleInput(input) {
+  const text = String(input || "").trim().replace(/[۰-۹]/g, c => String("۰۱۲۳۴۵۶۷۸۹".indexOf(c))).replace(/[٠-٩]/g, c => String("٠١٢٣٤٥٦٧٨٩".indexOf(c)));
+  let m = text.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2}))\s+([\s\S]+)$/i);
+  if (m) return { at: Math.floor(Date.parse(m[1]) / 1000), body: m[2].trim() };
+  m = text.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})\s+([\s\S]+)$/);
+  if (m) return { at: tehranLocalToEpoch(+m[1], +m[2], +m[3], +m[4], +m[5]), body: m[6].trim() };
+  m = text.match(/^(\d{1,4})\s*([mhd])\s+([\s\S]+)$/i);
+  if (m) return { at: Math.floor(Date.now() / 1000) + Number(m[1]) * { m: 60, h: 3600, d: 86400 }[m[2].toLowerCase()], body: m[3].trim() };
+  return null;
+}
+function panelHomeText(cfg) {
+  const labels=Object.values(PANEL_CATEGORIES).flatMap(c=>c.items).filter(([,key])=>PANEL_FEATURES[key]&&key!=="forward_cleanup"&&panelFeatureEnabled(cfg,key)).map(([label])=>label);
+  return "🛠 <b>مرکز مدیریت گروه</b>\n"+(labels.length?"فعال: "+labels.join("، "):"هنوز هیچ قابلیتی فعال نیست.");
+}
 function panelKeyboard(cfg, section=null, feature=null, isSudo=false) {
   if(feature && PANEL_FEATURES[feature]) {
     const action=cfg["punish_"+feature]||"warn";
     const actionLabel=PANEL_ACTIONS.find(x=>x[0]===action)?.[1]||"⚠️ ثبت اخطار";
     return {inline_keyboard:[
-      [{text:"وضعیت: "+(panelFeatureEnabled(cfg,feature)?"فعال":"خاموش")+" · تغییر وضعیت",callback_data:"p:toggle:"+feature,style:panelFeatureEnabled(cfg,feature)?"success":"danger"}],
+      [{text:panelFeatureEnabled(cfg,feature)?"🟢 روشن · خاموش کن":"⚪ خاموش · روشن کن",callback_data:"p:toggle:"+feature,style:panelFeatureEnabled(cfg,feature)?"success":"danger"}],
       ...(["antilink","antiswear","antispam","antiphishing","antiforward","antibot","antiraid"].includes(feature)?[[{text:"⚖️ جریمه: "+actionLabel,callback_data:"p:punish:"+feature}]]:[]),
       ...(feature==="antilink"?[[{text:"🌐 مدیریت دامنه‌های مجاز",callback_data:"p:domains"}]]:[]),
       ...(feature==="nsfw_review"?[[{text:"🎚 تنظیم حساسیت و مدیا",callback_data:"p:nsfw"}]]:[]),
@@ -861,7 +907,7 @@ function panelKeyboard(cfg, section=null, feature=null, isSudo=false) {
     const visibleItems=section==="tools"&&!isSudo?cat.items.filter(([,key])=>!["dump","size"].includes(key)):section==="messages"&&!isSudo?cat.items.filter(([,key])=>key!=="forward_cleanup"):cat.items;
     for(let i=0;i<visibleItems.length;i+=2) {
       rows.push(visibleItems.slice(i,i+2).map(([label,key])=>{
-        if(PANEL_FEATURES[key]) { const enabled=panelFeatureEnabled(cfg,key); return {text:label+" "+(enabled?"(فعال)":"(خاموش)"),callback_data:"p:feature:"+key+":"+section,style:enabled?"success":"danger"}; }
+        if(PANEL_FEATURES[key]) { const enabled=panelFeatureEnabled(cfg,key); return {text:(enabled?"🟢 ":"⚪ ")+label.replace(/^\S+\s+/,""),callback_data:"p:feature:"+key+":"+section,style:enabled?"success":"danger"}; }
         return {text:label,callback_data:"p:tool:"+key+":"+section};
       }));
     }
@@ -883,7 +929,7 @@ function panelFeatureText(cfg,key) {
   const hasPunishment=["antilink","antiswear","antispam","antiphishing","antiforward","antibot","antiraid"].includes(key);
   const action=cfg["punish_"+key]||"warn";
   const actionLabel=PANEL_ACTIONS.find(x=>x[0]===action)?.[1]||"⚠️ ثبت اخطار";
-  return "⚙️ <b>تنظیمات "+title+"</b>\nوضعیت: <b>"+(panelFeatureEnabled(cfg,key)?"🟢 فعال":"⚪ خاموش")+"</b>\n"+(hasPunishment?"⚖️ واکنش به تخلف: <b>"+actionLabel+"</b>\n":"")+(PANEL_FEATURES[key]||"تنظیمات این بخش را از همین‌جا مدیریت کن.");
+  return "<b>"+title+"</b> — "+(panelFeatureEnabled(cfg,key)?"🟢 روشن":"⚪ خاموش")+"\n"+(PANEL_FEATURES[key]||"")+(hasPunishment?"\nواکنش به تخلف: <b>"+actionLabel+"</b>":"");
 }
 function panelPunishmentKeyboard(key,cfg) {
   const current=cfg["punish_"+key]||"warn";
@@ -1735,7 +1781,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
     // Global channel cleanup status is Sudo-controlled and can be viewed from any panel.
     if(data.startsWith("p:feature:forward_cleanup:")) {
       if(!isSuperuser(q.from.id)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این تنظیم فقط برای Sudo است.",show_alert:true}); return true; }
-      const featureCfg=await config(env,FORWARD_CLEANUP_CHANNEL_ID);
+      const featureCfg={...await config(env,chatId),forward_cleanup_enabled:await forwardCleanupFlag(env)};
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:panelFeatureText(featureCfg,"forward_cleanup"),parse_mode:"HTML",reply_markup:panelKeyboard(featureCfg,"messages","forward_cleanup",true)});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
       return true;
@@ -1789,20 +1835,20 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       return true;
     }
     if(data==="p:home") {
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🛠 مرکز مدیریت گروه\nیکی از بخش‌های زیر را انتخاب کن.",parse_mode:"HTML",reply_markup:panelKeyboard(cfg,null,null,isSuperuser(q.from.id))});
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:panelHomeText(cfg),parse_mode:"HTML",reply_markup:panelKeyboard(cfg,null,null,isSuperuser(q.from.id))});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data.startsWith("p:folder:")) {
       const section=data.slice(9);
       if(!PANEL_CATEGORIES[section]) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"دسته‌بندی نامعتبر است.",show_alert:true}); return true; }
       const cat=PANEL_CATEGORIES[section];
-      const folderCfg=section==="messages"&&isSuperuser(q.from.id)?{...cfg,...await config(env,FORWARD_CLEANUP_CHANNEL_ID)}:cfg;
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:cat.title+"\n"+cat.description+"\nیک قابلیت را انتخاب کن:",parse_mode:"HTML",reply_markup:panelKeyboard(folderCfg,section,null,isSuperuser(q.from.id))});
+      const folderCfg=section==="messages"&&isSuperuser(q.from.id)?{...cfg,forward_cleanup_enabled:await forwardCleanupFlag(env)}:cfg;
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"<b>"+cat.title+"</b>\n"+cat.description,parse_mode:"HTML",reply_markup:panelKeyboard(folderCfg,section,null,isSuperuser(q.from.id))});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data.startsWith("p:feature:")) {
       const parts=data.split(":"),key=parts[2],section=parts[3];
       if(!PANEL_FEATURES[key]) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"قابلیت نامعتبر است.",show_alert:true}); return true; }
       if(key==="forward_cleanup"&&!isSuperuser(q.from.id)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این تنظیم فقط برای Sudo است.",show_alert:true}); return true; }
-      const featureCfg=key==="forward_cleanup"?await config(env,FORWARD_CLEANUP_CHANNEL_ID):cfg;
+      const featureCfg=key==="forward_cleanup"?{...cfg,forward_cleanup_enabled:await forwardCleanupFlag(env)}:cfg;
       if(key==="nsfw_review"&&Object.hasOwn(cfg,"punish_nsfw_review")) { delete cfg.punish_nsfw_review; await saveConfig(env,chatId,cfg); }
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:panelFeatureText(featureCfg,key),parse_mode:"HTML",reply_markup:panelKeyboard(featureCfg,section,key,isSuperuser(q.from.id))});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
@@ -1811,7 +1857,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       if(!PANEL_FEATURES[key]) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"قابلیت نامعتبر است.",show_alert:true}); return true; }
       if(key==="forward_cleanup") {
         if(!isSuperuser(q.from.id)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این تنظیم فقط برای Sudo است.",show_alert:true}); return true; }
-        const featureCfg=await config(env,FORWARD_CLEANUP_CHANNEL_ID);
+        const featureCfg={...cfg,forward_cleanup_enabled:await forwardCleanupFlag(env)};
         featureCfg.forward_cleanup_enabled=featureCfg.forward_cleanup_enabled!==true;
         await env.DB.prepare(
           "INSERT INTO forward_cleanup_settings(channel_id,enabled,updated_at) VALUES(?,?,?) " +
@@ -2020,7 +2066,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
     } else if(data==="nsfw:sensitivity") {
       const current=[25,50,75,100].includes(Number(cfg.nsfw_sensitivity))?Number(cfg.nsfw_sensitivity):50;
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🎚 <b>حساسیت بررسی مدیا</b>\n\nمقدار فعلی: <b>"+current+"٪</b>\n\nدرصد بالاتر یعنی موارد بیشتری برای بررسی انتخاب می‌شوند.",parse_mode:"HTML",reply_markup:{inline_keyboard:[
-        [25,50,75,100].map(v=>({text:(v===current?"🟢 ":"")+v+"٪"+(v===current?" ✓":""),callback_data:"nsfw:set:"+v,style:v===current?"success":"primary"}))],
+        [[25,50,75,100].map(v=>({text:(v===current?"🟢 ":"")+v+"٪"+(v===current?" ✓":""),callback_data:"nsfw:set:"+v,style:v===current?"success":"primary"}))],
         [{text:"⬅️ بازگشت به بررسی هوشمند",callback_data:"nsfw:home"}]
       ]}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
@@ -2077,7 +2123,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       cfg.nsfw_sensitivity=value;
       await saveConfig(env,chatId,cfg);
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🎚 <b>حساسیت بررسی مدیا</b>\n\nمقدار فعلی: <b>"+value+"٪</b>\n\nدرصد بالاتر یعنی موارد بیشتری برای بررسی انتخاب می‌شوند.",parse_mode:"HTML",reply_markup:{inline_keyboard:[
-        [25,50,75,100].map(v=>({text:(v===value?"🟢 ":"")+v+"٪"+(v===value?" ✓":""),callback_data:"nsfw:set:"+v,style:v===value?"success":"primary"}))],
+        [[25,50,75,100].map(v=>({text:(v===value?"🟢 ":"")+v+"٪"+(v===value?" ✓":""),callback_data:"nsfw:set:"+v,style:v===value?"success":"primary"}))],
         [{text:"⬅️ بازگشت به بررسی هوشمند",callback_data:"nsfw:home"}]
       ]}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"حساسیت روی "+value+"٪ ذخیره شد."}); return true;
@@ -2188,7 +2234,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🗓️ <b>پیام‌های زمان‌بندی‌شده</b>\n\n"+(lines.join("\n")||"پیام آینده‌ای ثبت نشده است."),parse_mode:"HTML",reply_markup:{inline_keyboard:keyboard}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="p:schedule:help") {
-      await send(env,chatId,"🗓️ برای ساخت پیام، دستور زیر را در همین گروه بفرست:\n<code>/schedule 2026-12-31T18:30Z متن پیام</code>\n\nزمان باید UTC، در آینده و حداکثر تا ۹۰ روز دیگر باشد.");
+      await send(env,chatId,"🗓️ در همین گروه بفرست:\n<code>/schedule 2026-12-31 18:30 متن پیام</code> (وقت تهران)\nیا <code>/schedule 2h متن پیام</code> برای ۲ ساعت بعد (m دقیقه، h ساعت، d روز).");
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data.startsWith("p:schedule:cancel:")) {
       const id=Number(data.slice("p:schedule:cancel:".length));
@@ -2316,7 +2362,7 @@ async function runScheduled(env) {
   await runEventCountdown(env);
   // Claim due messages atomically so overlapping cron invocations cannot send duplicates.
   // A stale claim is retried after five minutes if an invocation dies mid-send.
-  const due=await env.DB.prepare("SELECT id,chat_id,text FROM scheduled_messages WHERE send_at<=? AND (claimed_at IS NULL OR claimed_at<=?) ORDER BY send_at LIMIT 20")
+  const due=await env.DB.prepare("SELECT id,chat_id,text FROM scheduled_messages WHERE send_at<=? AND attempts<5 AND (claimed_at IS NULL OR claimed_at<=?) ORDER BY send_at LIMIT 20")
     .bind(now,now-300).all();
   for(const item of due.results||[]) {
     const claim=await env.DB.prepare("UPDATE scheduled_messages SET claimed_at=? WHERE id=? AND (claimed_at IS NULL OR claimed_at<=?)")
@@ -2326,7 +2372,7 @@ async function runScheduled(env) {
       await send(env,item.chat_id,item.text);
       await env.DB.prepare("DELETE FROM scheduled_messages WHERE id=? AND claimed_at=?").bind(item.id,now).run();
     } catch(e) {
-      await env.DB.prepare("UPDATE scheduled_messages SET claimed_at=NULL WHERE id=? AND claimed_at=?").bind(item.id,now).run();
+      await env.DB.prepare("UPDATE scheduled_messages SET claimed_at=NULL,attempts=attempts+1 WHERE id=? AND claimed_at=?").bind(item.id,now).run();
       console.log("scheduled send error; message retained for retry",item.id,e?.message||String(e));
     }
   }
@@ -3409,7 +3455,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       }
     }
     case "word": {
-      const words=["کهکشان","برنامه","تلگرام","کامپیوتر","آسمان","دریا"];
+      const words=["کهکشان","برنامه","تلگرام","کامپیوتر","آسمان","دریا","خورشید","ستاره","کتابخانه","مدرسه","دانشگاه","موبایل","اینترنت","شکلات","پرتقال","هندوانه","گلدان","پنجره","خیابان","مسافر","هواپیما","قطار","دوچرخه","فرودگاه","کوهستان","جنگل","باران","طوفان","زمستان","تابستان","بهار","پاییز","موسیقی","نقاشی","ورزش","فوتبال","شطرنج","معلم","پزشک","مهندس","ماهیگیر","کلیدساز","آیینه","چراغ","ساعت","دفترچه","خودکار","رستوران","مهمانی","جشنواره"];
       const word=words[randomIndex(words.length)];
       const letters=[...word];
       for(let i=letters.length-1;i>0;i--){const j=randomIndex(i+1);[letters[i],letters[j]]=[letters[j],letters[i]];}
@@ -3426,7 +3472,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
 
     case "panel": {
       await env.DB.prepare("CREATE TABLE IF NOT EXISTS panel_owners (chat_id TEXT NOT NULL,message_id TEXT NOT NULL,owner_id TEXT NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(chat_id,message_id))").run();
-      const sent=await reply("🛠 مرکز مدیریت گروه\nیکی از بخش‌های زیر را انتخاب کن.",{reply_markup:panelKeyboard(cfg,null,null,isSuperuser(msg.from?.id))});
+      const sent=await reply(panelHomeText(cfg),{parse_mode:"HTML",reply_markup:panelKeyboard(cfg,null,null,isSuperuser(msg.from?.id))});
       if(sent?.message_id && msg.from?.id) {
         await env.DB.prepare("INSERT OR REPLACE INTO panel_owners(chat_id,message_id,owner_id,created_at) VALUES(?,?,?,?)")
           .bind(String(chatId),String(sent.message_id),String(msg.from.id),Math.floor(Date.now()/1000)).run();
@@ -3525,13 +3571,15 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       cfg.rules_url=url; await saveConfig(env,chatId,cfg); return reply("لینک قوانین ذخیره شد.");
     }
     case "schedule": {
-      const match=cleanArgs.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?Z)\s+([\s\S]+)$/);
-      if(!match) return reply("استفاده: زمانبندی 2026-12-03T18:30Z متن پیام\nزمان باید UTC و با Z باشد.");
-      const at=Math.floor(Date.parse(match[1])/1000);
-      if(!Number.isFinite(at)||at<=Math.floor(Date.now()/1000)||at>Math.floor(Date.now()/1000)+90*86400) return reply("زمان باید در آینده و حداکثر تا ۹۰ روز دیگر باشد.");
-      await env.DB.prepare("INSERT INTO scheduled_messages(chat_id,text,send_at,created_by) VALUES(?,?,?,?)").bind(String(chatId),match[2],at,String(msg.from.id)).run();
-      await audit(env,chatId,"یک پیام برای "+match[1]+" زمان‌بندی شد.");
-      return reply("پیام زمان‌بندی شد و در زمان تعیین‌شده ارسال می‌شود.");
+      const parsed=parseScheduleInput(cleanArgs);
+      if(!parsed||!parsed.body) return reply("استفاده:\n<code>/schedule 2026-12-31 18:30 متن پیام</code> (به وقت تهران)\n<code>/schedule 2h متن پیام</code> (۲ ساعت بعد؛ m دقیقه، h ساعت، d روز)",{parse_mode:"HTML"});
+      const now=Math.floor(Date.now()/1000);
+      if(!Number.isFinite(parsed.at)||parsed.at<=now) return reply("این زمان گذشته است؛ یک زمان آینده بده.");
+      if(parsed.at>now+SCHEDULE_MAX_DAYS*86400) return reply("حداکثر تا یک سال آینده می‌شود زمان‌بندی کرد.");
+      await env.DB.prepare("INSERT INTO scheduled_messages(chat_id,text,send_at,created_by) VALUES(?,?,?,?)").bind(String(chatId),parsed.body,parsed.at,String(msg.from.id)).run();
+      const when=new Date(parsed.at*1000).toLocaleString("fa-IR",{timeZone:"Asia/Tehran",dateStyle:"medium",timeStyle:"short"});
+      await audit(env,chatId,"یک پیام برای "+when+" زمان‌بندی شد.");
+      return reply("✅ برای "+when+" زمان‌بندی شد.");
     }
     case "warnsettings": {
       if(args.length<4||args.slice(0,4).some(x=>!/^[0-9]+$/.test(x))) return reply("استفاده: تنظیم_اخطار 3 10 5 60\n۳ اخطار = ۱۰ دقیقه سکوت، ۵ اخطار = ۶۰ دقیقه سکوت.");      const vals=args.slice(0,4).map(Number), muteAt=vals[0],muteMinutes=vals[1],longAt=vals[2],longMinutes=vals[3];
@@ -4169,6 +4217,7 @@ async function welcome(env,msg) {
   await ensureFeatureTables(env);
   const now=Math.floor(Date.now()/1000);
   for(const member of members) await env.DB.prepare("INSERT INTO raid_joins(chat_id,user_id,created_at) VALUES(?,?,?)").bind(String(msg.chat.id),String(member.id),now).run();
+  await env.DB.prepare("DELETE FROM raid_joins WHERE created_at<?").bind(now-3600).run();
   const joins=await env.DB.prepare("SELECT COUNT(*) AS n FROM raid_joins WHERE chat_id=? AND created_at>=?").bind(String(msg.chat.id),now-60).first();
   const raidDetected=cfg.antiraid===true&&Number(joins?.n||0)>=Number(cfg.raidThreshold||5);
   if(raidDetected) {cfg.raid_until=now+300;await saveConfig(env,msg.chat.id,cfg);await audit(env,msg.chat.id,"حالت ضدریل فعال شد؛ "+joins.n+" ورود در یک دقیقه.");}
@@ -4186,7 +4235,15 @@ async function welcome(env,msg) {
     if(cfg.welcome_photo) await tg(env,"sendPhoto",{chat_id:msg.chat.id,photo:cfg.welcome_photo,caption:text.slice(0,1024),...extra}); else await send(env,msg.chat.id,text,extra);
   }
 }
-function privateMenuKeyboard(userId,botUsername=null){const rows=[[{text:"📖 راهنمای کامل ربات",callback_data:"menu:help"}],[{text:"🛠 مدیریت گروه‌ها",callback_data:"menu:managegroups"}]];if(botUsername)rows.push([{text:"🟣 افزودن ربات به گروه",url:"https://t.me/"+botUsername+"?startgroup=true",style:"primary"}]);if(isSuperuser(userId))rows.push([{text:"📢 انتشار پست",callback_data:"menu:post"}],[{text:"📊 داشبورد مصرف و آمار",callback_data:"sudo:stats"}],[{text:"🧩 ایموجی‌های بدون پرمیوم",callback_data:"sudo:emoji:missing:0"}],);return{inline_keyboard:rows};}
+function privateMenuKeyboard(userId,botUsername=null){
+  const rows=[[{text:"📖 راهنما",callback_data:"menu:help"},{text:"🛠 مدیریت گروه‌ها",callback_data:"menu:managegroups"}]];
+  if(botUsername) rows.push([{text:"➕ افزودن ربات به گروه",url:"https://t.me/"+botUsername+"?startgroup=true",style:"primary"}]);
+  if(isSuperuser(userId)) rows.push(
+    [{text:"📢 انتشار پست",callback_data:"menu:post"},{text:"📊 آمار و مصرف",callback_data:"sudo:stats"}],
+    [{text:"🧩 ایموجی‌های بدون پرمیوم",callback_data:"sudo:emoji:missing:0"}]
+  );
+  return {inline_keyboard:rows};
+}
 const REQUIRED_CHANNEL_ID = "-1003208880881";
 
 async function isRequiredChannelMember(env,userId) {
@@ -4250,8 +4307,8 @@ async function sudoUsageDashboardText(env) {
 
 async function showPrivateMenu(env,chatId,userId,firstName,isFirstStart=false) {
   const text = isFirstStart
-    ? "سلام، به آنتی لینک خوش آمدید 👋\n\nاز دکمه‌های زیر برای استفاده از امکانات ربات استفاده کن."
-    : "خوش برگشتی "+escapeHtml(firstName||"دوست من")+" 👋\n\nاز منوی زیر یکی از امکانات را انتخاب کن.";
+    ? "سلام 👋 من گروهت را از لینک، اسپم و فحش محافظت می‌کنم.\nمرا به گروه اضافه کن و ادمین کن، بعد از همین‌جا تنظیمش کن."
+    : "خوش برگشتی "+escapeHtml(firstName||"دوست من")+" 👋";
   let botUsername=null;
   try { botUsername=(await tg(env,"getMe",{}))?.username||null; }
   catch(error) { console.log("private menu bot username lookup failed",error?.message||String(error)); }
@@ -4327,11 +4384,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
     const channelCommand = casinoMatch ? { name: "casino", args: (casinoMatch[1] || "").trim() } : commandOf(channelText);
     if (channelCommand?.name === "casino") {
       try {
-        const rows = await env.DB.prepare("SELECT chat_id,config_json FROM group_settings").all();
-        let groupId = null;
-        for (const row of rows.results || []) {
-          try { const cfg = safeJson(row.config_json || "{}",{}); if (String(cfg.channel || "") === String(post.chat.id)) { groupId = row.chat_id; break; } } catch { /* safeJson handles malformed JSON and returns its fallback. */ }
-        }
+        const groupId = await linkedGroupIdForChannel(env, post.chat.id);
         if (!groupId) { await send(env, post.chat.id, "برای این کانال هیچ گروه متصلی با دستور /setchannel ثبت نشده است."); return; }
         const me = await tg(env, "getMe");
         const cm = await tg(env, "getChatMember", { chat_id: post.chat.id, user_id: me.id });
@@ -4354,8 +4407,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
     }
     if (channelCommand?.name === "sumdice") {
       try {
-        const rows=await env.DB.prepare("SELECT chat_id,config_json FROM group_settings").all(); let groupId=null;
-        for(const row of rows.results||[]){try{const cfg=safeJson(row.config_json||"{}",{});if(String(cfg.channel||"")===String(post.chat.id)){groupId=row.chat_id;break;}}catch { /* safeJson handles malformed JSON and returns its fallback. */ }}
+        const groupId=await linkedGroupIdForChannel(env,post.chat.id);
         if(!groupId){await send(env,post.chat.id,"برای این کانال هیچ گروه متصلی با دستور /setchannel ثبت نشده است.");return;}
         const bot=await tg(env,"getMe"),gm=await tg(env,"getChatMember",{chat_id:groupId,user_id:bot.id});
         if(["left","kicked"].includes(gm.status)||(gm.status==="restricted"&&gm.can_send_messages===false)){await send(env,post.chat.id,"ربات باید در گروه متصل عضو و دارای اجازه ارسال پیام باشد.");return;}
@@ -4367,14 +4419,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
     }
     if (channelCommand?.name === "dice") {
       try {
-        const settingsRows = await env.DB.prepare("SELECT chat_id,config_json FROM group_settings").all();
-        let linkedGroupId = null;
-        for (const row of settingsRows.results || []) {
-          try {
-            const groupConfig = safeJson(row.config_json || "{}",{});
-            if (String(groupConfig.channel || "") === String(post.chat.id)) { linkedGroupId = row.chat_id; break; }
-          } catch { /* safeJson handles malformed JSON and returns its fallback. */ }
-        }
+        const linkedGroupId = await linkedGroupIdForChannel(env, post.chat.id);
         if (!linkedGroupId) {
           await send(env, post.chat.id, "برای این کانال هیچ گروه متصلی با دستور /setchannel ثبت نشده است.");
           return;
@@ -4834,8 +4879,15 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   return moderate(env, ctx, msg);
 }
 
+function timingSafeEqualText(a, b) {
+  const enc = new TextEncoder(), x = enc.encode(String(a)), y = enc.encode(String(b));
+  let diff = x.length ^ y.length;
+  for (let i = 0; i < Math.max(x.length, y.length); i++) diff |= (x[i] || 0) ^ (y[i] || 0);
+  return diff === 0;
+}
+
 export default {
-  async scheduled(event,env,ctx) { try { await loadCustomEmoji(env); } catch (e) { console.log("custom emoji refresh error",e?.message||String(e)); } ctx.waitUntil(runScheduled(env).catch(e=>console.log("scheduled task error",e?.message||String(e)))); },
+  async scheduled(event,env,ctx) { configureSuperusers(env); try { await loadCustomEmoji(env); } catch (e) { console.log("custom emoji refresh error",e?.message||String(e)); } ctx.waitUntil(runScheduled(env).catch(e=>console.log("scheduled task error",e?.message||String(e)))); },
   async fetch(request, env, ctx) {
     configureSuperusers(env);
     const url = new URL(request.url);
@@ -4856,7 +4908,7 @@ export default {
       return new Response("Not found", { status: 404 });
     }
     const secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token");
-    if (!env.WEBHOOK_SECRET || secret !== env.WEBHOOK_SECRET) {
+    if (!env.WEBHOOK_SECRET || !secret || !timingSafeEqualText(secret, env.WEBHOOK_SECRET)) {
       return new Response("Unauthorized", { status: 401 });
     }
     let update;

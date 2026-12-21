@@ -143,7 +143,8 @@ export async function handleEventCallback(env,q) {
 }
 export async function runEventCountdown(env) {
   const p=localParts(new Date(),TZ(env));
-  if(p.hour!=="00" || p.minute!=="00") return;
+  // last_announced_on makes this idempotent, so any cron tick during the first local hour is enough.
+  if(p.hour!=="00") return;
   await ensureEventTables(env);
 
   const today=dateKey(p.year,p.month,p.day);

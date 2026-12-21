@@ -169,6 +169,13 @@ export async function createWheelPicker(env, msg) {
   });
 }
 
+function safeEqual(a, b) {
+  a = String(a); b = String(b);
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < Math.max(a.length, b.length); i++) diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
+  return diff === 0;
+}
+
 async function verifyInitData(initData, botToken) {
   if (!initData || !botToken) throw new Error("احراز هویت تلگرام در دسترس نیست.");
   const params = new URLSearchParams(initData);
@@ -180,7 +187,7 @@ async function verifyInitData(initData, botToken) {
   }
   const checkString = [...params.entries()]
     .filter(([key]) => key !== "hash")
-    .sort(([a], [b]) => a.localeCompare(b))
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([key, value]) => key + "=" + value)
     .join("\n");
 
@@ -194,7 +201,7 @@ async function verifyInitData(initData, botToken) {
   );
   const digest = await crypto.subtle.sign("HMAC", signingKey, encoder.encode(checkString));
   const actualHash = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, "0")).join("");
-  if (actualHash !== receivedHash) throw new Error("اعتبار ورود تلگرام تأیید نشد.");
+  if (!safeEqual(actualHash, receivedHash)) throw new Error("اعتبار ورود تلگرام تأیید نشد.");
 
   const userValue = params.get("user");
   if (!userValue) throw new Error("اطلاعات کاربر تلگرام وجود ندارد.");
@@ -403,7 +410,7 @@ export async function handleWheelCallback(env, update, apiOrigin) {
       });
     } catch (error) {
       await telegram(env, "sendMessage", {
-        chat_id: query.message.chat.id, text: "❌ ساخت گردونه در کانال ناموفق بود: " + escapeHtml(error?.message || "خطای نامشخص")
+        chat_id: query.message.chat.id, text: "❌ ساخت گردونه در کانال ناموفق بود: " + error?.message || "خطای نامشخص"
       });
     }
     return true;
@@ -422,7 +429,7 @@ export async function handleWheelCallback(env, update, apiOrigin) {
       });
     } catch (error) {
       await telegram(env, "sendMessage", {
-        chat_id: query.message.chat.id, text: "❌ ساخت گردونه ناموفق بود: " + escapeHtml(error?.message || "خطای نامشخص")
+        chat_id: query.message.chat.id, text: "❌ ساخت گردونه ناموفق بود: " + error?.message || "خطای نامشخص"
       });
     }
     return true;
