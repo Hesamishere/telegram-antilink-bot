@@ -344,6 +344,14 @@ function premiumButtonIcon(button, kind, map) {
   return button;
 }
 
+// A button gets one premium icon at most. Any warning sign that did not become that icon would render as
+// plain text in the label, so it is dropped instead of showing a non-premium emoji.
+function stripPlainWarning(button) {
+  if (!button || typeof button.text !== "string") return button;
+  const text = button.text.replace(/\u26A0\uFE0F?\s*/gu, "").replace(/\s{2,}/g, " ").trim();
+  return text && text !== button.text ? { ...button, text } : button;
+}
+
 function colorizeInlineKeyboard(payload) {
   const rows = payload?.reply_markup?.inline_keyboard;
   if (!Array.isArray(rows)) return payload;
@@ -429,7 +437,7 @@ function colorizeInlineKeyboard(payload) {
           } else if (/آمار|گزارش|وضعیت/u.test(label)) {
             iconKind = "stats";
           }
-          return premiumButtonIcon(result, iconKind, map);
+          return stripPlainWarning(premiumButtonIcon(result, iconKind, map));
         });
 
         const outputRows = [];
