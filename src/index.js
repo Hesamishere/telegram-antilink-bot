@@ -5622,10 +5622,7 @@ export default {
   async fetch(request, env, ctx) {
     configureSuperusers(env);
     const url = new URL(request.url);
-    // Arena API traffic does not use custom emoji data; keep live WebSocket handshakes lean.
-    if (!url.pathname.startsWith("/api/arena") && !url.pathname.startsWith("/api/chess")) {
-      try { await loadCustomEmoji(env); } catch (e) { console.log("custom emoji refresh error", e?.message||String(e)); }
-    }
+    // Keep webhook and health-check requests independent of optional custom-emoji/D1 loading.
     if (url.pathname.startsWith("/api/chess")) {
       return handleChessApi(request, env);
     }
@@ -5648,7 +5645,17 @@ export default {
     let update;
     try { update = await request.json(); }
     catch { return new Response("Bad request", { status: 400 }); }
-    ctx.waitUntil(processUpdate(env, ctx, update, url.toString()).catch(e => console.log("update error", e.message)));
+    const updateType = update.message ? "message" : update.edited_message ? "edited_message" :
+      update.callback_query ? "callback_query" : update.channel_post ? "channel_post" :
+      update.chat_member ? "chat_member" : update.my_chat_member ? "my_chat_member" :
+      update.chat_join_request ? "chat_join_request" : "other";
+    ctx.waitUntil(processUpdate(env, ctx, update, url.toString()).catch(e => {
+      console.log("update processing failed", JSON.stringify({
+        update_id: update.update_id ?? null,
+        type: updateType,
+        error: e?.stack || e?.message || String(e)
+      }));
+    }));
     return new Response("OK");
   },
 };
