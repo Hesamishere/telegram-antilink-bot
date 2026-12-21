@@ -4681,7 +4681,7 @@ async function welcome(env,msg) {
   for(const member of members) {
     if(member.is_bot && cfg.antibot===true) { try { await tg(env,"banChatMember",{chat_id:msg.chat.id,user_id:member.id}); await audit(env,msg.chat.id,"ربات تازه‌وارد مسدود شد: "+member.id); } catch(e) { console.log("anti-bot error",e?.message||String(e)); } continue; }
     if(member.is_bot) continue;
-    if(cfg.captcha===true||raidActive) {try{await challengeNewMember(env,msg.chat.id,member,cfg);}catch(e){console.log("captcha challenge error",e?.message||String(e));}continue;}
+    if(cfg.captcha===true||raidActive) {try{await challengeNewMember(env,msg.chat.id,member,cfg,{messageCheck:cfg.captcha_message_gate===true});}catch(e){console.log("captcha challenge error",e?.message||String(e));}continue;}
     if(cfg.welcome===false) continue;
     await sendWelcomeMessage(env,msg.chat.id,cfg,member,msg.chat.title||"");
   }
@@ -4844,8 +4844,11 @@ async function processUpdate(env,ctx,update,webhookUrl) {
         if (isMember) {
           await rememberGroupMember(env,chat,member.user);
         } else if (isGone) {
-          await env.DB.prepare("DELETE FROM group_users WHERE chat_id=? AND user_id=?")
-            .bind(String(chat.id),String(member.user.id)).run();
+          await env.DB.batch([
+            env.DB.prepare("DELETE FROM group_users WHERE chat_id=? AND user_id=?").bind(String(chat.id),String(member.user.id)),
+            env.DB.prepare("DELETE FROM captcha_message_verified WHERE chat_id=? AND user_id=?").bind(String(chat.id),String(member.user.id)),
+            env.DB.prepare("DELETE FROM captcha_pending WHERE chat_id=? AND user_id=? AND is_message_check=1").bind(String(chat.id),String(member.user.id))
+          ]);
         }
       } catch(e) { console.log("chat member sync error",e?.message||String(e)); }
     }
@@ -5180,7 +5183,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
     // regardless of whether group_users already contains them.
     if(["group","supergroup"].includes(msg.chat?.type) && msg.from?.id && !msg.from.is_bot) {
       const gateCfg=await config(env,msg.chat.id);
-      if(gateCfg.captcha===true && gateCfg.captcha_message_gate===true) {
+      if(gateCfg.captcha_message_gate===true) {
         let memberStatus=null;
         try { const member=await tg(env,"getChatMember",{chat_id:msg.chat.id,user_id:msg.from.id}); memberStatus=member.status; }
         catch(error) { console.log("captcha message-gate member lookup failed",error?.message||String(error)); return; }
