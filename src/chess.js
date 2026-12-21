@@ -73,6 +73,7 @@ async function announceChessResult(env,row) {
   let text;
   if(row.result==="checkmate") text="🏆 <b>پایان بازی شطرنج!</b>\n\nبرنده: <b>"+esc(winner||"بازیکن")+"</b>\nبا کیش‌ومات بازی را برد.";
   else if(row.result==="resigned") text="🏳️ <b>بازی شطرنج به پایان رسید.</b>\n\n🏆 برنده: <b>"+esc(winner||"بازیکن")+"</b>\nحریف تسلیم شد.";
+  else if(row.result==="timeout") text="⏱ <b>زمان بازی تمام شد!</b>\\n\\n🏆 برنده: <b>"+esc(winner||"بازیکن")+"</b>";
   else text="🤝 <b>بازی شطرنج مساوی شد.</b>";
   try { await tg(env,"sendMessage",{chat_id:row.chat_id,text,parse_mode:"HTML",...(row.invite_message_id?{reply_parameters:{message_id:row.invite_message_id,allow_sending_without_reply:true}}:{})}); }
   catch(error) { console.log("chess result announcement failed",error?.message||String(error)); }
@@ -175,10 +176,20 @@ export async function handleChessApi(request,env) {
     if(request.method==="GET"&&url.pathname==="/api/chess/session") {
       const id=(url.searchParams.get("id")||"").replace(/[^a-f0-9]/gi,"").slice(0,40);
       if(!id) return response({error:"شناسه بازی نامعتبر است."},400);
-      const row=await loadGame(env,id);
+      let row=await loadGame(env,id);
       if(!row) return response({error:"بازی پیدا نشد."},404);
       if(![String(row.white_id),String(row.black_id)].includes(String(user.id))) return response({error:"این بازی فقط برای دو بازیکن دعوت‌شده قابل دسترسی است."},403);
       if(row.status==="pending") return response({error:"بازیکن سیاه هنوز دعوت را نپذیرفته است."},409);
+      if(row.status==="active"&&row.turn_started_at) {
+        const turn=(new Chess(row.fen)).turn();
+        const remaining=Number(turn==="w"?row.clock_white_ms:row.clock_black_ms)-Math.max(0,Date.now()-Number(row.turn_started_at));
+        if(remaining<=0) {
+          const winnerId=turn==="w"?String(row.black_id):String(row.white_id);
+          const timed=await env.DB.prepare("UPDATE chess_games SET status='finished',winner_id=?,result='timeout',turn_started_at=NULL,updated_at=? WHERE id=? AND status='active' AND turn_started_at=?")
+            .bind(winnerId,now(),id,row.turn_started_at).run();
+          if(Number(timed.meta?.changes||0)===1) { row=await loadGame(env,id); await announceChessResult(env,row); }
+        }
+      }
       return response({game:publicGame(row,user.id)});
     }
     if(request.method==="POST"&&url.pathname==="/api/chess/move") {
@@ -190,6 +201,16 @@ export async function handleChessApi(request,env) {
       if(!color) return response({error:"فقط دو بازیکن دعوت‌شده اجازه حرکت دارند."},403);
       const game=new Chess(row.fen);
       if(game.turn()!==color) return response({error:"هنوز نوبت تو نیست."},409);
+      const elapsed=Math.max(0,Date.now()-Number(row.turn_started_at||Date.now()));
+      let whiteMs=Number(row.clock_white_ms),blackMs=Number(row.clock_black_ms);
+      if(color==="w") whiteMs-=elapsed; else blackMs-=elapsed;
+      if((color==="w"?whiteMs:blackMs)<=0) {
+        const winnerId=color==="w"?String(row.black_id):String(row.white_id);
+        const timed=await env.DB.prepare("UPDATE chess_games SET status='finished',winner_id=?,result='timeout',turn_started_at=NULL,updated_at=? WHERE id=? AND status='active' AND fen=?")
+          .bind(winnerId,now(),id,row.fen).run();
+        if(Number(timed.meta?.changes||0)===1) { const finished=await loadGame(env,id); await announceChessResult(env,finished); return response({game:publicGame(finished,user.id)}); }
+        return response({error:"وضعیت ساعت هم‌زمان تغییر کرده است."},409);
+      }
       const from=String(body.from||""),to=String(body.to||""),promotion=String(body.promotion||"q").toLowerCase();
       if(!/^[a-h][1-8]$/.test(from)||!/^[a-h][1-8]$/.test(to)||!["q","r","b","n"].includes(promotion)) return response({error:"حرکت نامعتبر است."},400);
       let move;
@@ -198,8 +219,10 @@ export async function handleChessApi(request,env) {
       let status="active",winnerId=null,resultName=null;
       if(game.isCheckmate()) { status="finished";winnerId=String(user.id);resultName="checkmate"; }
       else if(game.isDraw()) { status="finished";resultName=game.isStalemate()?"stalemate":"draw"; }
-      const updated=await env.DB.prepare("UPDATE chess_games SET fen=?,moves_json=?,status=?,winner_id=?,result=?,updated_at=? WHERE id=? AND status='active' AND fen=?")
-        .bind(game.fen(),JSON.stringify(game.history()),status,winnerId,resultName,now(),id,row.fen).run();
+      const increment=({rapid:0,blitz:2000,bullet:0}[row.time_control]||0);
+      if(color==="w") whiteMs+=increment; else blackMs+=increment;
+      const updated=await env.DB.prepare("UPDATE chess_games SET fen=?,moves_json=?,status=?,winner_id=?,result=?,clock_white_ms=?,clock_black_ms=?,turn_started_at=?,updated_at=? WHERE id=? AND status='active' AND fen=?")
+        .bind(game.fen(),JSON.stringify(game.history()),status,winnerId,resultName,Math.max(0,whiteMs),Math.max(0,blackMs),status==="active"?Date.now():null,now(),id,row.fen).run();
       if(Number(updated.meta?.changes||0)!==1) return response({error:"حرکت هم‌زمان دیگری ثبت شده؛ صفحه را تازه می‌کنیم."},409);
       const fresh=await loadGame(env,id);
       if(status==="finished") await announceChessResult(env,fresh);
