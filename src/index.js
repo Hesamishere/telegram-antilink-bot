@@ -2992,7 +2992,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
         await tg(env,"banChatMember",{chat_id:chatId,user_id:u.id});
         await trackModeration(env,chatId,u,"ban",true,"بن دستی",null);
         await audit(env,chatId,"کاربر "+u.id+" بن شد.");
-        return reply("⛔ "+mention(u)+" بن شد.",{parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"↩️ آنبن",callback_data:"b:unban:"+u.id}]]}});
+        return reply("⛔ "+mention(u)+" بن شد.",{parse_mode:"HTML"});
       } catch(e) { return reply("بن ناموفق بود؛ دسترسی Ban Users را بررسی کن. "+String(e?.message||"").slice(0,140)); }
     }
     case "unban": {
