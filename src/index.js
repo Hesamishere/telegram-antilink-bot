@@ -2653,7 +2653,7 @@ async function manualCaptchaKeyboard(env,chatId,userId,challenge,timeout=300,exp
     text:String(fruit.emoji||"")+" "+String(fruit.label||fruit.key||"گزینه"),
     callback_data:"mt:"+challenge.answer+":"+expires+":"+nonce+":"+await manualCaptchaSignature(env,chatId,userId,challenge.answer,expires,nonce,fruit.key)+":"+fruit.key
   })));
-  return {expires,keyboard:{inline_keyboard:[buttons]}};
+  return {expires,keyboard:{inline_keyboard:buttons.map(button=>[button])}};
 }
 async function challengeManualCaptcha(env,chatId,user,cfg={}) {
   const timeout=Math.max(60,Math.min(600,Number(cfg.captcha_timeout_seconds)||300));
@@ -2671,7 +2671,7 @@ async function challengeManualCaptcha(env,chatId,user,cfg={}) {
   }
   let sent;
   try {
-    sent=await telegramRequest(env,"sendMessage",{chat_id:chatId,text:mention(user)+" برای تست کپچا، "+timeout+" ثانیه فرصت داری میوهٔ بالا را از بین سه گزینه انتخاب کنی.\\n\\n"+challenge.target+"\\n\\nکدام گزینه با میوهٔ بالا یکیه؟",parse_mode:"HTML",reply_markup:signed.keyboard});
+    sent=await telegramRequest(env,"sendMessage",{chat_id:chatId,text:"🔐 <b>تست کپچا</b>\\n\\n"+mention(user)+" برای تکمیل آزمون، <b>"+timeout+" ثانیه</b> فرصت داری.\\n\\n🍉 <b>میوهٔ نمایش‌داده‌شده:</b>\\n"+challenge.target+"\\n\\n👇 <b>کدام گزینه با میوهٔ بالا مطابقت دارد؟</b>",parse_mode:"HTML",reply_markup:signed.keyboard});
   } catch(error) {
     try { await tg(env,"restrictChatMember",{chat_id:chatId,user_id:user.id,permissions:FULL_PERMISSIONS}); }
     catch(restoreError) { console.log("manual CAPTCHA restore after send failure failed",restoreError?.message||String(restoreError)); }
