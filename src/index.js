@@ -4974,8 +4974,8 @@ async function processUpdate(env,ctx,update,webhookUrl) {
         }
         rows.push([{text:"✖️ انصراف",callback_data:"invite_cfg:cancel:"+targetChatId+":"+ownerId}]);
         const status=step==="capacity"
-          ? "👥 حداکثر ورود: <b>"+(limit||"—")+"</b> ("+limitLabel+")\\n\\nابتدا ظرفیت لینک را انتخاب کن."
-          : "👥 حداکثر ورود: <b>"+limit+"</b> ("+limitLabel+")\\n⏱ اعتبار انتخاب‌شده: <b>"+(hours||"—")+"</b> ساعت ("+hourLabel+")\\n\\nحالا تاریخ انقضای لینک را انتخاب کن.";
+          ? "👥 حداکثر ورود انتخاب‌شده: <b>"+(limit||"—")+"</b> ("+limitLabel+")\\n\\nابتدا ظرفیت لینک را انتخاب کن."
+          : "👥 حداکثر ورود انتخاب‌شده: <b>"+limit+"</b> ("+limitLabel+")\\n⏱ اعتبار انتخاب‌شده: <b>"+(hours||"—")+"</b> ساعت ("+hourLabel+")\\n\\nحالا تاریخ انقضای لینک را انتخاب کن.";
         await tg(env,"editMessageText",{chat_id:targetChatId,message_id:q.message.message_id,text:"🔐 <b>تنظیم لینک دعوت محدود</b>\\n\\n"+status,parse_mode:"HTML",reply_markup:{inline_keyboard:rows},disable_web_page_preview:true});
       };
       if(onceMatch) {
