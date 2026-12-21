@@ -681,7 +681,8 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE INDEX IF NOT EXISTS spam_events_recent ON spam_events(chat_id,user_id,created_at)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS raid_joins (chat_id TEXT NOT NULL, user_id TEXT NOT NULL, created_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS raid_joins_recent ON raid_joins(chat_id,created_at)"),
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS captcha_pending (token TEXT PRIMARY KEY, chat_id TEXT NOT NULL, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL, answer TEXT NOT NULL DEFAULT 'apple', is_manual_test INTEGER NOT NULL DEFAULT 0)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS captcha_pending (token TEXT PRIMARY KEY, chat_id TEXT NOT NULL, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL, answer TEXT NOT NULL DEFAULT 'apple', is_manual_test INTEGER NOT NULL DEFAULT 0, is_message_check INTEGER NOT NULL DEFAULT 0)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS captcha_message_verified (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,verified_at INTEGER NOT NULL,PRIMARY KEY(chat_id,user_id))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS scheduled_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL, text TEXT NOT NULL, send_at INTEGER NOT NULL, created_by TEXT NOT NULL, claimed_at INTEGER, attempts INTEGER NOT NULL DEFAULT 0)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS channel_sessions (user_id TEXT PRIMARY KEY, group_id TEXT NOT NULL, created_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS known_groups (chat_id TEXT PRIMARY KEY, title TEXT, username TEXT, type TEXT, bot_status TEXT, updated_at INTEGER NOT NULL)"),
@@ -722,6 +723,7 @@ async function ensureFeatureTables(env) {
   ]);
   try { await env.DB.prepare("ALTER TABLE captcha_pending ADD COLUMN answer TEXT NOT NULL DEFAULT 'apple'").run(); } catch(error) { if(!/duplicate column name/i.test(String(error?.message||error))) console.log("captcha_pending answer migration failed",error?.message||String(error)); }
   try { await env.DB.prepare("ALTER TABLE captcha_pending ADD COLUMN is_manual_test INTEGER NOT NULL DEFAULT 0").run(); } catch(error) { if(!/duplicate column name/i.test(String(error?.message||error))) console.log("captcha_pending manual-test migration failed",error?.message||String(error)); }
+  try { await env.DB.prepare("ALTER TABLE captcha_pending ADD COLUMN is_message_check INTEGER NOT NULL DEFAULT 0").run(); } catch(error) { if(!/duplicate column name/i.test(String(error?.message||error))) console.log("captcha_pending message-check migration failed",error?.message||String(error)); }
   try { await env.DB.prepare("DELETE FROM panel_owners WHERE created_at < ?").bind(Math.floor(Date.now()/1000)-30*86400).run(); } catch(error) { console.log("stale panel ownership cleanup failed",error?.message||String(error)); }
   try { await env.DB.prepare("ALTER TABLE scheduled_messages ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0").run(); } catch(error) { if(!/duplicate column name/i.test(String(error?.message||error))) console.log("scheduled_messages attempts migration failed",error?.message||String(error)); }
   try { await env.DB.prepare("ALTER TABLE scheduled_messages ADD COLUMN claimed_at INTEGER").run(); } catch(error) { if(!/duplicate column name/i.test(String(error?.message||error))) console.log("scheduled_messages schema migration failed",error?.message||String(error)); }
@@ -1064,7 +1066,7 @@ function panelKeyboard(cfg, section=null, feature=null, isSudo=false) {
   return {inline_keyboard:rows};
 }
 function panelFeatureText(cfg,key) {
-  const captchaSettings=key==="captcha"?"\nزمان پاسخ: <b>"+(Number(cfg.captcha_timeout_seconds)||300)+" ثانیه</b>\nبرخورد با عدم تأیید: <b>"+(cfg.captcha_failure_action==="ban"?"بن دائمی":"اخراج از گروه")+"</b>":"";
+  const captchaSettings=key==="captcha"?"\nزمان پاسخ: <b>"+(Number(cfg.captcha_timeout_seconds)||300)+" ثانیه</b>\nبرخورد با عدم تأیید: <b>"+(cfg.captcha_failure_action==="ban"?"بن دائمی":"اخراج از گروه")+"</b>\nکپچا هنگام اولین پیام: <b>"+(cfg.captcha_message_gate===true?"روشن":"خاموش")+"</b>":"";
   const title=Object.values(PANEL_CATEGORIES).flatMap(c=>c.items).find(x=>x[1]===key)?.[0]||key;
   const hasPunishment=["antilink","antiswear","antispam","antiphishing","antiforward","antibot","antiraid"].includes(key);
   const action=cfg["punish_"+key]||"warn";
@@ -1888,7 +1890,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این گزینه معتبر نیست.",show_alert:true}); return true;
     }
     const [,token,choice]=match;
-    const row=await env.DB.prepare("SELECT chat_id,user_id,expires_at,answer,is_manual_test FROM captcha_pending WHERE token=?").bind(token).first();
+    const row=await env.DB.prepare("SELECT chat_id,user_id,expires_at,answer,is_manual_test,is_message_check FROM captcha_pending WHERE token=?").bind(token).first();
     if (!row || Number(row.expires_at)<Math.floor(Date.now()/1000) || String(q.from.id)!==String(row.user_id)) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این تأییدیه معتبر نیست یا منقضی شده.",show_alert:true}); return true;
     }
@@ -1900,6 +1902,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       return true;
     }
     await tg(env,"restrictChatMember",{chat_id:row.chat_id,user_id:row.user_id,permissions:FULL_PERMISSIONS});
+    if(Number(row.is_message_check||0)===1) await env.DB.prepare("INSERT OR REPLACE INTO captcha_message_verified(chat_id,user_id,verified_at) VALUES(?,?,?)").bind(String(row.chat_id),String(row.user_id),Math.floor(Date.now()/1000)).run();
     await env.DB.prepare("DELETE FROM captcha_pending WHERE token=?").bind(token).run();
     await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"تأیید شد؛ خوش آمدی!"});
     try { await tg(env,"deleteMessage",{chat_id:row.chat_id,message_id:q.message.message_id}); } catch { /* Cleanup tolerates messages that are already missing or no longer deletable. */ }
@@ -2052,14 +2055,45 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
     } else if(data==="p:captcha:settings") {
       const timeout=Number(cfg.captcha_timeout_seconds)||300;
       const failure=cfg.captcha_failure_action==="ban"?"ban":"kick";
+      const gate=cfg.captcha_message_gate===true;
       const timeoutOptions=[[60,"۱ دقیقه"],[120,"۲ دقیقه"],[300,"۵ دقیقه"],[600,"۱۰ دقیقه"]];
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🔐 <b>تنظیمات کپچا</b>\n\nزمان پاسخ: <b>"+timeout+" ثانیه</b>\nبرخورد در صورت تمام‌شدن زمان: <b>"+(failure==="ban"?"بن دائمی":"اخراج از گروه")+"</b>\n\nزمان و نوع برخورد دلخواه را انتخاب کن:",parse_mode:"HTML",reply_markup:{inline_keyboard:[
-        timeoutOptions.map(([value,label])=>({text:label+(timeout===value?" ✓":""),callback_data:"p:captcha:timeout:"+value,...(timeout===value?{style:"success"}:{})})),
-        [{text:"👢 فقط اخراج از گروه"+(failure==="kick"?" ✓":""),callback_data:"p:captcha:failure:kick",...(failure==="kick"?{style:"success"}:{})}],
-        [{text:"⛔ بن دائمی"+(failure==="ban"?" ✓":""),callback_data:"p:captcha:failure:ban",...(failure==="ban"?{style:"success"}:{})}],
+      const renderCaptchaSettings=async()=>{
+        const currentTimeout=Number(cfg.captcha_timeout_seconds)||300, currentFailure=cfg.captcha_failure_action==="ban"?"بن دائمی":"اخراج از گروه", currentGate=cfg.captcha_message_gate===true;
+        await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🔐 <b>تنظیمات کپچا</b>\\n\\nزمان پاسخ: <b>"+currentTimeout+" ثانیه</b>\\nبرخورد در صورت تمام‌شدن زمان: <b>"+currentFailure+"</b>\\nکپچا هنگام اولین پیام: <b>"+(currentGate?"روشن":"خاموش")+"</b>\\n\\nزمان، نوع برخورد و بررسی اعضا را تنظیم کن:",parse_mode:"HTML",reply_markup:{inline_keyboard:[
+          [{text:(currentGate?"🟢":"⚪")+" کپچا هنگام اولین پیام: "+(currentGate?"روشن":"خاموش"),callback_data:"p:captcha:messagegate",style:currentGate?"success":"danger"}],
+          timeoutOptions.map(([v,label])=>({text:label+(currentTimeout===v?" ✓":""),callback_data:"p:captcha:timeout:"+v,...(currentTimeout===v?{style:"success"}:{})})),
+          [{text:"👢 فقط اخراج از گروه"+(cfg.captcha_failure_action!=="ban"?" ✓":""),callback_data:"p:captcha:failure:kick",...(cfg.captcha_failure_action!=="ban"?{style:"success"}:{})}],
+          [{text:"⛔ بن دائمی"+(cfg.captcha_failure_action==="ban"?" ✓":""),callback_data:"p:captcha:failure:ban",...(cfg.captcha_failure_action==="ban"?{style:"success"}:{})}],
+          [{text:"⬅️ بازگشت به کپچا",callback_data:"p:feature:captcha:messages"}]
+        ]}});
+      };
+      await renderCaptchaSettings();
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
+    } else if(data==="p:captcha:messagegate") {
+      const enabling=cfg.captcha_message_gate!==true;
+      if(!enabling) {
+        const pending=await env.DB.prepare("SELECT user_id FROM captcha_pending WHERE chat_id=? AND is_message_check=1").bind(String(chatId)).all();
+        for(const row of pending.results||[]) {
+          try { await tg(env,"restrictChatMember",{chat_id:chatId,user_id:row.user_id,permissions:FULL_PERMISSIONS}); }
+          catch(error) { console.log("captcha message-gate permission restore failed",row.user_id,error?.message||String(error)); }
+        }
+        await env.DB.batch([
+          env.DB.prepare("DELETE FROM captcha_pending WHERE chat_id=? AND is_message_check=1").bind(String(chatId)),
+          env.DB.prepare("DELETE FROM captcha_message_verified WHERE chat_id=?").bind(String(chatId))
+        ]);
+      }
+      cfg.captcha_message_gate=enabling;
+      await saveConfig(env,chatId,cfg);
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:enabling?"بررسی کپچا هنگام اولین پیام روشن شد.":"خاموش شد و اطلاعات مربوط به این قابلیت پاک شد."});
+      const currentTimeout=Number(cfg.captcha_timeout_seconds)||300, currentFailure=cfg.captcha_failure_action==="ban"?"بن دائمی":"اخراج از گروه", currentGate=cfg.captcha_message_gate===true;
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🔐 <b>تنظیمات کپچا</b>\\n\\nزمان پاسخ: <b>"+currentTimeout+" ثانیه</b>\\nبرخورد در صورت تمام‌شدن زمان: <b>"+currentFailure+"</b>\\nکپچا هنگام اولین پیام: <b>"+(currentGate?"روشن":"خاموش")+"</b>\\n\\nزمان، نوع برخورد و بررسی اعضا را تنظیم کن:",parse_mode:"HTML",reply_markup:{inline_keyboard:[
+        [{text:(currentGate?"🟢":"⚪")+" کپچا هنگام اولین پیام: "+(currentGate?"روشن":"خاموش"),callback_data:"p:captcha:messagegate",style:currentGate?"success":"danger"}],
+        [[60,"۱ دقیقه"],[120,"۲ دقیقه"],[300,"۵ دقیقه"],[600,"۱۰ دقیقه"]].map(([v,label])=>({text:label+(currentTimeout===v?" ✓":""),callback_data:"p:captcha:timeout:"+v,...(currentTimeout===v?{style:"success"}:{})})),
+        [{text:"👢 فقط اخراج از گروه"+(cfg.captcha_failure_action!=="ban"?" ✓":""),callback_data:"p:captcha:failure:kick",...(cfg.captcha_failure_action!=="ban"?{style:"success"}:{})}],
+        [{text:"⛔ بن دائمی"+(cfg.captcha_failure_action==="ban"?" ✓":""),callback_data:"p:captcha:failure:ban",...(cfg.captcha_failure_action==="ban"?{style:"success"}:{})}],
         [{text:"⬅️ بازگشت به کپچا",callback_data:"p:feature:captcha:messages"}]
       ]}});
-      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
+      await audit(env,chatId,"بررسی کپچا هنگام اولین پیام "+(enabling?"روشن":"خاموش")+" شد."); return true;
     } else if(data.startsWith("p:captcha:timeout:") || data.startsWith("p:captcha:failure:")) {
       if(data.startsWith("p:captcha:timeout:")) {
         const value=Number(data.split(":")[3]);
@@ -2594,7 +2628,7 @@ async function challengeNewMember(env,chatId,user,cfg={},options={}) {
     throw new Error("CAPTCHA_RESTRICT_FAILED: "+String(error?.message||error));
   }
   try {
-    await env.DB.prepare("INSERT OR REPLACE INTO captcha_pending(token,chat_id,user_id,expires_at,answer,is_manual_test) VALUES(?,?,?,?,?,?)").bind(token,String(chatId),String(user.id),expires,challenge.answer,options.manualTest?1:0).run();
+    await env.DB.prepare("INSERT OR REPLACE INTO captcha_pending(token,chat_id,user_id,expires_at,answer,is_manual_test,is_message_check) VALUES(?,?,?,?,?,?,?)").bind(token,String(chatId),String(user.id),expires,challenge.answer,options.manualTest?1:0,options.messageCheck?1:0).run();
   } catch(error) {
     throw new Error("CAPTCHA_DB_INSERT_FAILED: "+String(error?.message||error));
   }
@@ -5141,6 +5175,31 @@ async function processUpdate(env,ctx,update,webhookUrl) {
       } catch(e) { console.log("left member cleanup error",e?.message||String(e)); }
     }
   }
+    // First-message captcha gate: challenge ordinary members on their first message,
+    // regardless of whether group_users already contains them.
+    if(["group","supergroup"].includes(msg.chat?.type) && msg.from?.id && !msg.from.is_bot) {
+      const gateCfg=await config(env,msg.chat.id);
+      if(gateCfg.captcha===true && gateCfg.captcha_message_gate===true) {
+        let memberStatus=null;
+        try { const member=await tg(env,"getChatMember",{chat_id:msg.chat.id,user_id:msg.from.id}); memberStatus=member.status; }
+        catch(error) { console.log("captcha message-gate member lookup failed",error?.message||String(error)); return; }
+        if(!["administrator","creator"].includes(memberStatus)) {
+          const pending=await env.DB.prepare("SELECT token FROM captcha_pending WHERE chat_id=? AND user_id=? AND is_message_check=1").bind(String(msg.chat.id),String(msg.from.id)).first();
+          if(pending) {
+            try { await tg(env,"deleteMessage",{chat_id:msg.chat.id,message_id:msg.message_id}); } catch {}
+            return;
+          }
+          const verified=await env.DB.prepare("SELECT 1 AS ok FROM captcha_message_verified WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).first();
+          if(!verified) {
+            try {
+              await challengeNewMember(env,msg.chat.id,msg.from,gateCfg,{messageCheck:true});
+              try { await tg(env,"deleteMessage",{chat_id:msg.chat.id,message_id:msg.message_id}); } catch {}
+            } catch(error) { console.log("captcha first-message challenge failed",error?.message||String(error)); }
+            return;
+          }
+        }
+      }
+    }
   if (await handleEchoMessage(env, msg)) return;
   if (msg.dice?.emoji === "🎲" && await handleOddEvenDiceMessage(env, msg)) return;
   if (msg.dice?.emoji === "🎲" && await handleSumDiceMessage(env, msg)) return;
