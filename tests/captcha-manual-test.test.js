@@ -8,7 +8,9 @@ assert.match(source, /if \(captchaTest && hasReply\).*name: "captcha", args: "te
 assert.match(source, /"setwelcomephoto".*"captcha"/s, "captcha test should accept arguments in the generic command parser");
 assert.match(source, /cmd\.name==="captcha" && args\[0\]==="test"/, "manual captcha test handler should exist");
 assert.match(source, /getChatMember.*target\.id/s, "manual test should validate target membership");
-assert.match(source, /challengeNewMember\(env,chatId,member\.user\|\|target,cfg\)/, "manual test should reuse the group's captcha configuration");
+assert.match(source, /challengeNewMember\(env,chatId,member\.user\|\|target,cfg,\{manualTest:true\}\)/, "manual test should mark its CAPTCHA challenge as a test");
+assert.match(source, /is_manual_test INTEGER NOT NULL DEFAULT 0/, "pending CAPTCHA rows should distinguish manual tests");
+assert.match(source, /if \(!Number\(row\.is_manual_test\|\|0\) && cfg\.welcome!==false\)/, "manual CAPTCHA completion must not send a welcome message");
 assert.match(source, /DELETE FROM captcha_pending WHERE chat_id=\? AND user_id=\?/, "new challenges should invalidate prior pending tokens");
 
 console.log("manual captcha test command tests passed");
