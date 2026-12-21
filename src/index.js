@@ -2656,9 +2656,14 @@ async function manualCaptchaKeyboard(env,chatId,userId,challenge,timeout=300,exp
   return {expires,keyboard:{inline_keyboard:[buttons]}};
 }
 async function challengeManualCaptcha(env,chatId,user,cfg={}) {
-  const challenge=createFruitCaptcha();
   const timeout=Math.max(60,Math.min(600,Number(cfg.captcha_timeout_seconds)||300));
-  const signed=await manualCaptchaKeyboard(env,chatId,user.id,challenge,timeout);
+  let challenge,signed;
+  try {
+    challenge=createFruitCaptcha();
+    signed=await manualCaptchaKeyboard(env,chatId,user.id,challenge,timeout);
+  } catch(error) {
+    throw new Error("CAPTCHA_PREPARE_FAILED: "+String(error?.message||error));
+  }
   try {
     await tg(env,"restrictChatMember",{chat_id:chatId,user_id:user.id,permissions:{can_send_messages:false},until_date:signed.expires+300});
   } catch(error) {
@@ -3157,6 +3162,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
     } catch(error) {
       const detail=String(error?.message||error);
       console.log("manual captcha challenge failed",detail);
+      if(detail.startsWith("CAPTCHA_PREPARE_FAILED:")) { const cause=detail.slice("CAPTCHA_PREPARE_FAILED:".length).trim().slice(0,500); return reply("❌ ساخت سؤال یا امضای گزینه‌های کپچا ناموفق شد.\n\nخطای دقیق: "+cause); }
       if(detail.startsWith("CAPTCHA_RESTRICT_FAILED:")) {
         if(/not enough rights|have no rights|administrator rights/i.test(detail)) return reply("❌ مرحله محدودسازی ناموفق بود: ربات اجازه محدودکردن این عضو را ندارد. دسترسی «محدودکردن اعضا» را بررسی کن.");
         if(/can't restrict|cannot restrict|can't be restricted/i.test(detail)) return reply("❌ مرحله محدودسازی ناموفق بود: تلگرام اجازه محدودکردن این حساب را نمی‌دهد.");
