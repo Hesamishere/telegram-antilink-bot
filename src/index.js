@@ -2221,18 +2221,8 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
         await env.DB.prepare("INSERT OR REPLACE INTO active_word_games(chat_id,word,created_at) VALUES(?,?,?)").bind(String(chatId),word,Math.floor(Date.now()/1000)).run();
         const sent=await send(env,chatId,"🔤 <b>حدس کلمه شروع شد!</b>\n\nحروف را مرتب کن:\n<code>"+escapeHtml(letters.join(" "))+"</code>\n\nاولین پاسخ درست برنده است.",{parse_mode:"HTML"});
         await pinGameStart(env,chatId,sent);
-      } else if(game==="timer" && !duration) {
-        await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"⏳ <b>مدت بازی سکوت را انتخاب کن</b>\nبعد از آخرین پیام، اگر تا پایان زمان انتخاب‌شده پیامی ارسال نشود، آخرین فرستنده برنده می‌شود.",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"۵ دقیقه",callback_data:"p:game:timer:300"},{text:"۱۵ دقیقه",callback_data:"p:game:timer:900"}],[{text:"۳۰ دقیقه",callback_data:"p:game:timer:1800"},{text:"۱ ساعت",callback_data:"p:game:timer:3600"}],[{text:"۶ ساعت",callback_data:"p:game:timer:21600"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:games"}]]}});
-      } else if(game==="timer" && [300,900,1800,3600,21600].includes(duration)) {
-        await cancelPreviousGames(env,chatId,"بازی سکوت");
-        const active=await env.DB.prepare("SELECT chat_id FROM quiet_timer_games WHERE chat_id=? AND status='active'").bind(String(chatId)).first();
-        if(active) { await send(env,chatId,"⚠️ در این گروه یک بازی سکوت فعال است. ابتدا آن را تمام کن."); return true; }
-        const now=Math.floor(Date.now()/1000),hostName=[q.from.first_name,q.from.last_name].filter(Boolean).join(" ")||"سازنده بازی";
-        await env.DB.prepare("INSERT INTO quiet_timer_games(chat_id,duration_seconds,creator_id,creator_name,last_user_id,last_user_name,last_username,last_message_at,status,created_at,finished_at,prompt_message_id) VALUES(?,?,?,?,NULL,NULL,NULL,NULL,'active',?,NULL,NULL)").bind(String(chatId),duration,String(q.from.id),hostName,now).run();
-        const label=duration%3600===0?(duration/3600)+" ساعت":(duration/60)+" دقیقه";
-        const sent=await send(env,chatId,"⏳ <b>بازی سکوت شروع شد!</b>\n\nاگر پس از آخرین پیام به مدت <b>"+label+"</b> پیامی ارسال نشود، آخرین فرستنده برنده می‌شود و گروه قفل خواهد شد.",{parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"⏹ اتمام بازی",callback_data:"quiet:end:"+now}]]}});
-        await pinGameStart(env,chatId,sent);
-        if(sent?.message_id) await env.DB.prepare("UPDATE quiet_timer_games SET prompt_message_id=? WHERE chat_id=? AND created_at=? AND status='active'").bind(Number(sent.message_id),String(chatId),now).run();
+      } else if(game==="timer") {
+        await promptInPanel(env,q,"quiet_timer_duration","⏳ <b>تنظیم زمان بازی سکوت</b>\n\nمدت دلخواه را در پاسخ به همین پیام بفرست.\n\nنمونه‌ها: <code>5m</code>، <code>30m</code>، <code>2h</code>، <code>1d</code>\n\nحداقل: ۱ دقیقه · حداکثر: ۷ روز");
       } else if(game==="sumdice") {
         await promptInPanel(env,q,"sumdice_setup","ساخت بازی مجموع تاس\n\nحریف را منشن کن و تعداد تاس را در Reply همین پیام بنویس.\nمثال: <code>@username 3</code>.");
       } else if(game==="oddeven") {
@@ -5425,6 +5415,30 @@ async function processUpdate(env,ctx,update,webhookUrl) {
         const cfg=await config(env,msg.chat.id); cfg.daily_report_time=normalized; await saveConfig(env,msg.chat.id,cfg);
         await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
         await editPanel("ساعت گزارش خودکار روی <b>"+normalized+"</b> به وقت تهران ذخیره شد."); return true;
+      }
+      if(panelPending.action==="quiet_timer_duration") {
+        if(raw==="/cancel") {
+          await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
+          await editPanel("تنظیم زمان بازی سکوت لغو شد.",{reply_markup:{inline_keyboard:[[{text:"بازگشت به بازی‌ها",callback_data:"p:folder:games"}]]}});
+          return true;
+        }
+        const duration=parseQuietDuration(raw);
+        if(duration===null||duration<60||duration>604800) {
+          await editPanel("زمان نامعتبر است. مدت را مثل <code>5m</code>، <code>2h</code> یا <code>1d</code> بفرست. حداقل ۱ دقیقه و حداکثر ۷ روز است؛ برای لغو /cancel بفرست.");
+          return true;
+        }
+        await cancelPreviousGames(env,msg.chat.id,"بازی سکوت");
+        const active=await env.DB.prepare("SELECT chat_id FROM quiet_timer_games WHERE chat_id=? AND status='active'").bind(String(msg.chat.id)).first();
+        if(active) { await editPanel("⚠️ در این گروه یک بازی سکوت فعال است. ابتدا آن را تمام کن."); return true; }
+        const now=Math.floor(Date.now()/1000),hostName=[msg.from.first_name,msg.from.last_name].filter(Boolean).join(" ")||"سازنده بازی";
+        await env.DB.prepare("INSERT INTO quiet_timer_games(chat_id,duration_seconds,creator_id,creator_name,last_user_id,last_user_name,last_username,last_message_at,status,created_at,finished_at,prompt_message_id) VALUES(?,?,?,?,NULL,NULL,NULL,NULL,'active',?,NULL,NULL)").bind(String(msg.chat.id),duration,String(msg.from.id),hostName,now).run();
+        const label=duration%86400===0?(duration/86400)+" روز":duration%3600===0?(duration/3600)+" ساعت":duration%60===0?(duration/60)+" دقیقه":duration+" ثانیه";
+        const sent=await send(env,msg.chat.id,"⏳ <b>بازی سکوت شروع شد!</b>\n\nاگر پس از آخرین پیام به مدت <b>"+label+"</b> پیامی ارسال نشود، آخرین فرستنده برنده می‌شود و گروه قفل خواهد شد.",{parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"⏹ اتمام بازی",callback_data:"quiet:end:"+now}]]}});
+        await pinGameStart(env,msg.chat.id,sent);
+        if(sent?.message_id) await env.DB.prepare("UPDATE quiet_timer_games SET prompt_message_id=? WHERE chat_id=? AND created_at=? AND status='active'").bind(Number(sent.message_id),String(msg.chat.id),now).run();
+        await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
+        await editPanel("✅ بازی سکوت با زمان <b>"+label+"</b> شروع شد.");
+        return true;
       }
       if(panelPending.action==="sumdice_setup") {
         const target=await commandTarget(env,{...msg,reply_to_message:null});
