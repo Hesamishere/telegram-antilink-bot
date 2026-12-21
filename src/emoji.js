@@ -369,7 +369,7 @@ function colorizeInlineKeyboard(payload) {
     if (/word|حدس.?کلمه|کلمه/u.test(value)) return "gameWord";
     if (/sum.?dice|مجموع.?تاس/u.test(value)) return "gameSumDice";
     if (/even|odd|زوج.?فرد|فرد.?زوج/u.test(value)) return "gameOddEven";
-    if (/silence|سکوت/u.test(value)) return "gameSilence";
+    if (/silence|بازی\s*سکوت/u.test(value)) return "gameSilence";
     if (/arena|آرنا|میدان/u.test(value)) return "gameArena";
     if (/wheel|spin|چرخ|گردونه/u.test(value)) return "gameWheel";
     if (/dice|تاس/u.test(value)) return "gameDice";
