@@ -2222,7 +2222,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
         const sent=await send(env,chatId,"🔤 <b>حدس کلمه شروع شد!</b>\n\nحروف را مرتب کن:\n<code>"+escapeHtml(letters.join(" "))+"</code>\n\nاولین پاسخ درست برنده است.",{parse_mode:"HTML"});
         await pinGameStart(env,chatId,sent);
       } else if(game==="timer") {
-        await promptInPanel(env,q,"quiet_timer_duration","⏳ <b>تنظیم زمان بازی سکوت</b>\n\nمدت دلخواه را در پاسخ به همین پیام بفرست.\n\nنمونه‌ها: <code>5m</code>، <code>30m</code>، <code>2h</code>، <code>1d</code>\n\nحداقل: ۱ دقیقه · حداکثر: ۷ روز");
+        await promptInPanel(env,q,"quiet_timer_duration","⏳ <b>زمان بازی سکوت</b>\n\nمدت بازی را در پاسخ به این پیام بفرست.\nمثال: <code>10m</code> یا <code>2h</code>\n\nاز ۱ دقیقه تا ۷ روز. لغو: <code>/cancel</code>");
       } else if(game==="sumdice") {
         await promptInPanel(env,q,"sumdice_setup","ساخت بازی مجموع تاس\n\nحریف را منشن کن و تعداد تاس را در Reply همین پیام بنویس.\nمثال: <code>@username 3</code>.");
       } else if(game==="oddeven") {
@@ -5424,14 +5424,14 @@ async function processUpdate(env,ctx,update,webhookUrl) {
         }
         const duration=parseQuietDuration(raw);
         if(duration===null||duration<60||duration>604800) {
-          await editPanel("زمان نامعتبر است. مدت را مثل <code>5m</code>، <code>2h</code> یا <code>1d</code> بفرست. حداقل ۱ دقیقه و حداکثر ۷ روز است؛ برای لغو /cancel بفرست.");
+          await editPanel("زمان معتبر نیست. نمونه: <code>10m</code>، <code>2h</code> یا <code>1d</code>. بازه مجاز ۱ دقیقه تا ۷ روز است.");
           return true;
         }
         await cancelPreviousGames(env,msg.chat.id,"بازی سکوت");
         const active=await env.DB.prepare("SELECT chat_id FROM quiet_timer_games WHERE chat_id=? AND status='active'").bind(String(msg.chat.id)).first();
         if(active) { await editPanel("⚠️ در این گروه یک بازی سکوت فعال است. ابتدا آن را تمام کن."); return true; }
         const now=Math.floor(Date.now()/1000),hostName=[msg.from.first_name,msg.from.last_name].filter(Boolean).join(" ")||"سازنده بازی";
-        await env.DB.prepare("INSERT INTO quiet_timer_games(chat_id,duration_seconds,creator_id,creator_name,last_user_id,last_user_name,last_username,last_message_at,status,created_at,finished_at,prompt_message_id) VALUES(?,?,?,?,NULL,NULL,NULL,NULL,'active',?,NULL,NULL)").bind(String(msg.chat.id),duration,String(msg.from.id),hostName,now).run();
+        await env.DB.prepare("INSERT INTO quiet_timer_games(chat_id,duration_seconds,creator_id,creator_name,last_user_id,last_user_name,last_username,last_message_at,status,created_at,finished_at,prompt_message_id) VALUES(?,?,?,?,NULL,NULL,NULL,NULL,'active',?,NULL,NULL) ON CONFLICT(chat_id) DO UPDATE SET duration_seconds=excluded.duration_seconds,creator_id=excluded.creator_id,creator_name=excluded.creator_name,last_user_id=NULL,last_user_name=NULL,last_username=NULL,last_message_at=NULL,status='active',created_at=excluded.created_at,finished_at=NULL,prompt_message_id=NULL").bind(String(msg.chat.id),duration,String(msg.from.id),hostName,now).run();;
         const label=duration%86400===0?(duration/86400)+" روز":duration%3600===0?(duration/3600)+" ساعت":duration%60===0?(duration/60)+" دقیقه":duration+" ثانیه";
         const sent=await send(env,msg.chat.id,"⏳ <b>بازی سکوت شروع شد!</b>\n\nاگر پس از آخرین پیام به مدت <b>"+label+"</b> پیامی ارسال نشود، آخرین فرستنده برنده می‌شود و گروه قفل خواهد شد.",{parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"⏹ اتمام بازی",callback_data:"quiet:end:"+now}]]}});
         await pinGameStart(env,msg.chat.id,sent);
