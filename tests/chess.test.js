@@ -21,9 +21,9 @@ class Statement {
   async run(){
     if(this.sql.startsWith("CREATE TABLE"))return {meta:{changes:0}};
     if(this.sql.startsWith("UPDATE chess_games SET fen=")){
-      const [fen,moves,status,winner,result,updated,id,oldFen]=this.values;
+      const [fen,moves,status,winner,result,whiteMs,blackMs,turnStartedAt,updated,id,oldFen]=this.values;
       if(!this.db.row||this.db.row.id!==id||this.db.row.status!=="active"||this.db.row.fen!==oldFen)return {meta:{changes:0}};
-      Object.assign(this.db.row,{fen,moves_json:moves,status,winner_id:winner,result,updated_at:updated});
+      Object.assign(this.db.row,{fen,moves_json:moves,status,winner_id:winner,result,clock_white_ms:whiteMs,clock_black_ms:blackMs,turn_started_at:turnStartedAt,updated_at:updated});
       return {meta:{changes:1}};
     }
     if(this.sql.startsWith("UPDATE chess_games SET status='finished'")){
@@ -40,7 +40,7 @@ class Statement {
   }
 }
 class FakeDB {
-  constructor(){this.row={id:"abc123",chat_id:"-100",white_id:"10",white_name:"White",black_id:"20",black_name:"Black",status:"active",fen:initialFen,moves_json:"[]",winner_id:null,result:null,updated_at:1};}
+  constructor(){this.row={id:"abc123",chat_id:"-100",white_id:"10",white_name:"White",black_id:"20",black_name:"Black",status:"active",fen:initialFen,moves_json:"[]",winner_id:null,result:null,time_control:"rapid",clock_white_ms:600000,clock_black_ms:600000,turn_started_at:Date.now(),updated_at:1};}
   prepare(sql){return new Statement(this,sql);}
 }
 async function call(db,path,user,body){
