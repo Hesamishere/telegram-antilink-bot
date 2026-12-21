@@ -574,8 +574,10 @@ function commandOf(text = "", entities = [], hasReply = false) {
   }
   const captchaTest = fallback.match(/^(?:[/.])?(?:تست|آزمایش|ازمایش)[ _]+کپچا(?:@\w+)?$/u);
   if (captchaTest && hasReply) return { name: "captcha", args: "test", token: "تست_کپچا", targetRequired: true };
-  const clearMutes = fallback.match(/^(?:[/.])?(?:حذف|پاکسازی)[ _]+سکوت(?:@\w+)?$/u);
+  const clearMutes = fallback.match(/^(?:[/.])?(?:حذف|پاکسازی)[ _]+(?:لیست[ _]+)?سکوت(?:@\w+)?$/u);
   if (clearMutes) return { name: "clearmutes", args: "", token: "حذف_سکوت" };
+  const clearBans = fallback.match(/^(?:[/.])?(?:حذف|پاکسازی)[ _]+(?:لیست[ _]+)?بن(?:ها)?(?:@\w+)?$/u);
+  if (clearBans) return { name: "clearbans", args: "", token: "پاکسازی_لیست_بن" };
   const cancelGame = fallback.match(/^(?:[/.])?لغو[ _]+بازی(?:@\w+)?$/u);
   if (cancelGame) return { name: "cancelgame", args: "", token: "لغو_بازی" };
   const sumDice = fallback.match(/^(?:[/.])?مجموع[ _]+تاس(?:@\w+)?(?:\s+([\s\S]*))?$/u);
