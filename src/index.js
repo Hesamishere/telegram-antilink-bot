@@ -572,7 +572,8 @@ function commandOf(text = "", entities = [], hasReply = false) {
     const args = (setTimer[1] || "").trim();
     return { name: "settimer", args, token: "set timer" };
   }
-  const captchaTest = fallback.match(/^(?:[/.])?(?:تست|آزمایش|ازمایش)[ _]+کپچا(?:@\\w+)?$/u);\n  if (captchaTest && hasReply) return { name: "captcha", args: "test", token: "تست_کپچا", targetRequired: true };\n  const clearMutes = fallback.match(/^(?:[/.])?(?:حذف|پاکسازی)[ _]+سکوت(?:@\w+)?$/u);
+  const captchaTest = fallback.match(/^(?:[/.])?(?:تست|آزمایش|ازمایش)[ _]+کپچا(?:@\w+)?$/u);
+  if (captchaTest && hasReply) return { name: "captcha", args: "test", token: "تست_کپچا", targetRequired: true };
   if (clearMutes) return { name: "clearmutes", args: "", token: "حذف_سکوت" };
   const cancelGame = fallback.match(/^(?:[/.])?لغو[ _]+بازی(?:@\w+)?$/u);
   if (cancelGame) return { name: "cancelgame", args: "", token: "لغو_بازی" };
