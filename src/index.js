@@ -4980,7 +4980,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
       };
       if(onceMatch) {
         await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"تنظیم لینک محدود"});
-        await send(env,targetChatId,"🔐 <b>تنظیم لینک دعوت محدود</b>\\n\\n👥 <b>مرحله ۱ از ۲: حداکثر تعداد ورود</b>\\n\\nابتدا ظرفیت لینک را انتخاب کن.",{parse_mode:"HTML",reply_markup:{inline_keyboard:[
+        await tg(env,"editMessageText",{chat_id:targetChatId,message_id:q.message.message_id,text:"🔐 <b>تنظیم لینک دعوت محدود</b>\\n\\n👥 <b>مرحله ۱ از ۲: حداکثر تعداد ورود</b>\\n\\nابتدا ظرفیت لینک را انتخاب کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:[
           [{text:"۱",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":1"},{text:"۵",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":5"},{text:"۱۰",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":10"},{text:"۳۰",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":30"},{text:"۵۰",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":50"}],
           [{text:"۱۰۰",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":100"},{text:"۵۰۰",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":500"},{text:"۱۰۰۰",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":1000"},{text:"۹۹۹۹۹",callback_data:"invite_cfg:m:"+targetChatId+":"+ownerId+":99999"}],
           [{text:"✖️ انصراف",callback_data:"invite_cfg:cancel:"+targetChatId+":"+ownerId}]
