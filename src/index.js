@@ -2957,7 +2957,14 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       let cleared = 0, failed = 0;
       for (const row of rows.results || []) {
         try {
-          await tg(env,"restrictChatMember",{chat_id:chatId,user_id:Number(row.user_id),permissions:FULL_PERMISSIONS});
+          let member=null;
+          try { member=await tg(env,"getChatMember",{chat_id:chatId,user_id:Number(row.user_id)}); }
+          catch(error) {
+            if(!/user not found|USER_NOT_PARTICIPANT|PARTICIPANT_ID_INVALID/i.test(String(error?.message||""))) throw error;
+          }
+          if(member&&!["left","kicked"].includes(member.status)) {
+            await tg(env,"restrictChatMember",{chat_id:chatId,user_id:Number(row.user_id),permissions:FULL_PERMISSIONS});
+          }
           await env.DB.prepare("UPDATE moderation_records SET active=0,reason=?,expires_at=NULL,updated_at=? WHERE chat_id=? AND user_id=? AND kind='mute' AND active=1")
             .bind("پاکسازی فهرست سکوت توسط ادمین",Math.floor(Date.now()/1000),String(chatId),String(row.user_id)).run();
           cleared++;
