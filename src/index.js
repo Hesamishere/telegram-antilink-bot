@@ -1040,6 +1040,7 @@ function panelKeyboard(cfg, section=null, feature=null, isSudo=false) {
   if(section && PANEL_CATEGORIES[section]) {
     if(section==="games") return {inline_keyboard:[
       [{text:"🎡 Spin",callback_data:"p:game:spin",style:"primary"},{text:"⚔️ Arena",callback_data:"p:game:arena",style:"primary"}],
+      [{text:"♟️ شطرنج",callback_data:"p:game:chess",style:"primary"}],
       [{text:"🧩 کوییز",callback_data:"p:game:quiz",style:"primary"},{text:"🔤 حدس کلمه",callback_data:"p:game:word",style:"primary"}],
       [{text:"🎯 مجموع تاس",callback_data:"p:game:sumdice",style:"primary"},{text:"⚖️ تاس زوج و فرد",callback_data:"p:game:oddeven",style:"primary"}],
       [{text:"⏳ بازی سکوت",callback_data:"p:game:timer",style:"primary"},{text:"🎰 اسلات",callback_data:"p:game:casino",style:"primary"}],
@@ -2180,7 +2181,9 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
     } else if(data.startsWith("p:game:")) {
       const parts=data.split(":"),game=parts[2],duration=Number(parts[3]||0);
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"در حال آماده‌سازی بازی..."});
-      if(game==="spin") {
+      if(game==="chess") {
+        await promptInPanel(env,q,"chess_opponent","♟️ <b>شروع بازی شطرنج</b>\n\nشناسه کاربری حریف را همراه با زمان بازی بفرست.\nنمونه‌ها: <code>@username rapid</code> یا <code>@username blitz</code> یا <code>@username bullet</code>\n\nزمان پیش‌فرض: Rapid. لغو: <code>/cancel</code>");
+      } else if(game==="spin") {
         await cancelPreviousGames(env,chatId,"گردونه");
         try { await createWheelSession(env,chatId,q.from,new URL(webhookUrl).origin); } catch(e) { await send(env,chatId,"❌ ساخت گردونه ناموفق بود: "+escapeHtml(e?.message||"خطای نامشخص")); }
       } else if(game==="arena") {
@@ -5415,6 +5418,24 @@ async function processUpdate(env,ctx,update,webhookUrl) {
         const cfg=await config(env,msg.chat.id); cfg.daily_report_time=normalized; await saveConfig(env,msg.chat.id,cfg);
         await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
         await editPanel("ساعت گزارش خودکار روی <b>"+normalized+"</b> به وقت تهران ذخیره شد."); return true;
+      }
+      if(panelPending.action==="chess_opponent") {
+        if(raw==="/cancel") {
+          await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
+          await editPanel("ساخت بازی شطرنج لغو شد.",{reply_markup:{inline_keyboard:[[{text:"بازگشت به بازی‌ها",callback_data:"p:folder:games"}]]}});
+          return true;
+        }
+        const match=raw.trim().match(/^@?([a-z0-9_]{5,32})(?:\\s+(rapid|blitz|bullet))?$/i);
+        if(!match) { await editPanel("شناسه حریف یا زمان بازی معتبر نیست. نمونه: <code>@username blitz</code>."); return true; }
+        const username=match[1],timeControl=(match[2]||"rapid").toLowerCase();
+        await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
+        try {
+          await startChessGame(env,msg,username,timeControl);
+          await editPanel("♟️ دعوت شطرنج ارسال شد. رنگ مهره‌ها به‌صورت تصادفی تعیین می‌شود و زمان بازی: <b>"+({rapid:"Rapid · 10+0",blitz:"Blitz · 3+2",bullet:"Bullet · 1+0"}[timeControl])+"</b>.",{reply_markup:{inline_keyboard:[[{text:"بازگشت به بازی‌ها",callback_data:"p:folder:games"}]]}});
+        } catch(error) {
+          await editPanel("❌ ساخت بازی ناموفق بود: "+escapeHtml(error?.message||"خطای نامشخص"),{reply_markup:{inline_keyboard:[[{text:"بازگشت به بازی‌ها",callback_data:"p:folder:games"}]]}});
+        }
+        return true;
       }
       if(panelPending.action==="quiet_timer_duration") {
         if(raw==="/cancel") {
