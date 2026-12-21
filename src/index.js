@@ -2190,7 +2190,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:await buildGroupStatsText(env,chatId,period),parse_mode:"HTML",reply_markup:statsKeyboard(period)});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="p:reports") {
-      const time=cfg.daily_report_time||"23:59";
+      const time=cfg.daily_report_time==="23:00"?"23:59":(cfg.daily_report_time||"23:59");
       const text="🌙 <b>گزارش خودکار گروه</b>\n\nوضعیت: <b>"+(cfg.dailyreport===true?"🟢 فعال":"⚪ خاموش")+"</b>\nساعت ارسال: <b>"+time+"</b> به وقت تهران\n\nگزارش شامل تعداد پیام‌ها، اعضای فعال و ۱۰ عضو برتر روز است.";
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text,parse_mode:"HTML",reply_markup:{inline_keyboard:[
         [{text:"گزارش خودکار: "+(cfg.dailyreport===true?"روشن":"خاموش"),callback_data:"p:report:toggle",style:cfg.dailyreport===true?"success":"danger"}],
@@ -2201,7 +2201,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       ]}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="p:report:toggle") {
-      cfg.dailyreport=cfg.dailyreport!==true; if(!cfg.daily_report_time) cfg.daily_report_time="23:59"; await saveConfig(env,chatId,cfg);
+      cfg.dailyreport=cfg.dailyreport!==true; if(!cfg.daily_report_time||cfg.daily_report_time==="23:00") cfg.daily_report_time="23:59"; await saveConfig(env,chatId,cfg);
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:cfg.dailyreport?"گزارش خودکار فعال شد.":"گزارش خودکار خاموش شد."});
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🌙 <b>گزارش خودکار گروه</b>\n\nوضعیت: <b>"+(cfg.dailyreport?"🟢 فعال":"⚪ خاموش")+"</b>\nساعت ارسال: <b>"+cfg.daily_report_time+"</b> به وقت تهران",parse_mode:"HTML",reply_markup:{inline_keyboard:[
         [{text:"گزارش خودکار: "+(cfg.dailyreport?"روشن":"خاموش"),callback_data:"p:report:toggle",style:cfg.dailyreport?"success":"danger"}],
@@ -2408,12 +2408,12 @@ async function runScheduled(env) {
   const groups=await env.DB.prepare(
     "SELECT chat_id,config_json FROM group_settings WHERE " +
     "CASE WHEN json_valid(config_json) THEN json_extract(config_json,'$.dailyreport') END=1 " +
-    "AND COALESCE(CASE WHEN json_valid(config_json) THEN json_extract(config_json,'$.daily_report_time') END,'23:59')<=? " +
+    "AND CASE WHEN COALESCE(CASE WHEN json_valid(config_json) THEN json_extract(config_json,'$.daily_report_time') END,'23:59')='23:00' THEN '23:59' ELSE COALESCE(CASE WHEN json_valid(config_json) THEN json_extract(config_json,'$.daily_report_time') END,'23:59') END<=? " +
     "AND COALESCE(CASE WHEN json_valid(config_json) THEN json_extract(config_json,'$.daily_report_date') END,'')<>?"
   ).bind(clock,day).all();
   for(const row of groups.results||[]) {
     try {
-      const cfg=safeJson(row.config_json||"{}",{}),reportTime=cfg.daily_report_time||"23:59";
+      const cfg=safeJson(row.config_json||"{}",{}),reportTime=cfg.daily_report_time==="23:00"?"23:59":(cfg.daily_report_time||"23:59");
       if(cfg.dailyreport===true && clock>=reportTime && cfg.daily_report_date!==day) {
         const report=await buildGroupStatsText(env,row.chat_id,"day");
         await send(env,row.chat_id,"🌙 <b>گزارش خودکار شبانه</b>\n\n"+report,{parse_mode:"HTML"});
