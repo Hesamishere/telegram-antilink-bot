@@ -113,17 +113,19 @@ export async function handleChessCallback(env,update,apiOrigin) {
     await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط بازیکن سیاه می‌تواند دعوت را بپذیرد.",show_alert:true});
     return true;
   }
+  const me=await tg(env,"getMe");
+  const payload=b64url(JSON.stringify({s:id,a:apiOrigin,m:"chess"}));
+  const link="https://t.me/"+me.username+"?startapp="+payload;
   const claimed=await env.DB.prepare("UPDATE chess_games SET status='active',updated_at=? WHERE id=? AND status='pending' AND black_id=?")
     .bind(now(),id,String(q.from.id)).run();
   if(Number(claimed.meta?.changes||0)!==1) {
     await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این دعوت قبلاً پذیرفته شده است.",show_alert:true});
     return true;
   }
-  const me=await tg(env,"getMe");
-  const payload=b64url(JSON.stringify({s:id,a:apiOrigin,m:"chess"}));
-  const link="https://t.me/"+me.username+"?startapp="+payload;
   const text="♟️ <b>بازی شطرنج شروع شد!</b>\n\n⚪ سفید: <b>"+esc(row.white_name)+"</b>\n⚫ سیاه: <b>"+esc(row.black_name)+"</b>\n\nفقط همین دو بازیکن می‌توانند حرکت کنند. هر دو از دکمه زیر وارد صفحه مشترک بازی شوید.";
-  await tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text,parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"♟️ ورود به صفحه شطرنج",url:link}]]}});
+  const markup={inline_keyboard:[[{text:"♟️ ورود به صفحه شطرنج",url:link}]]};
+  try { await tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text,parse_mode:"HTML",reply_markup:markup}); }
+  catch(error) { await tg(env,"sendMessage",{chat_id:q.message.chat.id,text,parse_mode:"HTML",reply_markup:markup}); }
   await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"دعوت پذیرفته شد؛ بازی شروع شد."});
   return true;
 }
