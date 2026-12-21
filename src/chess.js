@@ -20,8 +20,18 @@ async function ensureTable(env) {
     status TEXT NOT NULL DEFAULT 'pending', fen TEXT NOT NULL,
     moves_json TEXT NOT NULL DEFAULT '[]', winner_id TEXT,
     result TEXT, invite_message_id INTEGER,
+    time_control TEXT NOT NULL DEFAULT 'rapid',
+    clock_white_ms INTEGER NOT NULL DEFAULT 600000,
+    clock_black_ms INTEGER NOT NULL DEFAULT 600000,
+    turn_started_at INTEGER,
     created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
   )`).run();
+  for (const sql of [
+    "ALTER TABLE chess_games ADD COLUMN time_control TEXT NOT NULL DEFAULT 'rapid'",
+    "ALTER TABLE chess_games ADD COLUMN clock_white_ms INTEGER NOT NULL DEFAULT 600000",
+    "ALTER TABLE chess_games ADD COLUMN clock_black_ms INTEGER NOT NULL DEFAULT 600000",
+    "ALTER TABLE chess_games ADD COLUMN turn_started_at INTEGER"
+  ]) { try { await env.DB.prepare(sql).run(); } catch {} }
 }
 function corsHeaders() {
   return {
@@ -72,10 +82,17 @@ async function loadGame(env,id) {
 }
 function publicGame(row,userId) {
   const color=String(userId)===String(row.white_id)?"w":"b";
+  let whiteMs=Number(row.clock_white_ms??600000),blackMs=Number(row.clock_black_ms??600000);
+  if(row.status==="active"&&row.turn_started_at) {
+    const elapsed=Math.max(0,Date.now()-Number(row.turn_started_at));
+    if((new Chess(row.fen)).turn()==="w") whiteMs=Math.max(0,whiteMs-elapsed);
+    else blackMs=Math.max(0,blackMs-elapsed);
+  }
   return {
     id:row.id,status:row.status,fen:row.fen,moves:JSON.parse(row.moves_json||"[]"),
     white:{id:row.white_id,name:row.white_name},black:{id:row.black_id,name:row.black_name},
     color,winnerId:row.winner_id||null,result:row.result||null,
+    timeControl:row.time_control||"rapid",clocks:{whiteMs,blackMs},
     turn:row.status==="active"?(new Chess(row.fen)).turn():null,
     updatedAt:Number(row.updated_at||0)
   };
