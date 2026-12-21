@@ -1140,7 +1140,7 @@ function locksKeyboard(cfg) {
   const items=[["can_send_messages","متن"],["can_send_photos","عکس"],["can_send_videos","ویدئو"],["can_send_audios","صوت"],["can_send_documents","فایل"],["can_send_polls","نظرسنجی"],["can_send_other_messages","استیکر و گیف"],["can_add_web_page_previews","پیش‌نمایش لینک"],["can_invite_users","دعوت عضو"]];
   return {inline_keyboard:items.map(([key,label])=>{
     const locked=cfg.locks?.[key]===false;
-    return [{text:label+" · "+(locked?"🟢 قفل روشن ✓":"🔴 قفل خاموش ✕"),callback_data:"l:"+key,style:locked?"success":"danger"}];
+    return [{text:label+" "+(locked?"🟢":"🔴"),callback_data:"l:"+key,style:locked?"success":"danger"}];
   }).concat([[{text:"بازگشت به پنل",callback_data:"p:home"}]])};
 }
 async function applyConfiguredLocks(env,chatId,cfg) {
