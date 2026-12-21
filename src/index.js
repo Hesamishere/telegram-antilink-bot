@@ -4968,7 +4968,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
         ];
         if(hours&&limit) rows.push([{text:"✅ ساخت لینک با این تنظیمات",callback_data:"invite_cfg:make:"+targetChatId+":"+ownerId+":"+hours+":"+limit}]);
         rows.push([{text:"✖️ انصراف",callback_data:"invite_cfg:cancel:"+targetChatId+":"+ownerId}]);
-        await tg(env,"editMessageText",{chat_id:targetChatId,message_id:q.message.message_id,text:"🔐 <b>تنظیم لینک دعوت محدود</b>\n\n⏱ اعتبار انتخاب‌شده: <b>"+hourLabel+"</b>\n👥 حداکثر ورود انتخاب‌شده: <b>"+limitLabel+"</b>\n\nابتدا اعتبار و سپس ظرفیت را با دکمه‌ها انتخاب کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:rows},disable_web_page_preview:true});
+        await tg(env,"editMessageText",{chat_id:targetChatId,message_id:q.message.message_id,text:"🔐 <b>تنظیم لینک دعوت محدود</b>\n\n⏱ اعتبار انتخاب‌شده: <b>"+(hours||"—")+"</b> ساعت ("+hourLabel+")\n👥 حداکثر ورود انتخاب‌شده: <b>"+(limit||"—")+"</b> ("+limitLabel+")\n\nابتدا اعتبار و سپس ظرفیت را با دکمه‌ها انتخاب کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:rows},disable_web_page_preview:true});
       };
       if(onceMatch) {
         await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"تنظیم لینک محدود"});
