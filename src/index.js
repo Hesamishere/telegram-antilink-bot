@@ -3346,7 +3346,6 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
         target.is_bot ? "⚙️ پشتیبانی از اینلاین: " + (target.supports_inline_queries ? "بله" : "نامشخص") : ""
       ].filter(Boolean);
       const details = lines.join("\n");
-      const banMarkup = ["group","supergroup"].includes(chat.type) && !target.is_bot && String(target.id) !== String(msg.from?.id) ? {inline_keyboard:[[{text:"⛔ بن کردن کاربر",callback_data:"b:ask:"+target.id}]]} : undefined;
       try {
         const photos = await tg(env, "getUserProfilePhotos", { user_id: target.id, limit: 1 });
         const photoSizes = photos?.photos?.[0] || [];
@@ -3355,14 +3354,13 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
           return tg(env, "sendPhoto", {
             chat_id: chatId, photo: photo.file_id, caption: details,
             parse_mode: "HTML",
-            ...(banMarkup ? {reply_markup:banMarkup} : {}),
             reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true }
           });
         }
       } catch (e) {
         console.log("id profile photo error", e?.message || String(e));
       }
-      return send(env, chatId, details, { parse_mode: "HTML", ...(banMarkup ? {reply_markup:banMarkup} : {}), reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true } });
+      return send(env, chatId, details, { parse_mode: "HTML", reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true } });
     }
 
     case "link":
