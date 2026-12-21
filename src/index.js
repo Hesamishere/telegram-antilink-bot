@@ -658,7 +658,7 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE INDEX IF NOT EXISTS spam_events_recent ON spam_events(chat_id,user_id,created_at)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS raid_joins (chat_id TEXT NOT NULL, user_id TEXT NOT NULL, created_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS raid_joins_recent ON raid_joins(chat_id,created_at)"),
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS captcha_pending (token TEXT PRIMARY KEY, chat_id TEXT NOT NULL, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL, answer TEXT NOT NULL DEFAULT 'apple')"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS captcha_pending (token TEXT PRIMARY KEY, chat_id TEXT NOT NULL, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL, answer TEXT NOT NULL DEFAULT 'apple', is_manual_test INTEGER NOT NULL DEFAULT 0)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS scheduled_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL, text TEXT NOT NULL, send_at INTEGER NOT NULL, created_by TEXT NOT NULL, claimed_at INTEGER, attempts INTEGER NOT NULL DEFAULT 0)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS channel_sessions (user_id TEXT PRIMARY KEY, group_id TEXT NOT NULL, created_at INTEGER NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS known_groups (chat_id TEXT PRIMARY KEY, title TEXT, username TEXT, type TEXT, bot_status TEXT, updated_at INTEGER NOT NULL)"),
@@ -697,7 +697,8 @@ async function ensureFeatureTables(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS worker_usage_daily (day TEXT PRIMARY KEY,webhook_updates INTEGER NOT NULL DEFAULT 0,messages INTEGER NOT NULL DEFAULT 0,callbacks INTEGER NOT NULL DEFAULT 0,channel_posts INTEGER NOT NULL DEFAULT 0,membership_updates INTEGER NOT NULL DEFAULT 0,other_updates INTEGER NOT NULL DEFAULT 0)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS ai_usage_daily (day TEXT NOT NULL,model TEXT NOT NULL,calls INTEGER NOT NULL DEFAULT 0,retries INTEGER NOT NULL DEFAULT 0,frames INTEGER NOT NULL DEFAULT 0,input_tokens_est INTEGER NOT NULL DEFAULT 0,output_tokens_est INTEGER NOT NULL DEFAULT 0,input_tokens_reported INTEGER NOT NULL DEFAULT 0,output_tokens_reported INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(day,model))")
   ]);
-  try { await env.DB.prepare("ALTER TABLE captcha_pending ADD COLUMN answer TEXT NOT NULL DEFAULT 'apple'").run(); } catch(error) { if(!/duplicate column name/i.test(String(error?.message||error))) console.log("captcha_pending schema migration failed",error?.message||String(error)); }
+  try { await env.DB.prepare("ALTER TABLE captcha_pending ADD COLUMN answer TEXT NOT NULL DEFAULT 'apple'").run(); } catch(error) { if(!/duplicate column name/i.test(String(error?.message||error))) console.log("captcha_pending answer migration failed",error?.message||String(error)); }
+  try { await env.DB.prepare("ALTER TABLE captcha_pending ADD COLUMN is_manual_test INTEGER NOT NULL DEFAULT 0").run(); } catch(error) { if(!/duplicate column name/i.test(String(error?.message||error))) console.log("captcha_pending manual-test migration failed",error?.message||String(error)); }
   try { await env.DB.prepare("DELETE FROM panel_owners WHERE created_at < ?").bind(Math.floor(Date.now()/1000)-30*86400).run(); } catch(error) { console.log("stale panel ownership cleanup failed",error?.message||String(error)); }
   try { await env.DB.prepare("ALTER TABLE scheduled_messages ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0").run(); } catch(error) { if(!/duplicate column name/i.test(String(error?.message||error))) console.log("scheduled_messages attempts migration failed",error?.message||String(error)); }
   try { await env.DB.prepare("ALTER TABLE scheduled_messages ADD COLUMN claimed_at INTEGER").run(); } catch(error) { if(!/duplicate column name/i.test(String(error?.message||error))) console.log("scheduled_messages schema migration failed",error?.message||String(error)); }
@@ -1862,7 +1863,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این گزینه معتبر نیست.",show_alert:true}); return true;
     }
     const [,token,choice]=match;
-    const row=await env.DB.prepare("SELECT chat_id,user_id,expires_at,answer FROM captcha_pending WHERE token=?").bind(token).first();
+    const row=await env.DB.prepare("SELECT chat_id,user_id,expires_at,answer,is_manual_test FROM captcha_pending WHERE token=?").bind(token).first();
     if (!row || Number(row.expires_at)<Math.floor(Date.now()/1000) || String(q.from.id)!==String(row.user_id)) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این تأییدیه معتبر نیست یا منقضی شده.",show_alert:true}); return true;
     }
@@ -1878,7 +1879,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
     await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"تأیید شد؛ خوش آمدی!"});
     try { await tg(env,"deleteMessage",{chat_id:row.chat_id,message_id:q.message.message_id}); } catch { /* Cleanup tolerates messages that are already missing or no longer deletable. */ }
     const cfg=await config(env,row.chat_id);
-    if (cfg.welcome!==false) {
+    if (!Number(row.is_manual_test||0) && cfg.welcome!==false) {
       const member=await tg(env,"getChatMember",{chat_id:row.chat_id,user_id:row.user_id});
       await sendWelcomeMessage(env,row.chat_id,cfg,member.user,q.message.chat.title||"");
     }
@@ -2551,7 +2552,7 @@ async function detectSpam(env,msg,cfg) {
   await env.DB.prepare("DELETE FROM spam_events WHERE created_at<?").bind(now-120).run();
   return Number(recent?.duplicates||0)>=1 || Number(recent?.n||0)>=maxMessages;
 }
-async function challengeNewMember(env,chatId,user,cfg={}) {
+async function challengeNewMember(env,chatId,user,cfg={},options={}) {
   const bytes=new Uint8Array(8); crypto.getRandomValues(bytes);
   const token=[...bytes].map(x=>x.toString(16).padStart(2,"0")).join("");
   const challenge=createFruitCaptcha();
@@ -2568,7 +2569,7 @@ async function challengeNewMember(env,chatId,user,cfg={}) {
     throw new Error("CAPTCHA_RESTRICT_FAILED: "+String(error?.message||error));
   }
   try {
-    await env.DB.prepare("INSERT OR REPLACE INTO captcha_pending(token,chat_id,user_id,expires_at,answer) VALUES(?,?,?,?,?)").bind(token,String(chatId),String(user.id),expires,challenge.answer).run();
+    await env.DB.prepare("INSERT OR REPLACE INTO captcha_pending(token,chat_id,user_id,expires_at,answer,is_manual_test) VALUES(?,?,?,?,?,?)").bind(token,String(chatId),String(user.id),expires,challenge.answer,options.manualTest?1:0).run();
   } catch(error) {
     throw new Error("CAPTCHA_DB_INSERT_FAILED: "+String(error?.message||error));
   }
@@ -3042,7 +3043,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
     if(!["administrator","creator"].includes(botMember.status)) return reply("❌ ربات ادمین گروه نیست؛ برای اجرای کپچا باید ربات را ادمین کنی.");
     if(botMember.status!=="creator" && botMember.can_restrict_members!==true) return reply("❌ دسترسی «محدودکردن اعضا» برای ربات فعال نیست. این دسترسی را در فهرست اختیارات ادمین ربات روشن کن.");
     try {
-      await challengeNewMember(env,chatId,member.user||target,cfg);
+      await challengeNewMember(env,chatId,member.user||target,cfg,{manualTest:true});
     } catch(error) {
       const detail=String(error?.message||error);
       console.log("manual captcha challenge failed",detail);
