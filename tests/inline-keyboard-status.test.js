@@ -106,4 +106,20 @@ assert.ok(slotSetupButtons[0][1].icon_custom_emoji_id, "777 button should receiv
 assert.doesNotMatch(slotSetupButtons[0][0].text, /🎯/u);
 assert.doesNotMatch(slotSetupButtons[0][1].text, /7️⃣/u);
 
+const stableStatusColors = applyCustomEmojiPayload("sendMessage", { reply_markup: { inline_keyboard: [[
+  { text: "روشن · خاموش کن", callback_data: "p:toggle:welcome", style: "success" },
+  { text: "خاموش · روشن کن", callback_data: "p:toggle:antilink", style: "danger" },
+  { text: "قانون غیرفعال", callback_data: "nsfw:rule:toggle:1", style: "danger" }
+]] } }).reply_markup.inline_keyboard.flat();
+assert.equal(stableStatusColors[0].style, "success", "the action phrase must not turn an enabled button red");
+assert.equal(stableStatusColors[1].style, "danger");
+assert.equal(stableStatusColors[2].style, "danger");
+
+const inferredStatusColors = applyCustomEmojiPayload("sendMessage", { reply_markup: { inline_keyboard: [[
+  { text: "قابلیت روشن (فعال)", callback_data: "feature:welcome" },
+  { text: "قابلیت خاموش (غیرفعال)", callback_data: "feature:antilink" }
+]] } }).reply_markup.inline_keyboard.flat();
+assert.equal(inferredStatusColors[0].style, "success");
+assert.equal(inferredStatusColors[1].style, "danger");
+
 console.log("inline keyboard semantic-color tests passed");
