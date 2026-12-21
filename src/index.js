@@ -346,6 +346,71 @@ function escapeHtml(s) {
   return String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 }
+
+function welcomeMediaFromMessage(msg) {
+  if (msg?.photo?.length) return { type: "photo", file_id: msg.photo[msg.photo.length - 1].file_id };
+  for (const type of ["video", "animation", "document", "audio", "voice"]) {
+    if (msg?.[type]?.file_id) return { type, file_id: msg[type].file_id };
+  }
+  return null;
+}
+function getWelcomeMedia(cfg) {
+  if (cfg?.welcome_media?.file_id && ["photo", "video", "animation", "document", "audio", "voice"].includes(cfg.welcome_media.type)) return cfg.welcome_media;
+  return cfg?.welcome_photo ? { type: "photo", file_id: cfg.welcome_photo } : null;
+}
+function buildWelcomeContent(cfg, member, groupTitle, prefix = "") {
+  const template = String(cfg?.welcome_text || DEFAULT_WELCOME);
+  const sourceEntities = Array.isArray(cfg?.welcome_entities) ? cfg.welcome_entities : [];
+  const replacements = [];
+  const pattern = /\{name\}|\{group\}/gu;
+  let match;
+  while ((match = pattern.exec(template))) {
+    const isName = match[0] === "{name}";
+    const value = isName ? ([member?.first_name, member?.last_name].filter(Boolean).join(" ") || "کاربر") : String(groupTitle || "");
+    replacements.push({ start: match.index, end: match.index + match[0].length, value, mention: isName });
+  }
+  let text = "", cursor = 0;
+  const mentionEntities = [];
+  for (const item of replacements) {
+    text += template.slice(cursor, item.start);
+    const offset = text.length;
+    text += item.value;
+    if (item.mention && member?.id != null && item.value) mentionEntities.push({ type: "text_mention", offset, length: item.value.length, user: member });
+    cursor = item.end;
+  }
+  text += template.slice(cursor);
+  const entities = sourceEntities.flatMap(entity => {
+    const start = Number(entity?.offset), end = start + Number(entity?.length);
+    if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start) return [];
+    if (replacements.some(item => start < item.end && end > item.start)) return [];
+    const shift = replacements.reduce((total, item) => total + (item.end <= start ? item.value.length - (item.end - item.start) : 0), 0);
+    return [{ ...entity, offset: start + shift }];
+  }).concat(mentionEntities);
+  if (!template.includes("{name}") && member?.id != null) {
+    const name = [member.first_name, member.last_name].filter(Boolean).join(" ") || "کاربر";
+    text = name + "\n" + text;
+    for (const entity of entities) entity.offset += name.length + 1;
+    entities.push({ type: "text_mention", offset: 0, length: name.length, user: member });
+  }
+  if (prefix) {
+    text = prefix + text;
+    for (const entity of entities) entity.offset += prefix.length;
+  }
+  return { text, entities: entities.sort((a, b) => a.offset - b.offset) };
+}
+async function sendWelcomeMessage(env, chatId, cfg, member, groupTitle, prefix = "") {
+  const content = buildWelcomeContent(cfg, member, groupTitle, prefix);
+  const media = getWelcomeMedia(cfg);
+  const extra = cfg?.rules_url ? { reply_markup: { inline_keyboard: [[{ text: "📜 قوانین گروه", url: cfg.rules_url }]] } } : {};
+  if (media) {
+    const caption = content.text.slice(0, 1024);
+    const captionEntities = content.entities.filter(entity => entity.offset + entity.length <= caption.length);
+    const method = { photo: "sendPhoto", video: "sendVideo", animation: "sendAnimation", document: "sendDocument", audio: "sendAudio", voice: "sendVoice" }[media.type];
+    return tg(env, method, { chat_id: chatId, [media.type]: media.file_id, caption, ...(captionEntities.length ? { caption_entities: captionEntities } : {}), ...extra });
+  }
+  return send(env, chatId, content.text, { ...(content.entities.length ? { entities: content.entities } : {}), ...extra });
+}
+
 function collapse(s) { return s.replace(/(.)\1+/gu, "$1"); }
 const BAD = new Set(BAD_WORDS.map(collapse));
 function hasSwear(text) {
@@ -1772,11 +1837,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
     const cfg=await config(env,row.chat_id);
     if (cfg.welcome!==false) {
       const member=await tg(env,"getChatMember",{chat_id:row.chat_id,user_id:row.user_id});
-      let text=escapeHtml(cfg.welcome_text||DEFAULT_WELCOME);
-      text=text.replaceAll("{name}",mention(member.user)).replaceAll("{group}",escapeHtml(q.message.chat.title||""));
-      const extra={parse_mode:"HTML"};
-      if(cfg.rules_url) extra.reply_markup={inline_keyboard:[[{text:"📜 قوانین گروه",url:cfg.rules_url}]]};
-      if(cfg.welcome_photo) await tg(env,"sendPhoto",{chat_id:row.chat_id,photo:cfg.welcome_photo,caption:text.slice(0,1024),...extra}); else await send(env,row.chat_id,text,extra);
+      await sendWelcomeMessage(env,row.chat_id,cfg,member.user,q.message.chat.title||"");
     }
     await audit(env,row.chat_id,"عضو "+row.user_id+" کپچا را تکمیل کرد.");
     return true;
@@ -1921,34 +1982,29 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       await audit(env,chatId,"وضعیت "+key+" از پنل به "+(cfg[key]?"فعال":"خاموش")+" تغییر کرد."); return true;
     } else if(data==="p:welcome:settings") {
       const template=String(cfg.welcome_text||DEFAULT_WELCOME);
-      const photoStatus=cfg.welcome_photo?"🖼 عکس خوش‌آمد تنظیم شده است.":"🖼 عکسی تنظیم نشده است.";
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"👋 <b>تنظیمات خوش‌آمدگویی</b>\n\nوضعیت: <b>"+(cfg.welcome!==false?"🟢 فعال":"⚪ خاموش")+"</b>\n"+photoStatus+"\n\n<b>متن فعلی:</b>\n<code>"+escapeHtml(template).slice(0,2500)+"</code>\n\nمتغیرهای قابل استفاده: <code>{name}</code> نام عضو و <code>{group}</code> نام گروه.",parse_mode:"HTML",reply_markup:{inline_keyboard:[
+      const media=getWelcomeMedia(cfg);
+      const mediaStatus=media?"🎞 مدیای خوش‌آمد تنظیم شده است ("+media.type+").":"🎞 مدیایی تنظیم نشده است.";
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"👋 <b>تنظیمات خوش‌آمدگویی</b>\n\nوضعیت: <b>"+(cfg.welcome!==false?"🟢 فعال":"⚪ خاموش")+"</b>\n"+mediaStatus+"\n\n<b>متن فعلی:</b>\n<code>"+escapeHtml(template).slice(0,2500)+"</code>\n\nمتغیرهای قابل استفاده: <code>{name}</code> نام عضو و <code>{group}</code> نام گروه.",parse_mode:"HTML",reply_markup:{inline_keyboard:[
         [{text:"✏️ تغییر متن خوش‌آمد",callback_data:"p:welcome:text"}],
-        [{text:"🖼 تنظیم یا تغییر عکس",callback_data:"p:welcome:photo"}],
-        ...(cfg.welcome_photo?[[{text:"🗑 حذف عکس خوش‌آمد",callback_data:"p:welcome:photooff",style:"danger"}]]:[]),
+        [{text:"🎞 تنظیم یا تغییر مدیا",callback_data:"p:welcome:media"}],
+        ...(media?[[{text:"🗑 حذف مدیای خوش‌آمد",callback_data:"p:welcome:mediaoff",style:"danger"}]]:[]),
         [{text:"👁 پیش‌نمایش پیام",callback_data:"p:welcome:preview"}],
         [{text:"⬅️ بازگشت به خوش‌آمدگویی",callback_data:"p:feature:welcome:messages"}]
       ]}});
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
     } else if(data==="p:welcome:text") {
-      await promptInPanel(env,q,"welcome_text","✏️ <b>تغییر متن خوش‌آمدگویی</b>\n\nمتن جدید را در Reply همین پیام بفرست. می‌توانی از <code>{name}</code> برای نام عضو و <code>{group}</code> برای نام گروه استفاده کنی.\nبرای لغو، <code>/cancel</code> بفرست.");
+      await promptInPanel(env,q,"welcome_text","✏️ <b>تغییر متن خوش‌آمدگویی</b>\n\nمتن را در Reply همین پیام بفرست. قالب‌بندی و ایموجی‌های پرمیوم هم حفظ می‌شوند. از <code>{name}</code> و <code>{group}</code> هم می‌توانی استفاده کنی.\nبرای لغو، <code>/cancel</code> بفرست.");
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
-    } else if(data==="p:welcome:photo") {
-      await promptInPanel(env,q,"welcome_photo","🖼 <b>تنظیم عکس خوش‌آمدگویی</b>\n\nیک عکس را در Reply همین پیام ارسال کن.\nبرای لغو، <code>/cancel</code> بفرست.");
+    } else if(data==="p:welcome:media" || data==="p:welcome:photo") {
+      await promptInPanel(env,q,"welcome_media","🎞 <b>تنظیم مدیای خوش‌آمدگویی</b>\n\nیک عکس، ویدئو، GIF، فایل، صوت یا ویس را در Reply همین پیام ارسال کن.\nبرای لغو، <code>/cancel</code> بفرست.");
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
-    } else if(data==="p:welcome:photooff") {
-      delete cfg.welcome_photo; await saveConfig(env,chatId,cfg);
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🗑 عکس خوش‌آمد حذف شد.",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"⬅️ بازگشت به تنظیمات خوش‌آمد",callback_data:"p:welcome:settings"}]]}});
-      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"عکس حذف شد."});
-      await audit(env,chatId,"عکس خوش‌آمدگویی حذف شد."); return true;
+    } else if(data==="p:welcome:mediaoff" || data==="p:welcome:photooff") {
+      delete cfg.welcome_media; delete cfg.welcome_photo; await saveConfig(env,chatId,cfg);
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🗑 مدیای خوش‌آمد حذف شد.",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"⬅️ بازگشت به تنظیمات خوش‌آمد",callback_data:"p:welcome:settings"}]]}});
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"مدیا حذف شد."});
+      await audit(env,chatId,"مدیای خوش‌آمدگویی حذف شد."); return true;
     } else if(data==="p:welcome:preview") {
-      const template=String(cfg.welcome_text||DEFAULT_WELCOME);
-      let preview=escapeHtml(template).replaceAll("{name}",'<a href="tg://user?id='+q.from.id+'">'+escapeHtml(q.from.first_name||"عضو")+'</a>').replaceAll("{group}",escapeHtml(q.message.chat.title||"گروه"));
-      if(!template.includes("{name}")) preview='<a href="tg://user?id='+q.from.id+'">'+escapeHtml(q.from.first_name||"عضو")+'</a>\n'+preview;
-      const extra={parse_mode:"HTML"};
-      if(cfg.rules_url) extra.reply_markup={inline_keyboard:[[{text:"📜 قوانین گروه",url:cfg.rules_url}]]};
-      if(cfg.welcome_photo) await tg(env,"sendPhoto",{chat_id:chatId,photo:cfg.welcome_photo,caption:"👁 <b>پیش‌نمایش خوش‌آمدگویی</b>\n\n"+preview.slice(0,950),...extra});
-      else await send(env,chatId,"👁 <b>پیش‌نمایش خوش‌آمدگویی</b>\n\n"+preview,extra);
+      await sendWelcomeMessage(env,chatId,cfg,q.from,q.message.chat.title||"گروه","👁 پیش‌نمایش خوش‌آمدگویی\n\n");
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"پیش‌نمایش در گروه ارسال شد."}); return true;
     } else if(data.startsWith("p:punish:")) {
       const key=data.slice(9);
@@ -3235,6 +3291,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       const text = msg.text.split(/\s+/, 2)[1] ? msg.text.replace(/^\/?setwelcome(?:@\w+)?\s*/i, "") : "";
       if (!text) return reply( "استفاده: /setwelcome متن\nمی‌تونی {name} و {group} بذاری.");
       cfg.welcome_text = text;
+      delete cfg.welcome_entities;
       await saveConfig(env, chatId, cfg);
       await audit(env,chatId,"متن خوش‌آمدگویی تغییر کرد.");
       return reply( "پیام خوش‌آمد ذخیره شد.");
@@ -4338,12 +4395,7 @@ async function welcome(env,msg) {
     if(member.is_bot) continue;
     if(cfg.captcha===true||raidActive) {try{await challengeNewMember(env,msg.chat.id,member);}catch(e){console.log("captcha challenge error",e?.message||String(e));}continue;}
     if(cfg.welcome===false) continue;
-    const welcomeTemplate=String(cfg.welcome_text||DEFAULT_WELCOME);
-    let text=escapeHtml(welcomeTemplate);
-    text=text.replaceAll("{name}",mention(member)).replaceAll("{group}",escapeHtml(msg.chat.title||""));
-    if(!welcomeTemplate.includes("{name}")) text=mention(member)+"\n"+text;    const extra={parse_mode:"HTML"};
-    if(cfg.rules_url) extra.reply_markup={inline_keyboard:[[{text:"📜 قوانین گروه",url:cfg.rules_url}]]};
-    if(cfg.welcome_photo) await tg(env,"sendPhoto",{chat_id:msg.chat.id,photo:cfg.welcome_photo,caption:text.slice(0,1024),...extra}); else await send(env,msg.chat.id,text,extra);
+    await sendWelcomeMessage(env,msg.chat.id,cfg,member,msg.chat.title||"");
   }
 }
 function privateMenuKeyboard(userId,botUsername=null){
@@ -4797,7 +4849,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
       await env.DB.prepare("UPDATE quiet_timer_games SET last_user_id=?,last_user_name=?,last_username=?,last_message_at=? WHERE chat_id=? AND status='active' AND (last_message_at IS NULL OR last_message_at+duration_seconds>?)").bind(String(msg.from.id),[msg.from.first_name,msg.from.last_name].filter(Boolean).join(" ")||"کاربر",msg.from.username||null,activityAt,String(msg.chat.id),activityAt).run();
     } catch(e) { console.log("quiet timer activity update error",e?.message||String(e)); }
   }
-  if(msg.from && !msg.from.is_bot && msg.reply_to_message?.from?.is_bot && (msg.text?.trim() || msg.photo?.length)) {
+  if(msg.from && !msg.from.is_bot && msg.reply_to_message?.from?.is_bot && (msg.text?.trim() || welcomeMediaFromMessage(msg))) {
     const panelPending=await env.DB.prepare("SELECT action,prompt_message_id FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).first();
     if(panelPending && String(panelPending.prompt_message_id)===String(msg.reply_to_message.message_id)) {
       const panelMessageId=Number(panelPending.prompt_message_id);
@@ -4812,24 +4864,24 @@ async function processUpdate(env,ctx,update,webhookUrl) {
         }
         if(!raw) { await editPanel("متن خالی قابل ذخیره نیست. متن را دوباره در Reply همین پیام بفرست یا /cancel بزن."); return true; }
         if(raw.length>3500) { await editPanel("متن بیش از حد طولانی است؛ حداکثر ۳۵۰۰ نویسه مجاز است. کوتاه‌تر بفرست."); return true; }
-        const cfg=await config(env,msg.chat.id); cfg.welcome_text=raw; await saveConfig(env,msg.chat.id,cfg);
+        const cfg=await config(env,msg.chat.id); cfg.welcome_text=raw; cfg.welcome_entities=Array.isArray(msg.entities)?msg.entities:[]; await saveConfig(env,msg.chat.id,cfg);
         await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
         await audit(env,msg.chat.id,"متن خوش‌آمدگویی از پنل تغییر کرد.");
         await editPanel("✅ متن خوش‌آمدگویی ذخیره شد.",{reply_markup:{inline_keyboard:[[{text:"👁 پیش‌نمایش پیام",callback_data:"p:welcome:preview"}],[{text:"بازگشت به تنظیمات خوش‌آمد",callback_data:"p:welcome:settings"}]]}});
         return true;
       }
-      if(panelPending.action==="welcome_photo") {
+      if(panelPending.action==="welcome_media" || panelPending.action==="welcome_photo") {
         if(raw==="/cancel") {
           await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
-          await editPanel("تنظیم عکس خوش‌آمد لغو شد.",{reply_markup:{inline_keyboard:[[{text:"بازگشت به تنظیمات خوش‌آمد",callback_data:"p:welcome:settings"}]]}});
+          await editPanel("تنظیم مدیای خوش‌آمد لغو شد.",{reply_markup:{inline_keyboard:[[{text:"بازگشت به تنظیمات خوش‌آمد",callback_data:"p:welcome:settings"}]]}});
           return true;
         }
-        const photos=msg.photo;
-        if(!photos?.length) { await editPanel("لطفاً خودِ عکس را در Reply همین پیام ارسال کن؛ برای لغو /cancel بفرست."); return true; }
-        const cfg=await config(env,msg.chat.id); cfg.welcome_photo=photos[photos.length-1].file_id; await saveConfig(env,msg.chat.id,cfg);
+        const media=welcomeMediaFromMessage(msg);
+        if(!media) { await editPanel("لطفاً عکس، ویدئو، GIF، فایل، صوت یا ویس را در Reply همین پیام بفرست؛ برای لغو /cancel بفرست."); return true; }
+        const cfg=await config(env,msg.chat.id); cfg.welcome_media=media; delete cfg.welcome_photo; await saveConfig(env,msg.chat.id,cfg);
         await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
-        await audit(env,msg.chat.id,"عکس خوش‌آمدگویی از پنل تنظیم شد.");
-        await editPanel("✅ عکس خوش‌آمدگویی ذخیره شد.",{reply_markup:{inline_keyboard:[[{text:"👁 پیش‌نمایش پیام",callback_data:"p:welcome:preview"}],[{text:"بازگشت به تنظیمات خوش‌آمد",callback_data:"p:welcome:settings"}]]}});
+        await audit(env,msg.chat.id,"مدیای خوش‌آمدگویی از پنل تنظیم شد: "+media.type);
+        await editPanel("✅ مدیای خوش‌آمدگویی ذخیره شد.",{reply_markup:{inline_keyboard:[[{text:"👁 پیش‌نمایش پیام",callback_data:"p:welcome:preview"}],[{text:"بازگشت به تنظیمات خوش‌آمد",callback_data:"p:welcome:settings"}]]}});
         return true;
       }
       if(panelPending.action==="group_botadmin_add") {
