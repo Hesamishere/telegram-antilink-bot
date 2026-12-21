@@ -18,7 +18,7 @@ assert.ok(manualFlow, "manual CAPTCHA flow should be defined separately");
 assert.doesNotMatch(manualFlow, /env\.DB|\baudit\(/, "manual CAPTCHA flow must not write CAPTCHA or audit data to D1");
 assert.match(manualFlow, /telegramRequest\(env,"sendMessage"/, "manual CAPTCHA message should bypass D1-backed auto-delete tracking");
 assert.match(source, /data\.startsWith\("mt:"\)/, "manual CAPTCHA callbacks should use their own signed callback flow");
-assert.match(source, /manualCaptchaSignature\(env,chatId,userId,answer,expires,nonce\)/, "manual CAPTCHA callbacks should be authenticated without a database token");
+assert.match(source, /manualCaptchaSignature\(env,chatId,userId,answer,expires,nonce,choice\)/, "manual CAPTCHA callbacks should be authenticated and bind each choice without a database token");
 assert.match(source, /until_date:signed\.expires/, "manual CAPTCHA restrictions should expire automatically if the test is abandoned");
 
 
