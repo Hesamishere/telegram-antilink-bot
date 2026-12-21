@@ -2556,11 +2556,28 @@ async function challengeNewMember(env,chatId,user,cfg={}) {
   const token=[...bytes].map(x=>x.toString(16).padStart(2,"0")).join("");
   const challenge=createFruitCaptcha();
   const timeout=Math.max(60,Math.min(600,Number(cfg.captcha_timeout_seconds)||300));
-  await env.DB.prepare("DELETE FROM captcha_pending WHERE chat_id=? AND user_id=?").bind(String(chatId),String(user.id)).run();
+  try {
+    await env.DB.prepare("DELETE FROM captcha_pending WHERE chat_id=? AND user_id=?").bind(String(chatId),String(user.id)).run();
+  } catch(error) {
+    throw new Error("CAPTCHA_DB_CLEANUP_FAILED: "+String(error?.message||error));
+  }
   const expires=Math.floor(Date.now()/1000)+timeout;
-  await tg(env,"restrictChatMember",{chat_id:chatId,user_id:user.id,permissions:{can_send_messages:false}});
-  await env.DB.prepare("INSERT OR REPLACE INTO captcha_pending(token,chat_id,user_id,expires_at,answer) VALUES(?,?,?,?,?)").bind(token,String(chatId),String(user.id),expires,challenge.answer).run();
-  await send(env,chatId,mention(user)+" برای تأیید عضویت، "+timeout+" ثانیه فرصت داری میوهٔ بالا را از بین سه گزینه انتخاب کنی.\n\n"+challenge.target+"\n\nکدام گزینه با میوهٔ بالا یکیه؟",{parse_mode:"HTML",reply_markup:{inline_keyboard:[challenge.choices.map(fruit=>({text:fruit.emoji,callback_data:"c:"+token+":"+fruit.key}))]}});
+  try {
+    await tg(env,"restrictChatMember",{chat_id:chatId,user_id:user.id,permissions:{can_send_messages:false}});
+  } catch(error) {
+    throw new Error("CAPTCHA_RESTRICT_FAILED: "+String(error?.message||error));
+  }
+  try {
+    await env.DB.prepare("INSERT OR REPLACE INTO captcha_pending(token,chat_id,user_id,expires_at,answer) VALUES(?,?,?,?,?)").bind(token,String(chatId),String(user.id),expires,challenge.answer).run();
+  } catch(error) {
+    throw new Error("CAPTCHA_DB_INSERT_FAILED: "+String(error?.message||error));
+  }
+  try {
+    await send(env,chatId,mention(user)+" برای تأیید عضویت، "+timeout+" ثانیه فرصت داری میوهٔ بالا را از بین سه گزینه انتخاب کنی.\n\n"+challenge.target+"\n\nکدام گزینه با میوهٔ بالا یکیه؟",{parse_mode:"HTML",reply_markup:{inline_keyboard:[challenge.choices.map(fruit=>({text:fruit.emoji,callback_data:"c:"+token+":"+fruit.key}))]}});
+  } catch(error) {
+    try { await env.DB.prepare("DELETE FROM captcha_pending WHERE token=?").bind(token).run(); } catch {}
+    throw new Error("CAPTCHA_SEND_FAILED: "+String(error?.message||error));
+  }
 }
 async function runScheduled(env) {
   await ensureFeatureTables(env);
@@ -3027,11 +3044,16 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
     try {
       await challengeNewMember(env,chatId,member.user||target,cfg);
     } catch(error) {
-      console.log("manual captcha challenge failed",error?.message||String(error));
-      const detail=String(error?.message||"");
-      if(/not enough rights|have no rights|administrator rights/i.test(detail)) return reply("❌ تلگرام اجازه محدودکردن این عضو را به ربات نمی‌دهد؛ دسترسی «محدودکردن اعضا» را بررسی کن.");
-      if(/can't restrict|cannot restrict|can't be restricted/i.test(detail)) return reply("❌ تلگرام اجازه محدودکردن این حساب را نمی‌دهد؛ ممکن است وضعیت یا نوع حساب هدف مانع باشد.");
-      return reply("❌ ساخت کپچا ناموفق بود. خطای دقیق در گزارش اجرای ربات ثبت شد؛ دسترسی محدودکردن اعضا و ارسال پیام را بررسی کن.");
+      const detail=String(error?.message||error);
+      console.log("manual captcha challenge failed",detail);
+      if(detail.startsWith("CAPTCHA_RESTRICT_FAILED:")) {
+        if(/not enough rights|have no rights|administrator rights/i.test(detail)) return reply("❌ مرحله محدودسازی ناموفق بود: ربات اجازه محدودکردن این عضو را ندارد. دسترسی «محدودکردن اعضا» را بررسی کن.");
+        if(/can't restrict|cannot restrict|can't be restricted/i.test(detail)) return reply("❌ مرحله محدودسازی ناموفق بود: تلگرام اجازه محدودکردن این حساب را نمی‌دهد.");
+        return reply("❌ مرحله محدودسازی عضو ناموفق بود. وضعیت ادمین ربات و دسترسی «محدودکردن اعضا» را بررسی کن.");
+      }
+      if(detail.startsWith("CAPTCHA_DB_CLEANUP_FAILED:")||detail.startsWith("CAPTCHA_DB_INSERT_FAILED:")) return reply("❌ مرحله ذخیره‌سازی کپچا در دیتابیس ناموفق بود. خطای دیتابیس در گزارش اجرای ربات ثبت شد.");
+      if(detail.startsWith("CAPTCHA_SEND_FAILED:")) return reply("❌ محدودسازی انجام شد، اما ارسال پیام کپچا شکست خورد. دسترسی ارسال پیام ربات در گروه را بررسی کن.");
+      return reply("❌ اجرای کپچا در مرحله‌ای نامشخص ناموفق شد. خطای دقیق در گزارش اجرای ربات ثبت شد.");
     }
     try { await audit(env,chatId,"تست کپچا برای کاربر "+target.id+" توسط مدیر "+msg.from.id+" اجرا شد."); }
     catch(error) { console.log("captcha test audit failed",error?.message||String(error)); }
