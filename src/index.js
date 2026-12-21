@@ -3005,23 +3005,37 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
   if (adminCommands.has(cmd.name) && !(await requireAdmin(env, msg))) return;
 
   if(cmd.name==="captcha" && args[0]==="test") {
-    if(!["group","supergroup"].includes(msg.chat.type)) return reply("این دستور فقط داخل گروه قابل استفاده است.");
+    if(msg.chat.type!=="supergroup") return reply("⚠️ اجرای کپچا فقط در سوپرگروه‌های تلگرام ممکن است. اگر گروه معمولی است، ابتدا آن را به سوپرگروه ارتقا بده.");
     const target=msg.reply_to_message?.from;
     if(!target||target.is_bot||msg.reply_to_message?.sender_chat) return reply("برای اجرای تست، روی پیام یک عضو واقعی ریپلای کن.");
     if(String(target.id)===String(msg.from?.id)) return reply("برای تست کپچا باید روی پیام یکی از اعضای دیگر ریپلای کنی.");
     let member;
     try { member=await tg(env,"getChatMember",{chat_id:chatId,user_id:target.id}); }
-    catch { return reply("وضعیت عضویت این کاربر قابل بررسی نیست."); }
+    catch(error) { console.log("captcha test target lookup failed",error?.message||String(error)); return reply("وضعیت عضویت این کاربر قابل بررسی نیست."); }
     if(["left","kicked"].includes(member.status)) return reply("این کاربر در حال حاضر عضو گروه نیست.");
     if(["administrator","creator"].includes(member.status)) return reply("برای امنیت گروه، نمی‌توان روی مدیران کپچا اجرا کرد.");
+    let botMember;
+    try {
+      const bot=await tg(env,"getMe",{});
+      botMember=await tg(env,"getChatMember",{chat_id:chatId,user_id:bot.id});
+    } catch(error) {
+      console.log("captcha test bot permission lookup failed",error?.message||String(error));
+      return reply("❌ دسترسی‌های ربات قابل بررسی نیست. ربات را دوباره به‌عنوان ادمین گروه اضافه کن.");
+    }
+    if(!["administrator","creator"].includes(botMember.status)) return reply("❌ ربات ادمین گروه نیست؛ برای اجرای کپچا باید ربات را ادمین کنی.");
+    if(botMember.status!=="creator" && botMember.can_restrict_members!==true) return reply("❌ دسترسی «محدودکردن اعضا» برای ربات فعال نیست. این دسترسی را در فهرست اختیارات ادمین ربات روشن کن.");
     try {
       await challengeNewMember(env,chatId,member.user||target,cfg);
-      await audit(env,chatId,"تست کپچا برای کاربر "+target.id+" توسط مدیر "+msg.from.id+" اجرا شد.");
-      return reply("🔐 تست کپچا برای "+mention(member.user||target)+" ارسال شد. تنظیمات زمان پاسخ و برخورد همین گروه اعمال شده‌اند.",{parse_mode:"HTML"});
     } catch(error) {
-      console.log("manual captcha test failed",error?.message||String(error));
-      return reply("اجرای تست کپچا ناموفق بود؛ دسترسی محدودکردن اعضا و ارسال پیام ربات را بررسی کن.");
+      console.log("manual captcha challenge failed",error?.message||String(error));
+      const detail=String(error?.message||"");
+      if(/not enough rights|have no rights|administrator rights/i.test(detail)) return reply("❌ تلگرام اجازه محدودکردن این عضو را به ربات نمی‌دهد؛ دسترسی «محدودکردن اعضا» را بررسی کن.");
+      if(/can't restrict|cannot restrict|can't be restricted/i.test(detail)) return reply("❌ تلگرام اجازه محدودکردن این حساب را نمی‌دهد؛ ممکن است وضعیت یا نوع حساب هدف مانع باشد.");
+      return reply("❌ ساخت کپچا ناموفق بود. خطای دقیق در گزارش اجرای ربات ثبت شد؛ دسترسی محدودکردن اعضا و ارسال پیام را بررسی کن.");
     }
+    try { await audit(env,chatId,"تست کپچا برای کاربر "+target.id+" توسط مدیر "+msg.from.id+" اجرا شد."); }
+    catch(error) { console.log("captcha test audit failed",error?.message||String(error)); }
+    return reply("🔐 تست کپچا برای "+mention(member.user||target)+" ارسال شد. تنظیمات زمان پاسخ و برخورد همین گروه اعمال شده‌اند.",{parse_mode:"HTML"});
   }
   switch (cmd.name) {
     case "setbotadmin":
