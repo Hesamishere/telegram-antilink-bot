@@ -3223,7 +3223,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
           const targetCfg=await config(env,targetChatId);
           const targetChat=await tg(env,"getChat",{chat_id:targetChatId});
           const invite=targetChat.username?"https://t.me/"+targetChat.username:await makeGroupInvite(env,targetChatId,targetCfg,false);
-          return send(env,chatId,"🔗 <b>لینک دعوت "+escapeHtml(targetChat.title||"گروه")+" </b>\n\n<code>"+escapeHtml(invite)+"</code>",{parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"📋 کپی کردن لینک",copy_text:{text:invite}}]]},disable_web_page_preview:true});
+          "🔗 <b>لینک دعوت " + escapeHtml(targetChat.title || "گروه") + "</b>\n\n<code>" + escapeHtml(invite) + "</code>",
         } catch(error) {
           return reply("دریافت لینک خصوصی ممکن نشد. ممکن است ربات دیگر به گروه دسترسی نداشته باشد.");
         }
@@ -4988,7 +4988,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   // /start payload is not consistently preserved by the generic command parser.
   if (msg.chat?.type === "private" && msg.from?.id != null) {
     const startText = String(msg.text || "").trim();
-    const inviteStart = startText.match(/^\\/start(?:@\\w+)?\\s+(getlink_-?\\d{1,20})(?:\\s|$)/i);
+    const inviteStart = startText.match(/^\/start(?:@\w+)?\s+(getlink_-?\d{1,20})(?:\s|$)/i);
     if (inviteStart) {
       const targetChatId = inviteStart[1].slice("getlink_".length);
       try {
