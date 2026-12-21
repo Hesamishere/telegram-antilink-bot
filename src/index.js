@@ -1902,12 +1902,12 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این میوه نبود؛ یک سؤال تازه برات گذاشتم.",show_alert:true});
       return true;
     }
+    const cfg=await config(env,row.chat_id);
     if(Number(row.is_message_gate_only||0)!==1) await tg(env,"restrictChatMember",{chat_id:row.chat_id,user_id:row.user_id,permissions:FULL_PERMISSIONS});
-    if(Number(row.is_message_check||0)===1) await env.DB.prepare("INSERT OR REPLACE INTO captcha_message_verified(chat_id,user_id,verified_at) VALUES(?,?,?)").bind(String(row.chat_id),String(row.user_id),Math.floor(Date.now()/1000)).run();
+    if(Number(row.is_message_check||0)===1 && cfg.captcha_message_gate===true) await env.DB.prepare("INSERT OR REPLACE INTO captcha_message_verified(chat_id,user_id,verified_at) VALUES(?,?,?)").bind(String(row.chat_id),String(row.user_id),Math.floor(Date.now()/1000)).run();
     await env.DB.prepare("DELETE FROM captcha_pending WHERE token=?").bind(token).run();
     await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"تأیید شد؛ خوش آمدی!"});
     try { await tg(env,"deleteMessage",{chat_id:row.chat_id,message_id:q.message.message_id}); } catch { /* Cleanup tolerates messages that are already missing or no longer deletable. */ }
-    const cfg=await config(env,row.chat_id);
     if (!Number(row.is_manual_test||0) && cfg.welcome!==false) {
       const member=await tg(env,"getChatMember",{chat_id:row.chat_id,user_id:row.user_id});
       await sendWelcomeMessage(env,row.chat_id,cfg,member.user,q.message.chat.title||"");
