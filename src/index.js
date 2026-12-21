@@ -206,8 +206,10 @@ async function linkedGroupIdForChannel(env, channelId) {
 }
 
 async function send(env, chatId, text, extra = {}) {
-  const body = String(text ?? "");
-  if (body.length <= 4096) return tg(env, "sendMessage", { chat_id: chatId, text, ...extra });
+  // Normalize accidentally double-escaped newline sequences before sending.
+  // This keeps literal \\n / \\r\\n out of Telegram messages while preserving real line breaks.
+  const body = String(text ?? "").replace(/\\\\r?\\\\n/gu, "\\n");
+  if (body.length <= 4096) return tg(env, "sendMessage", { chat_id: chatId, text: body, ...extra });
   // Telegram rejects messages over 4096 characters; split long lists on line boundaries.
   const chunks = [];
   let current = "";
