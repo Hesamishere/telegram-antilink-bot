@@ -74,7 +74,8 @@ CREATE TABLE IF NOT EXISTS spam_events (chat_id TEXT NOT NULL,user_id TEXT NOT N
 CREATE INDEX IF NOT EXISTS spam_events_recent ON spam_events(chat_id,user_id,created_at);
 CREATE TABLE IF NOT EXISTS raid_joins (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,created_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS raid_joins_recent ON raid_joins(chat_id,created_at);
-CREATE TABLE IF NOT EXISTS captcha_pending (token TEXT PRIMARY KEY,chat_id TEXT NOT NULL,user_id TEXT NOT NULL,expires_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS captcha_pending (token TEXT PRIMARY KEY,chat_id TEXT NOT NULL,user_id TEXT NOT NULL,expires_at INTEGER NOT NULL,answer TEXT NOT NULL DEFAULT 'apple',is_manual_test INTEGER NOT NULL DEFAULT 0,is_message_check INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS captcha_message_verified (chat_id TEXT NOT NULL,user_id TEXT NOT NULL,verified_at INTEGER NOT NULL,PRIMARY KEY(chat_id,user_id));
 CREATE TABLE IF NOT EXISTS scheduled_messages (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   chat_id TEXT NOT NULL,
