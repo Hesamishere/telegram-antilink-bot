@@ -32,7 +32,7 @@ class DownloadRequest(BaseModel):
 
 def require_key(authorization: str | None):
     supplied = authorization.removeprefix("Bearer ").strip() if authorization else ""
-    if not supplied or not hmac.compare_digest(supplied, API_KEY):
+    if not supplied or not hmac.compare_digest(supplied.encode("utf-8"), API_KEY.encode("utf-8")):
         raise HTTPException(status_code=401, detail="Unauthorized")
 
 

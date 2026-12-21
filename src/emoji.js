@@ -460,18 +460,9 @@ function cleanEmojiText(value, map = {}) {
     glyph => glyph
   );
 }
+// Button labels are sent exactly as written by the panel code.
 function cleanInlineKeyboardLabels(payload) {
-  const rows = payload?.reply_markup?.inline_keyboard;
-  if (!Array.isArray(rows)) return payload;
-  const map = registry();
-  const clean = value => replaceUnmappedEmoji(String(value ?? ""), map)
-    .replace(/\s{2,}/g, " ").trim();
-  return { ...payload, reply_markup: { ...payload.reply_markup,
-    inline_keyboard: rows.map(row => row.map(button =>
-      button && typeof button.text === "string" && !String(button.callback_data || "").startsWith("sudo:emoji")
-        ? { ...button, text: (String(button.callback_data || "") === "p:game:casino" || /اسلات/u.test(button.text)) ? "اسلات" : (clean(button.text) || "انتخاب") } : button
-    ))
-  }};
+  return payload;
 }
 
 // Convert registered fallback glyphs in message text/captions and add
@@ -566,16 +557,6 @@ export function applyCustomEmojiPayload(method, payload = {}) {
   payload = replaceLegacyControlEmoji(payload);
   payload = colorizeInlineKeyboard(payload);
   payload = cleanInlineKeyboardLabels(payload);
-  if (method === "answerCallbackQuery" && typeof payload.text === "string") {
-    const text = payload.text.trim();
-    if (text && !/^[✅⚠️🔒🎉⏳🔕🗑️🚫⚡🏁]/u.test(text)) {
-      const prefix = /ادمین|سودو|دسترسی/u.test(text) ? "🔒 " :
-        /ناموفق|خطا|نامعتبر|پیدا نشد|هنوز/u.test(text) ? "⚠️ " :
-        /لغو|حذف/u.test(text) ? "🗑️ " :
-        /ذخیره|ثبت|تأیید|تایید|موفق|انجام شد/u.test(text) ? "✅ " : "";
-      if (prefix) payload = { ...payload, text: prefix + text };
-    }
-  }
   // Callback popups are plain Bot API text: never convert them to HTML/custom emoji.
   if (method === "answerCallbackQuery") return applyRtlToPayload(payload);
   payload = applyRtlToPayload(payload);

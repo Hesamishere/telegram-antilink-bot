@@ -82,7 +82,6 @@ const HELP =
   "اگه عدد ننویسی، فقط یک برنده داریم.";
 
 async function startGame(env, msg, rest, channelHost = false, channelId = null, groupLink = null) {
-  await cancelPreviousGames(env,msg.chat.id,"اسلات");
   const chatId = msg.chat.id;
   const anonymousGroupAdmin = msg.sender_chat && String(msg.sender_chat.id) === String(chatId);
   if (ADMIN_ONLY && !channelHost && !anonymousGroupAdmin && !(await isGroupAdmin(env, chatId, msg.from.id))) {
@@ -131,6 +130,8 @@ async function startGame(env, msg, rest, channelHost = false, channelId = null, 
     return send(env, chatId, "تعداد برنده‌ها باید یک عدد صحیح بزرگ‌تر از صفر باشد.", msg.message_id);
   }
   const max = requestedWinners;
+  // Only a validated, authorised start may cancel other games (stop/help/invalid input must not).
+  await cancelPreviousGames(env,msg.chat.id,"اسلات");
   await env.DB.prepare("UPDATE slot_games SET status='cancelled' WHERE chat_id=? AND status='open'")
     .bind(String(chatId)).run();
   await env.DB.prepare(
@@ -166,8 +167,8 @@ async function handleDice(env, msg) {
     "(SELECT max_winners FROM slot_games WHERE id=?1 AND status='open')"
   ).bind(game.id, String(msg.from.id), fullName(msg.from), hit, Math.floor(Date.now() / 1000)).run();
   if (!ins.meta?.changes) return;
-  const row = await env.DB.prepare("SELECT place FROM slot_winner_entries WHERE game_id=? AND user_id=? ORDER BY id DESC LIMIT 1")
-    .bind(game.id, String(msg.from.id)).first();
+  const row = await env.DB.prepare("SELECT place FROM slot_winner_entries WHERE id=?")
+    .bind(Number(ins.meta?.last_row_id)).first();
   const place = Number(row?.place || 1);
   const max = Number(game.max_winners);
   let finished = false;
@@ -230,8 +231,9 @@ export async function handleSlotUpdate(env, msg, updateId) {
   if (msg.forward_origin || msg.forward_date || msg.is_automatic_forward ||
       (msg.sender_chat && String(msg.sender_chat.id) !== String(msg.chat.id))) return false;
   const anonymousGroupAdmin = msg.sender_chat && String(msg.sender_chat.id) === String(msg.chat.id);
-  if ((!msg.from && !anonymousGroupAdmin) || msg.from?.is_bot) return false;
   const m = (msg.text || "").match(/^\/casino(?:@\w+)?(?:\s+([\s\S]*))?$/i);
+  // Anonymous group admins are sent as the GroupAnonymousBot (is_bot=true); allow them for commands only.
+  if ((!msg.from && !anonymousGroupAdmin) || (msg.from?.is_bot && !(anonymousGroupAdmin && m))) return false;
   const isSlotDice = msg.dice?.emoji === "🎰";
   if (m || isSlotDice) {
     await ensureTables(env);

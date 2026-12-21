@@ -62,14 +62,14 @@ async function verifyInitData(initData,token) {
   if(!initData||!token)throw new Error("Mini App باید از داخل تلگرام باز شود.");
   const params=new URLSearchParams(initData),hash=params.get("hash"),authDate=Number(params.get("auth_date")||0),now=Math.floor(Date.now()/1000);
   if(!hash||!authDate||authDate>now+60||now-authDate>86400)throw new Error("اطلاعات ورود تلگرام نامعتبر یا منقضی شده است.");
-  const check=[...params.entries()].filter(([k])=>k!=="hash").sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>k+"="+v).join("\n");
+  const check=[...params.entries()].filter(([k])=>k!=="hash").sort(([a],[b])=>a<b?-1:a>b?1:0).map(([k,v])=>k+"="+v).join("\n");
   const enc=new TextEncoder();
   const webKey=await crypto.subtle.importKey("raw",enc.encode("WebAppData"),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
   const secret=await crypto.subtle.sign("HMAC",webKey,enc.encode(token));
   const signKey=await crypto.subtle.importKey("raw",secret,{name:"HMAC",hash:"SHA-256"},false,["sign"]);
   const digest=await crypto.subtle.sign("HMAC",signKey,enc.encode(check));
   const actual=[...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,"0")).join("");
-  if(actual!==hash)throw new Error("اعتبار ورود تلگرام تأیید نشد.");
+  if(!safeEqual(actual,hash))throw new Error("اعتبار ورود تلگرام تأیید نشد.");
   const user=params.get("user");if(!user)throw new Error("اطلاعات کاربر تلگرام وجود ندارد.");
   return JSON.parse(user);
 }
@@ -96,6 +96,7 @@ async function notifyArenaWinner(env,row,apiOrigin) {
     throw error;
   }
 }
+function safeEqual(a,b){a=String(a);b=String(b);let d=a.length^b.length;for(let i=0;i<Math.max(a.length,b.length);i++)d|=(a.charCodeAt(i)||0)^(b.charCodeAt(i)||0);return d===0;}
 function parseJson(s,fallback) { try{return JSON.parse(s||"");}catch{return fallback;} }
 async function signArenaTicket(env, payload) {
   const data=b64url(JSON.stringify(payload));
@@ -110,7 +111,7 @@ async function verifyArenaTicket(env, ticket) {
   const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(env.BOT_TOKEN),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
   const signature=await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(data));
   const expected=[...new Uint8Array(signature)].map(b=>b.toString(16).padStart(2,"0")).join("");
-  if(sig!==expected)throw new Error("مجوز اتصال زنده تأیید نشد.");
+  if(!safeEqual(sig,expected))throw new Error("مجوز اتصال زنده تأیید نشد.");
   const normalized=data.replaceAll("-","+").replaceAll("_","/");
   const payload=JSON.parse(atob(normalized+"=".repeat((4-normalized.length%4)%4)));
   if(!payload.id||!payload.uid||Number(payload.exp)<Math.floor(Date.now()/1000))throw new Error("مجوز اتصال زنده منقضی شده است.");
@@ -130,7 +131,8 @@ export async function handleArenaApi(request,env) {
       const id=String(ticket.id).replace(/[^a-f0-9]/gi,"").slice(0,40);
       if(!id||!env.ARENA_ROOMS)return response({error:"سرویس اتصال زنده تنظیم نشده است."},503,origin);
       const headers=new Headers(request.headers);headers.set("X-Arena-User-Id",String(ticket.uid));
-      const upstream=new Request(request,{headers});
+      const roomUrl=new URL(request.url);roomUrl.searchParams.set("id",id);
+      const upstream=new Request(roomUrl.toString(),new Request(request,{headers}));
       const room=env.ARENA_ROOMS.get(env.ARENA_ROOMS.idFromName(id));
       return room.fetch(upstream);
     }

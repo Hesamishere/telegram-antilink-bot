@@ -81,7 +81,8 @@ CREATE TABLE IF NOT EXISTS scheduled_messages (
   text TEXT NOT NULL,
   send_at INTEGER NOT NULL,
   created_by TEXT NOT NULL,
-  claimed_at INTEGER
+  claimed_at INTEGER,
+  attempts INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS auto_delete_messages (
