@@ -2024,7 +2024,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
     } else if(data==="p:captcha:settings") {
       const timeout=Number(cfg.captcha_timeout_seconds)||300;
       const failure=cfg.captcha_failure_action==="ban"?"ban":"kick";
-      const timeoutOptions=[[30,"۳۰ ثانیه"],[60,"۱ دقیقه"],[120,"۲ دقیقه"],[300,"۵ دقیقه"]];
+      const timeoutOptions=[[60,"۱ دقیقه"],[120,"۲ دقیقه"],[300,"۵ دقیقه"],[600,"۱۰ دقیقه"]];
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🔐 <b>تنظیمات کپچا</b>\n\nزمان پاسخ: <b>"+timeout+" ثانیه</b>\nبرخورد در صورت تمام‌شدن زمان: <b>"+(failure==="ban"?"بن دائمی":"اخراج از گروه")+"</b>\n\nزمان و نوع برخورد دلخواه را انتخاب کن:",parse_mode:"HTML",reply_markup:{inline_keyboard:[
         timeoutOptions.map(([value,label])=>({text:label+(timeout===value?" ✓":""),callback_data:"p:captcha:timeout:"+value,...(timeout===value?{style:"success"}:{})})),
         [{text:"👢 فقط اخراج از گروه"+(failure==="kick"?" ✓":""),callback_data:"p:captcha:failure:kick",...(failure==="kick"?{style:"success"}:{})}],
@@ -2045,7 +2045,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       await saveConfig(env,chatId,cfg);
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"تنظیم کپچا ذخیره شد."});
       const timeout=Number(cfg.captcha_timeout_seconds)||300, failure=cfg.captcha_failure_action==="ban"?"بن دائمی":"اخراج از گروه";
-      const timeoutOptions=[[30,"۳۰ ثانیه"],[60,"۱ دقیقه"],[120,"۲ دقیقه"],[300,"۵ دقیقه"]];
+      const timeoutOptions=[[60,"۱ دقیقه"],[120,"۲ دقیقه"],[300,"۵ دقیقه"],[600,"۱۰ دقیقه"]];
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🔐 <b>تنظیمات کپچا</b>\n\nزمان پاسخ: <b>"+timeout+" ثانیه</b>\nبرخورد در صورت تمام‌شدن زمان: <b>"+failure+"</b>\n\nزمان و نوع برخورد دلخواه را انتخاب کن:",parse_mode:"HTML",reply_markup:{inline_keyboard:[
         timeoutOptions.map(([v,label])=>({text:label+(timeout===v?" ✓":""),callback_data:"p:captcha:timeout:"+v,...(timeout===v?{style:"success"}:{})})),
         [{text:"👢 فقط اخراج از گروه"+(cfg.captcha_failure_action!=="ban"?" ✓":""),callback_data:"p:captcha:failure:kick",...(cfg.captcha_failure_action!=="ban"?{style:"success"}:{})}],
@@ -2553,7 +2553,7 @@ async function challengeNewMember(env,chatId,user,cfg={}) {
   const bytes=new Uint8Array(8); crypto.getRandomValues(bytes);
   const token=[...bytes].map(x=>x.toString(16).padStart(2,"0")).join("");
   const challenge=createFruitCaptcha();
-  const timeout=Math.max(30,Math.min(300,Number(cfg.captcha_timeout_seconds)||300));
+  const timeout=Math.max(60,Math.min(600,Number(cfg.captcha_timeout_seconds)||300));
   const expires=Math.floor(Date.now()/1000)+timeout;
   await tg(env,"restrictChatMember",{chat_id:chatId,user_id:user.id,permissions:{can_send_messages:false}});
   await env.DB.prepare("INSERT OR REPLACE INTO captcha_pending(token,chat_id,user_id,expires_at,answer) VALUES(?,?,?,?,?)").bind(token,String(chatId),String(user.id),expires,challenge.answer).run();
