@@ -2195,7 +2195,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text,parse_mode:"HTML",reply_markup:{inline_keyboard:[
         [{text:"گزارش خودکار: "+(cfg.dailyreport===true?"روشن":"خاموش"),callback_data:"p:report:toggle",style:cfg.dailyreport===true?"success":"danger"}],
         [{text:"۲۱:۰۰",callback_data:"p:report:time:21:00"},{text:"۲۲:۰۰",callback_data:"p:report:time:22:00"}],
-        [{text:"۲۳:۰۰",callback_data:"p:report:time:23:59"},{text:"۰۰:۰۰",callback_data:"p:report:time:00:00"}],
+        [{text:"۲۳:۵۹",callback_data:"p:report:time:23:59"},{text:"۰۰:۰۰",callback_data:"p:report:time:00:00"}],
         [{text:"۰۱:۰۰",callback_data:"p:report:time:01:00"},{text:"⌨️ ساعت دلخواه",callback_data:"p:report:custom"}],[{text:"📨 ارسال آزمایشی",callback_data:"p:report:test"}],
         [{text:"⬅️ بازگشت",callback_data:"p:folder:reports"}]
       ]}});
@@ -2206,7 +2206,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🌙 <b>گزارش خودکار گروه</b>\n\nوضعیت: <b>"+(cfg.dailyreport?"🟢 فعال":"⚪ خاموش")+"</b>\nساعت ارسال: <b>"+cfg.daily_report_time+"</b> به وقت تهران",parse_mode:"HTML",reply_markup:{inline_keyboard:[
         [{text:"گزارش خودکار: "+(cfg.dailyreport?"روشن":"خاموش"),callback_data:"p:report:toggle",style:cfg.dailyreport?"success":"danger"}],
         [{text:"۲۱:۰۰",callback_data:"p:report:time:21:00"},{text:"۲۲:۰۰",callback_data:"p:report:time:22:00"}],
-        [{text:"۲۳:۰۰",callback_data:"p:report:time:23:59"},{text:"۰۰:۰۰",callback_data:"p:report:time:00:00"}],
+        [{text:"۲۳:۵۹",callback_data:"p:report:time:23:59"},{text:"۰۰:۰۰",callback_data:"p:report:time:00:00"}],
         [{text:"۰۱:۰۰",callback_data:"p:report:time:01:00"},{text:"⌨️ ساعت دلخواه",callback_data:"p:report:custom"}],[{text:"📨 ارسال آزمایشی",callback_data:"p:report:test"}],
         [{text:"⬅️ بازگشت",callback_data:"p:folder:reports"}]
       ]}}); return true;
@@ -2218,7 +2218,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🌙 <b>گزارش خودکار گروه</b>\n\nوضعیت: <b>"+(cfg.dailyreport===true?"🟢 فعال":"⚪ خاموش")+"</b>\nساعت ارسال: <b>"+time+"</b> به وقت تهران",parse_mode:"HTML",reply_markup:{inline_keyboard:[
         [{text:cfg.dailyreport?"🔴 خاموش‌کردن گزارش":"🟢 روشن‌کردن گزارش",callback_data:"p:report:toggle"}],
         [{text:"۲۱:۰۰",callback_data:"p:report:time:21:00"},{text:"۲۲:۰۰",callback_data:"p:report:time:22:00"}],
-        [{text:"۲۳:۰۰",callback_data:"p:report:time:23:59"},{text:"۰۰:۰۰",callback_data:"p:report:time:00:00"}],
+        [{text:"۲۳:۵۹",callback_data:"p:report:time:23:59"},{text:"۰۰:۰۰",callback_data:"p:report:time:00:00"}],
         [{text:"۰۱:۰۰",callback_data:"p:report:time:01:00"},{text:"⌨️ ساعت دلخواه",callback_data:"p:report:custom"}],[{text:"📨 ارسال آزمایشی",callback_data:"p:report:test"}],
         [{text:"⬅️ بازگشت",callback_data:"p:folder:reports"}]
       ]}}); return true;
