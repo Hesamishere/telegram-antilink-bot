@@ -1848,6 +1848,37 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
     }catch(e){console.log("ban button error",e?.message||String(e));try{await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"ناموفق؛ دسترسی Ban Users را بررسی کن.",show_alert:true});}catch { /* The source prompt may already have been removed. */ }}
     return true;
   }
+  if (data.startsWith("mt:")) {
+    const match=data.match(/^mt:([a-z]+):(\\d{10}):([a-f0-9]{8}):([a-f0-9]{16}):([a-z]+)$/);
+    if(!match) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این گزینه معتبر نیست.",show_alert:true}); return true; }
+    const [,answer,expiresText,nonce,signature,choice]=match;
+    const chatId=q.message?.chat?.id, userId=q.from?.id, expires=Number(expiresText);
+    if(!chatId||!userId||expires<Math.floor(Date.now()/1000)||expires>Math.floor(Date.now()/1000)+600) {
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این تست منقضی شده است.",show_alert:true}); return true;
+    }
+    const expected=await manualCaptchaSignature(env,chatId,userId,answer,expires,nonce);
+    if(signature!==expected) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این تأییدیه معتبر نیست.",show_alert:true}); return true; }
+    if(choice!==answer) {
+      const next=createFruitCaptcha();
+      const signed=await manualCaptchaKeyboard(env,chatId,userId,next);
+      const nextMarkup=signed.keyboard;
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"❌ پاسخ درست نبود؛ دوباره امتحان کن.\\n\\n"+next.target+"\\n\\nکدام گزینه با میوهٔ بالا یکیه؟",reply_markup:nextMarkup});
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این میوه نبود؛ یک سؤال تازه برات گذاشتم.",show_alert:true});
+      return true;
+    }
+    try {
+      await tg(env,"restrictChatMember",{chat_id:chatId,user_id:userId,permissions:FULL_PERMISSIONS});
+    } catch(error) {
+      console.log("manual CAPTCHA unrestrict failed",error?.message||String(error));
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"پاسخ درست بود، اما رفع محدودیت ناموفق شد؛ دسترسی ربات را بررسی کن.",show_alert:true});
+      return true;
+    }
+    await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"تست با موفقیت انجام شد."});
+    try {
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"✅ تست کپچا با موفقیت تأیید شد.",reply_markup:{inline_keyboard:[]}});
+    } catch(error) { console.log("manual CAPTCHA success edit failed",error?.message||String(error)); }
+    return true;
+  }
   if (data.startsWith("c:")) {
     const match=data.match(/^c:([a-f0-9]{16}):([a-z]+)$/);
     if (!match) {
@@ -2577,6 +2608,48 @@ async function detectSpam(env,msg,cfg) {
   await env.DB.prepare("DELETE FROM spam_events WHERE created_at<?").bind(now-120).run();
   return Number(recent?.duplicates||0)>=1 || Number(recent?.n||0)>=maxMessages;
 }
+async function manualCaptchaSignature(env,chatId,userId,answer,expires,nonce) {
+  const secret=String(env.BOT_TOKEN||"");
+  if(!secret) throw new Error("BOT_TOKEN is unavailable for manual CAPTCHA signing");
+  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+  const payload=[String(chatId),String(userId),String(answer),String(expires),String(nonce)].join("|");
+  const digest=new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(payload)));
+  return [...digest.slice(0,8)].map(byte=>byte.toString(16).padStart(2,"0")).join("");
+}
+async function manualCaptchaKeyboard(env,chatId,userId,challenge) {
+  const expires=Math.floor(Date.now()/1000)+300;
+  const bytes=new Uint8Array(4); crypto.getRandomValues(bytes);
+  const nonce=[...bytes].map(byte=>byte.toString(16).padStart(2,"0")).join("");
+  const signature=await manualCaptchaSignature(env,chatId,userId,challenge.answer,expires,nonce);
+  return {expires,keyboard:{inline_keyboard:[challenge.choices.map(fruit=>({
+    text:String(fruit.emoji||"")+" "+String(fruit.label||fruit.key||"گزینه"),
+    callback_data:"mt:"+challenge.answer+":"+expires+":"+nonce+":"+signature+":"+fruit.key
+  }))]}};
+}
+async function challengeManualCaptcha(env,chatId,user,cfg={}) {
+  const challenge=createFruitCaptcha();
+  const timeout=Math.max(60,Math.min(600,Number(cfg.captcha_timeout_seconds)||300));
+  try {
+    await tg(env,"restrictChatMember",{chat_id:chatId,user_id:user.id,permissions:{can_send_messages:false}});
+  } catch(error) {
+    throw new Error("CAPTCHA_RESTRICT_FAILED: "+String(error?.message||error));
+  }
+  const signed=await manualCaptchaKeyboard(env,chatId,user.id,challenge);
+  // Respect the configured timeout while keeping all challenge state out of D1.
+  signed.expires=Math.floor(Date.now()/1000)+timeout;
+  const nonceBytes=new Uint8Array(4); crypto.getRandomValues(nonceBytes);
+  const nonce=[...nonceBytes].map(byte=>byte.toString(16).padStart(2,"0")).join("");
+  const signature=await manualCaptchaSignature(env,chatId,user.id,challenge.answer,signed.expires,nonce);
+  const replyMarkup={inline_keyboard:[challenge.choices.map(fruit=>({
+    text:String(fruit.emoji||"")+" "+String(fruit.label||fruit.key||"گزینه"),
+    callback_data:"mt:"+challenge.answer+":"+signed.expires+":"+nonce+":"+signature+":"+fruit.key
+  }))]};
+  try {
+    await send(env,chatId,mention(user)+" برای تست کپچا، "+timeout+" ثانیه فرصت داری میوهٔ بالا را از بین سه گزینه انتخاب کنی.\\n\\n"+challenge.target+"\\n\\nکدام گزینه با میوهٔ بالا یکیه؟",{parse_mode:"HTML",reply_markup:replyMarkup});
+  } catch(error) {
+    throw new Error("CAPTCHA_SEND_FAILED: "+String(error?.message||error));
+  }
+}
 async function challengeNewMember(env,chatId,user,cfg={},options={}) {
   const bytes=new Uint8Array(8); crypto.getRandomValues(bytes);
   const token=[...bytes].map(x=>x.toString(16).padStart(2,"0")).join("");
@@ -3049,7 +3122,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
     if(!["administrator","creator"].includes(botMember.status)) return reply("❌ ربات ادمین گروه نیست؛ برای اجرای کپچا باید ربات را ادمین کنی.");
     if(botMember.status!=="creator" && botMember.can_restrict_members!==true) return reply("❌ دسترسی «محدودکردن اعضا» برای ربات فعال نیست. این دسترسی را در فهرست اختیارات ادمین ربات روشن کن.");
     try {
-      await challengeNewMember(env,chatId,member.user||target,cfg,{manualTest:true});
+      await challengeManualCaptcha(env,chatId,member.user||target,cfg);
     } catch(error) {
       const detail=String(error?.message||error);
       console.log("manual captcha challenge failed",detail);
@@ -3058,12 +3131,10 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
         if(/can't restrict|cannot restrict|can't be restricted/i.test(detail)) return reply("❌ مرحله محدودسازی ناموفق بود: تلگرام اجازه محدودکردن این حساب را نمی‌دهد.");
         return reply("❌ مرحله محدودسازی عضو ناموفق بود. وضعیت ادمین ربات و دسترسی «محدودکردن اعضا» را بررسی کن.");
       }
-      if(detail.startsWith("CAPTCHA_DB_CLEANUP_FAILED:")||detail.startsWith("CAPTCHA_DB_INSERT_FAILED:")) return reply("❌ مرحله ذخیره‌سازی کپچا در دیتابیس ناموفق بود. خطای دیتابیس در گزارش اجرای ربات ثبت شد.");
+
       if(detail.startsWith("CAPTCHA_SEND_FAILED:")) { const apiError=detail.slice("CAPTCHA_SEND_FAILED:".length).trim().slice(0,700); return reply("❌ محدودسازی انجام شد، اما تلگرام پیام کپچا را نپذیرفت.\n\nخطای دقیق تلگرام:\n"+apiError+"\n\nاین متن مشخص می‌کند مشکل از مجوز، قالب پیام یا محدودیت دیگری است."); }
       return reply("❌ اجرای کپچا در مرحله‌ای نامشخص ناموفق شد. خطای دقیق در گزارش اجرای ربات ثبت شد.");
     }
-    try { await audit(env,chatId,"تست کپچا برای کاربر "+target.id+" توسط مدیر "+msg.from.id+" اجرا شد."); }
-    catch(error) { console.log("captcha test audit failed",error?.message||String(error)); }
     return;
   }
   switch (cmd.name) {
