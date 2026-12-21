@@ -3033,7 +3033,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
         await trackModeration(env,chatId,u,"mute",true,"سکوت دستی",until||null);
         const label=duration?(duration%86400===0?(duration/86400)+" روز":duration%3600===0?(duration/3600)+" ساعت":Math.ceil(duration/60)+" دقیقه"):"دائمی";
         await audit(env,chatId,"کاربر "+u.id+" سکوت شد؛ مدت: "+label);
-        return reply(duration ? mention(u)+" به مدت "+label+" سکوت شد." : mention(u)+" برای همیشه سکوت شد.",{parse_mode:"HTML"});
+        return reply("🔇 "+(duration ? mention(u)+" به مدت "+label+" سکوت شد." : mention(u)+" برای همیشه سکوت شد."),{parse_mode:"HTML"});
       } catch(error) {
         console.log("manual mute failed",chatId,u.id,error?.message||String(error));
         return reply("اعمال سکوت ناموفق بود: "+String(error?.message||"خطای تلگرام").slice(0,180)+"\nدسترسی Restrict Members ربات و وضعیت هدف را بررسی کن.");
@@ -3075,7 +3075,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
           await trackModeration(env,chatId,u,"mute",false,"لغو سکوت پیش از ورود",null);
           await trackModeration(env,chatId,u,"restriction",false,"لغو محدودیت پیش از ورود",null);
           await audit(env,chatId,"سکوت در انتظار ورود کاربر "+u.id+" لغو شد.");
-          return reply("سکوت و محدودیتِ در انتظار ورودِ "+mention(u)+" لغو شد.",{parse_mode:"HTML"});
+          return reply("🔊 سکوت و محدودیتِ در انتظار ورودِ "+mention(u)+" لغو شد.",{parse_mode:"HTML"});
         }
         const chat=await tg(env,"getChat",{chat_id:chatId});
         const permissions={...FULL_PERMISSIONS,...(chat?.permissions||{})};
@@ -3083,7 +3083,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
         await trackModeration(env,chatId,u,"mute",false,"رفع سکوت",null);
         await trackModeration(env,chatId,u,"restriction",false,"رفع محدودیت",null);
         await audit(env,chatId,"تمام محدودیت‌های اختصاصی کاربر "+u.id+" برداشته شد.");
-        return reply(mention(u)+" سکوت و محدودیت‌های اختصاصی‌اش برداشته شد.",{parse_mode:"HTML"});
+        return reply("🔊 "+mention(u)+" سکوت و محدودیت‌های اختصاصی‌اش برداشته شد.",{parse_mode:"HTML"});
       } catch(error) {
         console.log("manual unmute failed",chatId,u.id,error?.message||String(error));
         return reply("رفع سکوت ناموفق بود. دسترسی Restrict Members ربات را بررسی کن.");
@@ -3201,7 +3201,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       }
       const count=await addWarning(env,chatId,u.id), action=await applyWarningPolicy(env,chatId,u,count);
       await audit(env,chatId,"اخطار دستی برای "+u.id+": "+count);
-      return reply(mention(u)+" "+escapeHtml(action),{parse_mode:"HTML"});
+      return reply("⚠️ "+mention(u)+" "+escapeHtml(action),{parse_mode:"HTML"});
     }
     case "warnings": {
       if (!u) return reply("برای دیدن اخطارها روی پیام کاربر ریپلای کن.");
@@ -3210,9 +3210,9 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
     case "resetwarn": {
       if (!u) return reply("برای کم کردن یک اخطار، روی پیام کاربر ریپلای کن.");
       const result=await removeOneWarning(env, chatId, u.id);
-      if(result.previous===0) return reply(`${mention(u)} اخطاری برای حذف نداشت.`, { parse_mode: "HTML" });
+      if(result.previous===0) return reply(`ℹ️ ${mention(u)} اخطاری برای حذف نداشت.`, { parse_mode: "HTML" });
       await audit(env,chatId,"یک اخطار از کاربر "+u.id+" کم شد؛ باقی‌مانده: "+result.remaining);
-      return reply(`یک اخطار از ${mention(u)} کم شد. اخطارهای باقی‌مانده: ${result.remaining}`, { parse_mode: "HTML" });
+      return reply(`➖ یک اخطار از ${mention(u)} کم شد. اخطارهای باقی‌مانده: ${result.remaining}`, { parse_mode: "HTML" });
     }
     case "vip": {
       if (!u) return reply( "روی پیام کاربر ریپلای کن.");
