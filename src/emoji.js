@@ -116,6 +116,9 @@ function registry() {
   const map = { ...PACK_EMOJI, ...BUILTIN_EMOJI, ...dynamicEmoji };
   // Retire the broken control-knobs emoji even if an old D1 entry still exists.
   delete map["🎛"];
+  // Keep the mute symbol as a native Unicode emoji; the registered custom ID
+  // has been unreliable in outgoing moderation messages.
+  delete map["🔇"];
   for (const glyph of disabledEmoji) delete map[glyph];
   return map;
 }
