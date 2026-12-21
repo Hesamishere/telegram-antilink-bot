@@ -4,12 +4,13 @@ import { readFile } from "node:fs/promises";
 
 test("image moderation never logs raw model output", async () => {
   const source = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
-  assert.doesNotMatch(source, /console\\.log\\(["'`]nsfw model raw output/iu);
+  assert.equal(source.includes('console.log("nsfw model raw output'), false);
 });
 
 test("spam duplicate detection stores a digest instead of message text", async () => {
   const source = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
-  assert.match(source, /crypto\\.subtle\\.digest\\(["\x27]SHA-256["\x27]/u);
-  assert.match(source, /bodyHash/);
-  assert.doesNotMatch(source, /INSERT INTO spam_events\\([^)]*\\) VALUES\\(\\?,\\?,\\?,\\?\\)\\.bind\\(String\\(msg\\.chat\\.id\\),String\\(msg\\.from\\.id\\),body,/u);
+  assert.ok(source.includes('crypto.subtle.digest("SHA-256"'));
+  assert.ok(source.includes('.bind(bodyHash,String(msg.chat.id),String(msg.from.id),now-windowSeconds)'));
+  assert.ok(source.includes('.bind(String(msg.chat.id),String(msg.from.id),bodyHash,now)'));
+  assert.equal(source.includes('.bind(String(msg.chat.id),String(msg.from.id),body,now)'), false);
 });
