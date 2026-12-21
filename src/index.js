@@ -3061,6 +3061,18 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       return mediaSizeReport(env,chatId,msg.reply_to_message,msg.message_id);
     }
     case "start": {
+      const privateLinkMatch=String(cleanArgs||"").match(/^getlink_(-?\\d{1,20})$/);
+      if(msg.chat?.type==="private" && privateLinkMatch) {
+        try {
+          const targetChatId=privateLinkMatch[1];
+          const targetCfg=await config(env,targetChatId);
+          const targetChat=await tg(env,"getChat",{chat_id:targetChatId});
+          const invite=targetChat.username?"https://t.me/"+targetChat.username:await makeGroupInvite(env,targetChatId,targetCfg,false);
+          return send(env,chatId,"🔗 <b>لینک دعوت "+escapeHtml(targetChat.title||"گروه")+" </b>\\n\\n<code>"+escapeHtml(invite)+"</code>",{parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"📋 کپی کردن لینک",copy_text:{text:invite}}]]},disable_web_page_preview:true});
+        } catch(error) {
+          return reply("دریافت لینک خصوصی ممکن نشد. ممکن است ربات دیگر به گروه دسترسی نداشته باشد.");
+        }
+      }
       let startOptions = {};
       try {
         const bot = await tg(env, "getMe", {});
@@ -3467,8 +3479,16 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
     case "newlink": {
       try {
         const link=await makeGroupInvite(env,chatId,cfg,cmd.name==="newlink");
+        const bot=await tg(env,"getMe",{});
+        const shareUrl="https://t.me/share/url?url="+encodeURIComponent(link);
+        const privateUrl=bot?.username?"https://t.me/"+bot.username+"?start=getlink_"+String(chatId):null;
+        const rows=[
+          [{text:"📋 کپی کردن لینک",copy_text:{text:link}}],
+          [{text:"📤 ارسال به پیوی",url:shareUrl}]
+        ];
+        if(privateUrl) rows.push([{text:"🤖 دریافت از پیوی ربات",url:privateUrl}]);
         await audit(env,chatId,cmd.name==="newlink"?"لینک دعوت گروه تعویض شد.":"لینک دعوت گروه دریافت شد.");
-        return reply("🔗 لینک دعوت گروه:\n"+link);
+        return reply("🔗 <b>لینک دعوت گروه</b>\n\n<code>"+escapeHtml(link)+"</code>\n\nیکی از گزینه‌های زیر را انتخاب کن:",{parse_mode:"HTML",reply_markup:{inline_keyboard:rows},disable_web_page_preview:true});
       } catch(e) {
         return reply("ساخت لینک ناموفق بود. مطمئن شو ربات دسترسی دعوت اعضا دارد. "+String(e?.message||"").slice(0,140));
       }
@@ -4527,9 +4547,46 @@ async function ensureChannelPostUpdates(env, webhookUrl) {
   if (channelPostUpdatesConfigured) return;
   await tg(env, "setWebhook", {
     url: webhookUrl,    secret_token: env.WEBHOOK_SECRET,
-    allowed_updates: ["message", "edited_message", "channel_post", "edited_channel_post", "callback_query", "my_chat_member", "chat_member"]
+    allowed_updates: ["message", "edited_message", "channel_post", "edited_channel_post", "callback_query", "my_chat_member", "chat_member", "chat_join_request"]
   });
   channelPostUpdatesConfigured = true;
+}
+
+function formatJoinRequestTime(unixTime) {
+  return new Intl.DateTimeFormat("fa-IR",{timeZone:"Asia/Tehran",dateStyle:"short",timeStyle:"short",hour12:false}).format(new Date(Number(unixTime||0)*1000));
+}
+async function notifyJoinRequest(env,request) {
+  const chat=request.chat, user=request.from;
+  if(!chat?.id||!user?.id||!["group","supergroup"].includes(chat.type)) return;
+  const admins=await tg(env,"getChatAdministrators",{chat_id:chat.id});
+  const hiddenMentions=(admins||[]).filter(item=>item.user&&!item.user.is_bot).map(item=>'<a href="tg://user?id='+item.user.id+'">&#8203;</a>').join("");
+  const name=[user.first_name,user.last_name].filter(Boolean).join(" ")||"کاربر";
+  const username=user.username?" · @"+escapeHtml(user.username):"";
+  const text="📩 <b>درخواست عضویت جدید</b>\\n\\nکاربر: <a href=\"tg://user?id="+user.id+"\">"+escapeHtml(name)+"</a>"+username+"\\nشناسه: <code>"+user.id+"</code>\\nزمان درخواست: <b>"+escapeHtml(formatJoinRequestTime(request.date))+"</b> (تهران)\\n\\n"+hiddenMentions;
+  await send(env,chat.id,text,{parse_mode:"HTML",reply_markup:{inline_keyboard:[[
+    {text:"✅ تأیید عضویت",callback_data:"jr:approve:"+chat.id+":"+user.id,style:"success"},
+    {text:"❌ رد درخواست",callback_data:"jr:decline:"+chat.id+":"+user.id,style:"danger"}
+  ]]},disable_web_page_preview:true});
+}
+async function handleJoinRequestDecision(env,q) {
+  const match=String(q.data||"").match(/^jr:(approve|decline):(-?\\d{1,20}):(\\d{1,20})$/);
+  if(!match) return false;
+  const [,action,chatId,userId]=match;
+  if(!q.message||String(q.message.chat.id)!==chatId) {
+    await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"درخواست معتبر نیست.",show_alert:true}); return true;
+  }
+  if(!(await isAdmin(env,chatId,q.from.id))) {
+    await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط ادمین‌های گروه می‌توانند درخواست را بررسی کنند.",show_alert:true}); return true;
+  }
+  try {
+    await tg(env,action==="approve"?"approveChatJoinRequest":"declineChatJoinRequest",{chat_id:chatId,user_id:userId});
+    await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:action==="approve"?"درخواست تأیید شد.":"درخواست رد شد."});
+    const resultText=action==="approve"?"✅ درخواست عضویت تأیید شد.":"❌ درخواست عضویت رد شد.";
+    await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:q.message.text+"\\n\\n"+resultText+" توسط "+'<a href="tg://user?id='+q.from.id+'">'+escapeHtml([q.from.first_name,q.from.last_name].filter(Boolean).join(" ")||"ادمین")+"</a>",parse_mode:"HTML",reply_markup:{inline_keyboard:[]}});
+  } catch(error) {
+    await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"عملیات انجام نشد؛ شاید درخواست قبلاً بررسی شده باشد.",show_alert:true});
+  }
+  return true;
 }
 
 async function processUpdate(env,ctx,update,webhookUrl) {
@@ -4537,6 +4594,16 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   catch (error) { console.log("enable channel post updates error", error?.message || String(error)); }
   await ensureFeatureTables(env);
   await recordWebhookUsage(env,update);
+  if(update.chat_join_request) {
+    try { await notifyJoinRequest(env,update.chat_join_request); }
+    catch(error) { console.log("join request notification failed",error?.message||String(error)); }
+    return;
+  }
+  if(update.callback_query && String(update.callback_query.data||"").startsWith("jr:")) {
+    try { await handleJoinRequestDecision(env,update.callback_query); }
+    catch(error) { console.log("join request decision failed",error?.message||String(error)); }
+    return;
+  }
   if (update.chat_member) {
     try { await recordReferralJoin(env,update); }
     catch(e) { console.log("referral join record error",e?.message||String(e)); }
