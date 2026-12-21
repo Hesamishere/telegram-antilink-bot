@@ -1856,7 +1856,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
     if(!chatId||!userId||expires<Math.floor(Date.now()/1000)||expires>Math.floor(Date.now()/1000)+600) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این تست منقضی شده است.",show_alert:true}); return true;
     }
-    const expected=await manualCaptchaSignature(env,chatId,userId,answer,expires,nonce);
+    const expected=await manualCaptchaSignature(env,chatId,userId,answer,expires,nonce,choice);
     if(signature!==expected) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این تأییدیه معتبر نیست.",show_alert:true}); return true; }
     if(choice!==answer) {
       const next=createFruitCaptcha();
@@ -2607,11 +2607,11 @@ async function detectSpam(env,msg,cfg) {
   await env.DB.prepare("DELETE FROM spam_events WHERE created_at<?").bind(now-120).run();
   return Number(recent?.duplicates||0)>=1 || Number(recent?.n||0)>=maxMessages;
 }
-async function manualCaptchaSignature(env,chatId,userId,answer,expires,nonce) {
+async function manualCaptchaSignature(env,chatId,userId,answer,expires,nonce,choice) {
   const secret=String(env.BOT_TOKEN||"");
   if(!secret) throw new Error("BOT_TOKEN is unavailable for manual CAPTCHA signing");
   const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
-  const payload=[String(chatId),String(userId),String(answer),String(expires),String(nonce)].join("|");
+  const payload=[String(chatId),String(userId),String(answer),String(expires),String(nonce),String(choice)].join("|");
   const digest=new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(payload)));
   return [...digest.slice(0,8)].map(byte=>byte.toString(16).padStart(2,"0")).join("");
 }
@@ -2619,11 +2619,11 @@ async function manualCaptchaKeyboard(env,chatId,userId,challenge,timeout=300,exp
   const expires=expiresAt||Math.floor(Date.now()/1000)+timeout;
   const bytes=new Uint8Array(4); crypto.getRandomValues(bytes);
   const nonce=[...bytes].map(byte=>byte.toString(16).padStart(2,"0")).join("");
-  const signature=await manualCaptchaSignature(env,chatId,userId,challenge.answer,expires,nonce);
-  return {expires,keyboard:{inline_keyboard:[challenge.choices.map(fruit=>({
+  const buttons=await Promise.all(challenge.choices.map(async fruit=>({
     text:String(fruit.emoji||"")+" "+String(fruit.label||fruit.key||"گزینه"),
-    callback_data:"mt:"+challenge.answer+":"+expires+":"+nonce+":"+signature+":"+fruit.key
-  }))]}};
+    callback_data:"mt:"+challenge.answer+":"+expires+":"+nonce+":"+await manualCaptchaSignature(env,chatId,userId,challenge.answer,expires,nonce,fruit.key)+":"+fruit.key
+  })));
+  return {expires,keyboard:{inline_keyboard:[buttons]}};
 }
 async function challengeManualCaptcha(env,chatId,user,cfg={}) {
   const challenge=createFruitCaptcha();
