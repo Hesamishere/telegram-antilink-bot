@@ -3296,10 +3296,16 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
         ? reply( cfg.vips.map(id => `<a href="tg://openmessage?user_id=${id}">${id}</a>`).join("\n"), { parse_mode: "HTML" })
         : reply( "عضو ویژه‌ای نیست.");
     case "setwelcome": {
-      const text = msg.text.split(/\s+/, 2)[1] ? msg.text.replace(/^\/?setwelcome(?:@\w+)?\s*/i, "") : "";
-      if (!text) return reply( "استفاده: /setwelcome متن\nمی‌تونی {name} و {group} بذاری.");
+      const rawText=String(msg.text||"");
+      const commandPrefix=rawText.match(/^\S+\s*/u)?.[0]||rawText;
+      const text=rawText.slice(commandPrefix.length);
+      if (!text.trim()) return reply( "استفاده: /setwelcome متن\nمی‌تونی {name} و {group} بذاری.");
       cfg.welcome_text = text;
-      delete cfg.welcome_entities;
+      cfg.welcome_entities = (msg.entities||[]).flatMap(entity => {
+        const start=Number(entity.offset), end=start+Number(entity.length);
+        return Number.isInteger(start)&&Number.isInteger(end)&&start>=commandPrefix.length&&end<=rawText.length
+          ? [{...entity,offset:start-commandPrefix.length}] : [];
+      });
       await saveConfig(env, chatId, cfg);
       await audit(env,chatId,"متن خوش‌آمدگویی تغییر کرد.");
       return reply( "پیام خوش‌آمد ذخیره شد.");
