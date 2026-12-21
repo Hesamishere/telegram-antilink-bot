@@ -947,7 +947,7 @@ async function mediaSizeReport(env,chatId,replyMsg,commandMessageId=null) {
 
 const PANEL_CATEGORIES = {
   security:{title:"🛡️ محافظت و امنیت",description:"قوانین تشخیص تخلف و واکنش خودکار",items:[["🔗 ضدلینک","antilink"],["🤬 ضد فحش","antiswear"],["📨 ضداسپم","antispam"],["🎣 ضد فیشینگ","antiphishing"],["🤖 ضدربات","antibot"],["👥 ضد اتک","antiraid"],["↪️ ضد فوروارد","antiforward"],["✏️ ضد ادیت","antiedit"]]},
-  messages:{title:"💬 مدیریت پیام‌ها",description:"کنترل محتوا و رفتار پیام‌ها",items:[["🧹 حذف خودکار","autodelete"],["👋 خوش‌آمدگویی","welcome"],["🔐 قفل کپچا","captcha"],["↪️ حذف فوروارد کانال","forward_cleanup"]]},
+  messages:{title:"💬 مدیریت پیام‌ها",description:"کنترل محتوا و رفتار پیام‌ها",items:[["🗑️ پاکسازی خودکار پیام‌ها","autodelete"],["🎉 پیام خوش‌آمدگویی","welcome"],["🧩 تأیید عضویت با کپچا","captcha"],["📡 پاکسازی فوروارد کانال","forward_cleanup"]]},
   members:{title:"👤 مدیریت اعضا",description:"رسیدگی به اعضا و سوابق مدیریتی",items:[["⚖️ سیستم اخطار","warn_policy"],["⭐ اعضای ویژه","vip_manager"],["📋 سوابق مجازات","moderation_history"],["🛡 ادمین‌های ربات","bot_admins"]]},
   join:{title:"🚪 عضویت اجباری",description:"تنظیم کانال الزامی برای اعضای گروه",items:[["📢 تنظیم عضویت اجباری","required_join"]]},
   smart:{title:"🧠 بررسی هوشمند مدیا",description:"بررسی مدیا و تنظیم نحوه برخورد",items:[["🧠 بررسی عکس و مدیا","nsfw_review"]]},
@@ -1008,7 +1008,7 @@ function panelKeyboard(cfg, section=null, feature=null, isSudo=false) {
     const action=cfg["punish_"+feature]||"warn";
     const actionLabel=PANEL_ACTIONS.find(x=>x[0]===action)?.[1]||"⚠️ ثبت اخطار";
     return {inline_keyboard:[
-      [{text:panelFeatureEnabled(cfg,feature)?"🟢 روشن · خاموش کن":"⚪ خاموش · روشن کن",callback_data:"p:toggle:"+feature,style:panelFeatureEnabled(cfg,feature)?"success":"danger"}],
+      [{text:"تغییر وضعیت قابلیت",callback_data:"p:toggle:"+feature,style:panelFeatureEnabled(cfg,feature)?"success":"danger"}],
       ...(["antilink","antiswear","antispam","antiphishing","antiforward","antibot","antiraid"].includes(feature)?[[{text:"⚖️ جریمه: "+actionLabel,callback_data:"p:punish:"+feature}]]:[]),
       ...(feature==="antilink"?[[{text:"🌐 مدیریت دامنه‌های مجاز",callback_data:"p:domains"}]]:[]),
       ...(feature==="nsfw_review"?[[{text:"🎚 تنظیم حساسیت و مدیا",callback_data:"p:nsfw"}]]:[]),
@@ -1031,7 +1031,7 @@ function panelKeyboard(cfg, section=null, feature=null, isSudo=false) {
     const visibleItems=section==="tools"&&!isSudo?cat.items.filter(([,key])=>!["dump","size"].includes(key)):section==="messages"&&!isSudo?cat.items.filter(([,key])=>key!=="forward_cleanup"):cat.items;
     for(let i=0;i<visibleItems.length;i+=2) {
       rows.push(visibleItems.slice(i,i+2).map(([label,key])=>{
-        if(PANEL_FEATURES[key]) { const enabled=panelFeatureEnabled(cfg,key); return {text:(enabled?"🟢 ":"⚪ ")+label.replace(/^\S+\s+/,""),callback_data:"p:feature:"+key+":"+section,style:enabled?"success":"danger"}; }
+        if(PANEL_FEATURES[key]) { const enabled=panelFeatureEnabled(cfg,key); return {text:label,callback_data:"p:feature:"+key+":"+section,style:enabled?"success":"danger"}; }
         return {text:label,callback_data:"p:tool:"+key+":"+section};
       }));
     }
