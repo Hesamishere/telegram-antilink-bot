@@ -5425,7 +5425,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
           await editPanel("ساخت بازی شطرنج لغو شد.",{reply_markup:{inline_keyboard:[[{text:"بازگشت به بازی‌ها",callback_data:"p:folder:games"}]]}});
           return true;
         }
-        const match=raw.trim().match(/^@?([a-z0-9_]{5,32})(?:\\s+(rapid|blitz|bullet))?$/i);
+        const match=raw.trim().match(/^@?([a-z0-9_]{5,32})(?:\s+(rapid|blitz|bullet))?$/i);
         if(!match) { await editPanel("شناسه حریف یا زمان بازی معتبر نیست. نمونه: <code>@username blitz</code>."); return true; }
         const username=match[1],timeControl=(match[2]||"rapid").toLowerCase();
         await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
