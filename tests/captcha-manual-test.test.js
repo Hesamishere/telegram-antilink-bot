@@ -8,7 +8,7 @@ assert.match(source, /if \(captchaTest && \(hasReply \|\| captchaTest\[1\]\)\).*
 assert.match(source, /"setwelcomephoto".*"captcha"/s, "captcha test should accept arguments in the generic command parser");
 assert.match(source, /cmd\.name==="captcha" && args\[0\]==="test"/, "manual captcha test handler should exist");
 assert.match(source, /msg\.reply_to_message\?\.from \|\| \(mentionedUsername\(msg\) \? u : null\)/, "manual captcha test should resolve @username targets");
-assert.match(source, /test کپچا @username/, "manual captcha test should explain @username usage");
+assert.match(source, /تست کپچا @username/, "manual captcha test should explain @username usage");
 assert.match(source, /getChatMember.*target\.id/s, "manual test should validate target membership");
 assert.match(source, /challengeNewMember\(env,chatId,member\.user\|\|target,cfg,\{manualTest:true\}\)/, "manual test should mark its CAPTCHA challenge as a test");
 assert.match(source, /is_manual_test INTEGER NOT NULL DEFAULT 0/, "pending CAPTCHA rows should distinguish manual tests");
