@@ -19,7 +19,9 @@ assert.doesNotMatch(manualFlow, /env\.DB|\baudit\(/, "manual CAPTCHA flow must n
 assert.match(manualFlow, /telegramRequest\(env,"sendMessage"/, "manual CAPTCHA message should bypass D1-backed auto-delete tracking");
 assert.match(source, /data\.startsWith\("mt:"\)/, "manual CAPTCHA callbacks should use their own signed callback flow");
 assert.match(source, /manualCaptchaSignature\(env,chatId,userId,answer,expires,nonce,choice\)/, "manual CAPTCHA callbacks should be authenticated and bind each choice without a database token");
-assert.match(source, /until_date:signed\.expires/, "manual CAPTCHA restrictions should expire automatically if the test is abandoned");
+assert.match(source, /until_date:signed\.expires\+300/, "manual CAPTCHA restrictions should remain active while timeout enforcement runs");
+assert.match(source, /kickManualCaptchaUser\(env,chatId,userId,q\.message\.message_id/, "a wrong manual CAPTCHA answer should kick the tested user");
+assert.match(source, /manualCaptchaExpiryAction\(env,chatId,user\.id,"schedule"/, "manual CAPTCHA timeout should be scheduled outside D1");
 
 
 assert.match(source, /DELETE FROM captcha_pending WHERE chat_id=\? AND user_id=\?/, "new challenges should invalidate prior pending tokens");
