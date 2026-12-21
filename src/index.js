@@ -2386,14 +2386,16 @@ async function handleFeatureCallback(env,update,webhookUrl) {
 }
 async function detectSpam(env,msg,cfg) {
   if(cfg.antispam!==true) return false;
-  const body=String(msg.text||msg.caption||"").trim().toLowerCase().replace(/\s+/g," ").slice(0,500);
-  if(!body) return false;
+  const normalizedBody=String(msg.text||msg.caption||"").trim().toLowerCase().replace(/\s+/g," ").slice(0,500);
+  if(!normalizedBody) return false;
+  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(normalizedBody));
+  const bodyHash=[...new Uint8Array(digest)].map(byte=>byte.toString(16).padStart(2,"0")).join("");
   const now=Math.floor(Date.now()/1000);
   const windowSeconds=Math.max(3,Math.min(30,Number(cfg.antispam_window_seconds)||8));
   const maxMessages=Math.max(3,Math.min(20,Number(cfg.antispam_max_messages)||5));
   const recent=await env.DB.prepare("SELECT COUNT(*) AS n,SUM(CASE WHEN body_hash=? THEN 1 ELSE 0 END) AS duplicates FROM spam_events WHERE chat_id=? AND user_id=? AND created_at>=?")
-    .bind(body,String(msg.chat.id),String(msg.from.id),now-windowSeconds).first();
-  await env.DB.prepare("INSERT INTO spam_events(chat_id,user_id,body_hash,created_at) VALUES(?,?,?,?)").bind(String(msg.chat.id),String(msg.from.id),body,now).run();
+    .bind(bodyHash,String(msg.chat.id),String(msg.from.id),now-windowSeconds).first();
+  await env.DB.prepare("INSERT INTO spam_events(chat_id,user_id,body_hash,created_at) VALUES(?,?,?,?)").bind(String(msg.chat.id),String(msg.from.id),bodyHash,now).run();
   await env.DB.prepare("DELETE FROM spam_events WHERE created_at<?").bind(now-120).run();
   return Number(recent?.duplicates||0)>=1 || Number(recent?.n||0)>=maxMessages;
 }
