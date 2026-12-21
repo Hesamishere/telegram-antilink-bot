@@ -1282,7 +1282,7 @@ const HELP_SECTIONS = [
   { title:"🌐 عمومی و اطلاعاتی", text:"📚 <b>راهنمای ربات</b>\n\n<b>🌐 عمومی و اطلاعاتی</b>\n/start — شروع ربات\n/help ، /commands — نمایش راهنمای آموزشی\n/id — شناسه کاربر یا پیام ریپلای‌شده\n/ping — بررسی سرعت پاسخ‌گویی\n/joke — جوک\n/bio — ساخت بیو\n/groups — فهرست گروه‌های شناخته‌شده\n\n💡 برای دیدن هر دسته، از دکمه‌های پایین استفاده کن." },
   { title:"🎮 بازی و سرگرمی", text:"🎮 <b>بازی و سرگرمی</b>\n\n/coin — شیر یا خط\n/dice — بازی تاس\n/sumdice — بازی مجموع تاس\n/casino — کازینو\n/spin — گردونه شانس\n/arena — آرنای زنده\n/8ball — پاسخ شانسی\n/quiz — مسابقه سؤال\n/word — بازی حدس کلمه\n/leaderboard — رتبه‌بندی فعالیت\n/cancelgame — لغو بازی فعال" },
   { title:"👥 مدیریت اعضا", text:"👥 <b>مدیریت اعضا</b> <i>(نیازمند دسترسی مدیریت)</i>\n\n/mute — سکوت عضو؛ ریپلای + زمان مثل 30m یا 2h\n/unmute — رفع سکوت؛ ریپلای\n/clearmutes — رفع سکوت همه اعضای فهرست\n/clearbans — رفع بن همه اعضای فهرست\n/ban ، /unban — مسدودکردن و رفع مسدودی؛ ریپلای\n/warn — اخطار؛ ریپلای\n/warnings — مشاهده اخطارها؛ ریپلای\n/resetwarn — پاک‌کردن اخطارها؛ ریپلای\n/user ، /کاربر — مشاهده و تغییر پرمیشن‌های عضو؛ ریپلای\n/tag ، /untag — تنظیم یا حذف لقب؛ ریپلای\n/vip ، /unvip ، /viplist — مدیریت اعضای ویژه" },
-  { title:"🛡 امنیت و کنترل", text:"🛡 <b>امنیت و کنترل گروه</b> <i>(ادمین)</i>\n\n/panel — پنل تنظیمات گروه\n/locks — مشاهده قفل‌ها\n/lock [2h|22:30] — قفل گروه؛ بازشدن خودکار پس از مدت یا ساعت ایران\n/unlock [2h|22:30] — بازکردن گروه؛ قفل خودکار پس از مدت یا ساعت ایران\n«قفل کردن گروه» و «باز کردن گروه» — معادل فارسی\n/locksticker ، /unlocksticker — قفل استیکر\n/lockgif ، /unlockgif — قفل گیف\n/filtersticker ، /unfiltersticker — افزودن یا حذف فیلتر پک استیکر\n/filtergif ، /unfiltergif — افزودن یا حذف فیلتر گیف\n/antilink ، /antiswear — ضدلینک و ضد‌فحش\n/antispam ، /antiraid ، /captcha — کنترل اسپم و ورود مشکوک\n/antiforward ، /antiphishing ، /antibot — کنترل فوروارد، فیشینگ و ربات\n/autodelete ، /dailyreport — حذف خودکار و گزارش روزانه\n/nsfw on|off — تنظیم بررسی تصاویر\n/allowdomain ، /removedomain ، /domains — مدیریت دامنه‌های مجاز\n/welcome — روشن/خاموش‌کردن خوشامد\n/setwelcome — تنظیم متن خوشامد\n/setwelcomemedia — تنظیم مدیای خوشامد\n/set timer 5m — تنظیم بازی سکوت" },
+  { title:"🛡 امنیت و کنترل", text:"🛡 <b>امنیت و کنترل گروه</b> <i>(ادمین)</i>\n\n/panel — پنل تنظیمات گروه\n/locks — مشاهده قفل‌ها\n/lock [2h|22:30] — قفل گروه؛ بازشدن خودکار پس از مدت یا ساعت ایران\n/unlock [2h|22:30] — بازکردن گروه؛ قفل خودکار پس از مدت یا ساعت ایران\n«قفل کردن گروه» و «باز کردن گروه» — معادل فارسی\n/locksticker ، /unlocksticker — قفل استیکر\n/lockgif ، /unlockgif — قفل گیف\n/filtersticker ، /unfiltersticker — افزودن یا حذف فیلتر پک استیکر\n/filtergif ، /unfiltergif — افزودن یا حذف فیلتر گیف\n/antilink ، /antiswear — ضدلینک و ضد‌فحش\n/antispam ، /antiraid ، /captcha — کنترل اسپم و ورود مشکوک\n/antiforward ، /antiphishing ، /antibot — کنترل فوروارد، فیشینگ و ربات\n/autodelete ، /dailyreport — حذف خودکار و گزارش روزانه\n/nsfw on|off — تنظیم بررسی تصاویر\n/allowdomain ، /removedomain ، /domains — مدیریت دامنه‌های مجاز\n/welcome — روشن/خاموش‌کردن خوشامد\n/setwelcome — تنظیم متن خوشامد\n/setwelcomemedia — تنظیم مدیای خوشامد" },
   { title:"⚙️ ابزارهای گروه", text:"⚙️ <b>ابزارهای گروه</b> <i>(بسته به دستور، نیازمند ادمین)</i>\n\n/groupinfo — اطلاعات گروه\n/admins ، /members — فهرست مدیران و تعداد اعضا\n/link ، /newlink — لینک دعوت گروه\n/rules ، /setrules — مشاهده یا تنظیم قوانین\n/report — گزارش تخلف\n/pin ، /unpin — سنجاق یا برداشتن سنجاق\n/purge — پاک‌سازی پیام‌ها\n/stats — آمار گروه\n/schedule — زمان‌بندی پیام\n/setchannel — اتصال کانال\n/setlog — تنظیم کانال گزارش\n/post — انتشار پیام در کانال متصل؛ ریپلای یا متن\n/html — خروجی HTML پیام؛ ریپلای به پیام" },
   { title:"🔐 مدیریت داخلی", text:"🔐 <b>مدیریت داخلی ربات</b> <i>(فقط Owner/Sudo)</i>\n\n/setbotadmin — افزودن ادمین داخلی؛ ریپلای یا شناسه عددی\n/delbotadmin — حذف ادمین داخلی؛ ریپلای یا شناسه عددی\n/dump — خروجی آرشیو گروه\n/size — بررسی حجم رسانه" }
 ];
@@ -5396,30 +5396,6 @@ async function processUpdate(env,ctx,update,webhookUrl) {
         } catch(error) {
           await editPanel("❌ ساخت بازی ناموفق بود: "+escapeHtml(error?.message||"خطای نامشخص"),{reply_markup:{inline_keyboard:[[{text:"بازگشت به بازی‌ها",callback_data:"p:folder:games"}]]}});
         }
-        return true;
-      }
-      if(panelPending.action==="quiet_timer_duration") {
-        if(raw==="/cancel") {
-          await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
-          await editPanel("تنظیم زمان بازی سکوت لغو شد.",{reply_markup:{inline_keyboard:[[{text:"بازگشت به بازی‌ها",callback_data:"p:folder:games"}]]}});
-          return true;
-        }
-        const duration=parseQuietDuration(raw);
-        if(duration===null||duration<10||duration>604800) {
-          await editPanel("زمان معتبر نیست. نمونه: <code>10m</code>، <code>2h</code> یا <code>1d</code>. بازه مجاز ۱۰ ثانیه تا ۷ روز است.");
-          return true;
-        }
-        await cancelPreviousGames(env,msg.chat.id,"بازی سکوت");
-        const active=await env.DB.prepare("SELECT chat_id FROM quiet_timer_games WHERE chat_id=? AND status='active'").bind(String(msg.chat.id)).first();
-        if(active) { await editPanel("⚠️ در این گروه یک بازی سکوت فعال است. ابتدا آن را تمام کن."); return true; }
-        const now=Math.floor(Date.now()/1000),hostName=[msg.from.first_name,msg.from.last_name].filter(Boolean).join(" ")||"سازنده بازی";
-        await env.DB.prepare("INSERT INTO quiet_timer_games(chat_id,duration_seconds,creator_id,creator_name,last_user_id,last_user_name,last_username,last_message_at,status,created_at,finished_at,prompt_message_id) VALUES(?,?,?,?,NULL,NULL,NULL,NULL,'active',?,NULL,NULL) ON CONFLICT(chat_id) DO UPDATE SET duration_seconds=excluded.duration_seconds,creator_id=excluded.creator_id,creator_name=excluded.creator_name,last_user_id=NULL,last_user_name=NULL,last_username=NULL,last_message_at=NULL,status='active',created_at=excluded.created_at,finished_at=NULL,prompt_message_id=NULL").bind(String(msg.chat.id),duration,String(msg.from.id),hostName,now).run();;
-        const label=duration%86400===0?(duration/86400)+" روز":duration%3600===0?(duration/3600)+" ساعت":duration%60===0?(duration/60)+" دقیقه":duration+" ثانیه";
-        const sent=await send(env,msg.chat.id,"⏳ <b>بازی سکوت شروع شد!</b>\n\nاگر پس از آخرین پیام به مدت <b>"+label+"</b> پیامی ارسال نشود، آخرین فرستنده برنده می‌شود و گروه قفل خواهد شد.",{parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"⏹ اتمام بازی",callback_data:"quiet:end:"+now}]]}});
-        await pinGameStart(env,msg.chat.id,sent);
-        if(sent?.message_id) await env.DB.prepare("UPDATE quiet_timer_games SET prompt_message_id=? WHERE chat_id=? AND created_at=? AND status='active'").bind(Number(sent.message_id),String(msg.chat.id),now).run();
-        await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
-        await editPanel("✅ بازی سکوت با زمان <b>"+label+"</b> شروع شد.");
         return true;
       }
       if(panelPending.action==="sumdice_setup") {
