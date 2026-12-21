@@ -5094,7 +5094,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
       });
     }
     if (cmd?.name === "start") {
-      const privateLinkMatch=String(cmd.args||"").trim().match(/^getlink_(-?\\d{1,20})$/);
+      const privateLinkMatch=String(cmd.args||"").trim().match(/^getlink_(-?\d{1,20})$/);
       if(privateLinkMatch) {
         try {
           const targetChatId=privateLinkMatch[1];
