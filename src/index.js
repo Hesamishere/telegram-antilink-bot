@@ -3656,7 +3656,8 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
         const privateUrl=bot?.username?"https://t.me/"+bot.username+"?start=getlink_"+String(chatId):null;
         const rows=[
           [{text:"📋 کپی کردن لینک",copy_text:{text:link}}],
-          [{text:"📤 ارسال به پیوی",url:shareUrl}]
+          [{text:"📤 ارسال به پیوی",url:shareUrl}],
+          [{text:"🔐 ساخت لینک محدود (زمان و ظرفیت)",callback_data:"invite_once:"+String(chatId)}]
         ];
         if(privateUrl) rows.push([{text:"🤖 دریافت از پیوی ربات",url:privateUrl}]);
         await audit(env,chatId,cmd.name==="newlink"?"لینک دعوت گروه تعویض شد.":"لینک دعوت گروه دریافت شد.");
@@ -4945,6 +4946,19 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   }
   if(update.callback_query?.message?.chat?.type==="group" || update.callback_query?.message?.chat?.type==="supergroup") {
     const q=update.callback_query;
+    const onceMatch=String(q.data||"").match(/^invite_once:(-?\\d{1,20})$/);
+    if(onceMatch) {
+      const targetChatId=String(q.message.chat.id);
+      if(onceMatch[1]!==targetChatId || !(await isAdmin(env,targetChatId,q.from.id))) {
+        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"فقط ادمین‌های همین گروه می‌توانند لینک محدود بسازند.",show_alert:true});
+        return;
+      }
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"تنظیمات لینک محدود"});
+      await send(env,targetChatId,
+        "⏳ <b>ساخت لینک دعوت محدود</b>\\nبرای تعیین اعتبار و ظرفیت، در پاسخ به همین پیام دو عدد بفرست:\\n<code>ساعت حداکثر_ورود</code>\\nمثال: <code>12 30</code> یعنی اعتبار ۱۲ ساعت و حداکثر ۳۰ ورود.\\nحداکثر اعتبار: ۳۶۵ روز؛ حداکثر ورود: ۹۹۹۹۹ نفر.\\n<code>[invite-once:"+targetChatId+":"+q.from.id+"]</code>",
+        {parse_mode:"HTML",reply_parameters:{message_id:q.message.message_id,allow_sending_without_reply:true},reply_markup:{force_reply:true,selective:true,input_field_placeholder:"مثال: 12 30"}});
+      return;
+    }
     const match=String(q.data||"").match(/^quiet:end:(\d+)$/);
     if(match) {
       const chatId=String(q.message.chat.id), startedAt=Number(match[1]);
@@ -4984,6 +4998,34 @@ async function processUpdate(env,ctx,update,webhookUrl) {
   if(update.callback_query&&await handleFeatureCallback(env,update,webhookUrl)) return;
   const msg = update.message;
   if (!msg) return;
+  // Process replies to the limited-invite prompt before other handlers.
+  if(["group","supergroup"].includes(msg.chat?.type) && msg.from && !msg.from.is_bot && msg.reply_to_message?.from?.is_bot) {
+    const promptText=String(msg.reply_to_message.text||"");
+    const promptMatch=promptText.match(/\\[invite-once:(-?\\d{1,20}):(\\d{1,20})\\]/);
+    if(promptMatch && promptMatch[1]===String(msg.chat.id) && promptMatch[2]===String(msg.from.id)) {
+      if(!(await isAdmin(env,msg.chat.id,msg.from.id))) {
+        await send(env,msg.chat.id,"⛔ فقط ادمین‌های گروه می‌توانند لینک دعوت بسازند.",{reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
+        return;
+      }
+      const raw=String(msg.text||"").trim().replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d));
+      const values=raw.split(/[\\s,،|]+/u).filter(Boolean).map(Number);
+      if(values.length!==2 || values.some(v=>!Number.isSafeInteger(v)) || values[0]<1 || values[0]>8760 || values[1]<1 || values[1]>99999) {
+        await send(env,msg.chat.id,"مقادیر نامعتبر است. دو عدد «ساعت حداکثر_ورود» بفرست؛ مثلاً <code>12 30</code>. ساعت: ۱ تا ۸۷۶۰، حداکثر ورود: ۱ تا ۹۹۹۹۹.",{parse_mode:"HTML",reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
+        return;
+      }
+      try {
+        const [hours,memberLimit]=values;
+        const created=await tg(env,"createChatInviteLink",{chat_id:msg.chat.id,name:"Limited invite "+hours+"h/"+memberLimit,expire_date:Math.floor(Date.now()/1000)+hours*3600,member_limit:memberLimit});
+        if(!created?.invite_link) throw new Error("Telegram did not return an invite link");
+        await send(env,msg.chat.id,"🔐 <b>لینک دعوت محدود ساخته شد</b>\\n\\n🔗 <code>"+escapeHtml(created.invite_link)+"</code>\\n⏱ اعتبار: <b>"+hours+" ساعت</b>\\n👥 حداکثر ورود: <b>"+memberLimit+"</b>",{parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"📋 کپی لینک",copy_text:{text:created.invite_link}}],[{text:"📤 ارسال لینک",url:"https://t.me/share/url?url="+encodeURIComponent(created.invite_link)}]]},disable_web_page_preview:true,reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
+        await audit(env,msg.chat.id,"لینک دعوت محدود ساخته شد؛ اعتبار "+hours+" ساعت و حداکثر "+memberLimit+" ورود.");
+      } catch(error) {
+        console.log("limited invite creation failed",error?.message||String(error));
+        await send(env,msg.chat.id,"ساخت لینک محدود ناموفق بود. مطمئن شو ربات ادمین و دارای مجوز دعوت اعضاست. "+escapeHtml(error?.description||error?.message||"خطای تلگرام"),{parse_mode:"HTML",reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true}});
+      }
+      return;
+    }
+  }
   // Handle private invite deep links before command/game handlers. Telegram's
   // /start payload is not consistently preserved by the generic command parser.
   if (msg.chat?.type === "private" && msg.from?.id != null) {
