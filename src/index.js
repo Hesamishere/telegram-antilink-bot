@@ -1271,81 +1271,30 @@ async function trackModeration(env,chatId,user,kind,active=true,reason=null,expi
 async function moderationListText(env,chatId,kind){const labels={mute:"سکوت‌شده‌ها",restriction:"محدودیت‌ها",ban:"بن‌شده‌ها"},r=await env.DB.prepare("SELECT user_id,username,first_name,last_name,reason,expires_at FROM moderation_records WHERE chat_id=? AND kind=? AND active=1 ORDER BY updated_at DESC LIMIT 50").bind(String(chatId),kind).all(),lines=["📋 <b>"+labels[kind]+"</b>"];if(!r.results?.length)return "📋 <b>"+labels[kind]+"</b>\n\nلیست خالیه.";for(const u of r.results||[]){const name=[u.first_name,u.last_name].filter(Boolean).join(" ")||u.username||"عضو گروه";lines.push("• <a href=\"tg://user?id="+escapeHtml(u.user_id)+"\">"+escapeHtml(name)+"</a>"+(u.username?" (@"+escapeHtml(u.username)+")":"")+(u.reason?"\n  دلیل: "+escapeHtml(u.reason):"")+(u.expires_at?"\n  پایان: "+new Date(Number(u.expires_at)*1000).toLocaleString("fa-IR"):""));}return lines.join("\n");}
 async function manageGroupsKeyboard(env,userId){const r=await env.DB.prepare("SELECT chat_id FROM known_groups UNION SELECT chat_id FROM group_users WHERE user_id=? LIMIT 200").bind(String(userId)).all(),k=[];for(const x of r.results||[])try{if(await isAdmin(env,x.chat_id,userId)){const c=await tg(env,"getChat",{chat_id:x.chat_id});k.push([{text:"🛠 "+String(c.title||c.username||x.chat_id).slice(0,55),callback_data:"mg:"+x.chat_id}]);}}catch(error) { console.log("admin permission lookup failed",error?.message||String(error)); }k.push([{text:"⬅️ بازگشت",callback_data:"menu:home"}]);return k;}
 async function groupManagementKeyboard(env,id,userId){if(!(await isAdmin(env,id,userId)))return null;let title=String(id);try{const c=await tg(env,"getChat",{chat_id:id});title=c.title||title;}catch(error) { console.log("admin permission lookup failed",error?.message||String(error)); }return{title,keyboard:[[{text:"🔇 لیست سکوت‌شده‌ها",callback_data:"ml:"+id+":mute"}],[{text:"🚧 لیست محدودیت‌ها",callback_data:"ml:"+id+":restriction"}],[{text:"⛔ لیست بن‌ها",callback_data:"ml:"+id+":ban"}],[{text:"ℹ️ اطلاعات گروه",callback_data:"mginfo:"+id}],[{text:"👮 فهرست ادمین‌ها",callback_data:"mgadmins:"+id}],[{text:"⚙️ راهنمای تنظیمات",callback_data:"mgpanel:"+id}],[{text:"📊 آمار گروه",callback_data:"mgstats:"+id}],[{text:"⬅️ بازگشت به گروه‌ها",callback_data:"menu:managegroups"}]]};}
-function fullHelpText(){
-return "📚 <b>راهنمای دستورات ربات</b>\n"
-+"━━━━━━━━━━━━━━━━━━\n"
-+"<b>🌐 عمومی و اطلاعاتی</b>\n"
-+"/start — شروع ربات\n"
-+"/commands ، /help — نمایش همین فهرست\n"
-+"/id — شناسه کاربر یا پیام ریپلای‌شده\n"
-+"/ping — بررسی سرعت پاسخ‌گویی\n"
-+"/joke — جوک\n"
-+"/bio — ساخت بیو\n"
-+"/groups — فهرست گروه‌های شناخته‌شده\n"
-+"\n<b>🎮 بازی و سرگرمی</b>\n"
-+"/coin — شیر یا خط\n"
-+"/dice — بازی تاس\n"
-+"/sumdice — بازی مجموع تاس\n"
-+"/casino — کازینو\n"
-+"/spin — گردونه شانس\n"
-+"/arena — آرنای زنده\n"
-+"/8ball — پاسخ شانسی\n"
-+"/quiz — مسابقه سؤال\n"
-+"/word — بازی حدس کلمه\n"
-+"/leaderboard — رتبه‌بندی فعالیت\n"
-+"/cancelgame — لغو بازی فعال\n"
-+"\n<b>👥 مدیریت اعضا</b> <i>(نیازمند دسترسی مدیریت)</i>\n"
-+"/mute — سکوت عضو؛ ریپلای + زمان مثل 30m یا 2h\n"
-+"/unmute — رفع سکوت؛ ریپلای\n"
-+"/clearmutes — رفع سکوت همه اعضای ثبت‌شده در فهرست\n"
-+"/clearbans — رفع بن همه اعضای ثبت‌شده در فهرست\n"
-+"/ban ، /unban — مسدودکردن و رفع مسدودی؛ ریپلای\n"
-+"/warn — اخطار؛ ریپلای\n"
-+"/warnings — مشاهده اخطارها؛ ریپلای\n"
-+"/resetwarn — پاک‌کردن اخطارها؛ ریپلای\n"
-+"/user ، /کاربر — مشاهده و تغییر پرمیشن‌های عضو؛ ریپلای روی پیام او\n"
-+"/tag ، /untag — تنظیم یا حذف لقب؛ ریپلای\n"
-+"/vip ، /unvip ، /viplist — مدیریت اعضای ویژه\n"
-+"\n<b>🛡 امنیت و کنترل گروه</b> <i>(ادمین)</i>\n"
-+"/panel — پنل تنظیمات گروه\n"
-+"/locks — مشاهده قفل‌ها\n"
-+"/lock [2h|22:30] — قفل گروه؛ بازشدن خودکار پس از مدت یا ساعت ایران\n"
-+"/unlock [2h|22:30] — بازکردن گروه؛ قفل خودکار پس از مدت یا ساعت ایران\n"
-+"معادل فارسی: «قفل کردن گروه» و «باز کردن گروه»\n"
-+"/locksticker ، /unlocksticker — قفل استیکر\n"
-+"/lockgif ، /unlockgif — قفل گیف\n"
-+"/filtersticker ، /unfiltersticker — افزودن یا حذف فیلتر پک استیکر\n"
-+"/filtergif ، /unfiltergif — افزودن یا حذف فیلتر گیف\n"
-+"/antilink ، /antiswear — ضدلینک و ضد‌فحش\n"
-+"/antispam ، /antiraid ، /captcha — کنترل اسپم و ورود مشکوک\n"
-+"/antiforward ، /antiphishing ، /antibot — کنترل فوروارد، فیشینگ و ربات\n"
-+"/autodelete ، /dailyreport — حذف خودکار و گزارش روزانه\n"
-+"/nsfw on|off — تنظیم بررسی تصاویر\n"
-+"/allowdomain ، /removedomain ، /domains — مدیریت دامنه‌های مجاز\n"
-+"/welcome — روشن/خاموش‌کردن خوشامد\n"
-+"/setwelcome — تنظیم متن خوشامد\n"
-+"/setwelcomemedia — تنظیم مدیای خوشامد\n"
-+"/set timer 5m — تنظیم بازی سکوت\n"
-+"\n<b>⚙️ ابزارهای گروه</b> <i>(بسته به دستور، نیازمند ادمین)</i>\n"
-+"/groupinfo — اطلاعات گروه\n"
-+"/admins ، /members — فهرست مدیران و تعداد اعضا\n"
-+"/link ، /newlink — لینک دعوت گروه\n"
-+"/rules ، /setrules — مشاهده یا تنظیم قوانین\n"
-+"/report — گزارش تخلف\n"
-+"/pin ، /unpin — سنجاق یا برداشتن سنجاق\n"
-+"/purge — پاک‌سازی پیام‌ها\n"
-+"/stats — آمار گروه\n"+"/schedule — زمان‌بندی پیام\n"+"/setchannel — اتصال کانال\n"
-+"/setlog — تنظیم کانال گزارش\n"
-+"/post — انتشار پیام در کانال متصل؛ ریپلای یا متن\n"
-+"/html — خروجی HTML پیام؛ ریپلای به پیام\n"
-+"\n<b>🔐 مدیریت داخلی ربات</b> <i>(فقط Owner/Sudo)</i>\n"
-+"/setbotadmin — افزودن ادمین داخلی؛ ریپلای یا شناسه عددی\n"
-+"/delbotadmin — حذف ادمین داخلی؛ ریپلای یا شناسه عددی\n"
-+"/dump — خروجی آرشیو گروه\n"
-+"/size — بررسی حجم رسانه\n"
-+"\n━━━━━━━━━━━━━━━━━━\n"
-+"💡 برای دستورهای مربوط به یک عضو، روی پیام او ریپلای کن. بعضی دستورها فقط در گروه یا با دسترسی ادمین کار می‌کنند.";
+const HELP_SECTIONS = [
+  { title:"🌐 عمومی و اطلاعاتی", text:"📚 <b>راهنمای ربات</b>\n\n<b>🌐 عمومی و اطلاعاتی</b>\n/start — شروع ربات\n/help ، /commands — نمایش راهنمای آموزشی\n/id — شناسه کاربر یا پیام ریپلای‌شده\n/ping — بررسی سرعت پاسخ‌گویی\n/joke — جوک\n/bio — ساخت بیو\n/groups — فهرست گروه‌های شناخته‌شده\n\n💡 برای دیدن هر دسته، از دکمه‌های پایین استفاده کن." },
+  { title:"🎮 بازی و سرگرمی", text:"🎮 <b>بازی و سرگرمی</b>\n\n/coin — شیر یا خط\n/dice — بازی تاس\n/sumdice — بازی مجموع تاس\n/casino — کازینو\n/spin — گردونه شانس\n/arena — آرنای زنده\n/8ball — پاسخ شانسی\n/quiz — مسابقه سؤال\n/word — بازی حدس کلمه\n/leaderboard — رتبه‌بندی فعالیت\n/cancelgame — لغو بازی فعال" },
+  { title:"👥 مدیریت اعضا", text:"👥 <b>مدیریت اعضا</b> <i>(نیازمند دسترسی مدیریت)</i>\n\n/mute — سکوت عضو؛ ریپلای + زمان مثل 30m یا 2h\n/unmute — رفع سکوت؛ ریپلای\n/clearmutes — رفع سکوت همه اعضای فهرست\n/clearbans — رفع بن همه اعضای فهرست\n/ban ، /unban — مسدودکردن و رفع مسدودی؛ ریپلای\n/warn — اخطار؛ ریپلای\n/warnings — مشاهده اخطارها؛ ریپلای\n/resetwarn — پاک‌کردن اخطارها؛ ریپلای\n/user ، /کاربر — مشاهده و تغییر پرمیشن‌های عضو؛ ریپلای\n/tag ، /untag — تنظیم یا حذف لقب؛ ریپلای\n/vip ، /unvip ، /viplist — مدیریت اعضای ویژه" },
+  { title:"🛡 امنیت و کنترل", text:"🛡 <b>امنیت و کنترل گروه</b> <i>(ادمین)</i>\n\n/panel — پنل تنظیمات گروه\n/locks — مشاهده قفل‌ها\n/lock [2h|22:30] — قفل گروه؛ بازشدن خودکار پس از مدت یا ساعت ایران\n/unlock [2h|22:30] — بازکردن گروه؛ قفل خودکار پس از مدت یا ساعت ایران\n«قفل کردن گروه» و «باز کردن گروه» — معادل فارسی\n/locksticker ، /unlocksticker — قفل استیکر\n/lockgif ، /unlockgif — قفل گیف\n/filtersticker ، /unfiltersticker — افزودن یا حذف فیلتر پک استیکر\n/filtergif ، /unfiltergif — افزودن یا حذف فیلتر گیف\n/antilink ، /antiswear — ضدلینک و ضد‌فحش\n/antispam ، /antiraid ، /captcha — کنترل اسپم و ورود مشکوک\n/antiforward ، /antiphishing ، /antibot — کنترل فوروارد، فیشینگ و ربات\n/autodelete ، /dailyreport — حذف خودکار و گزارش روزانه\n/nsfw on|off — تنظیم بررسی تصاویر\n/allowdomain ، /removedomain ، /domains — مدیریت دامنه‌های مجاز\n/welcome — روشن/خاموش‌کردن خوشامد\n/setwelcome — تنظیم متن خوشامد\n/setwelcomemedia — تنظیم مدیای خوشامد\n/set timer 5m — تنظیم بازی سکوت" },
+  { title:"⚙️ ابزارهای گروه", text:"⚙️ <b>ابزارهای گروه</b> <i>(بسته به دستور، نیازمند ادمین)</i>\n\n/groupinfo — اطلاعات گروه\n/admins ، /members — فهرست مدیران و تعداد اعضا\n/link ، /newlink — لینک دعوت گروه\n/rules ، /setrules — مشاهده یا تنظیم قوانین\n/report — گزارش تخلف\n/pin ، /unpin — سنجاق یا برداشتن سنجاق\n/purge — پاک‌سازی پیام‌ها\n/stats — آمار گروه\n/schedule — زمان‌بندی پیام\n/setchannel — اتصال کانال\n/setlog — تنظیم کانال گزارش\n/post — انتشار پیام در کانال متصل؛ ریپلای یا متن\n/html — خروجی HTML پیام؛ ریپلای به پیام" },
+  { title:"🔐 مدیریت داخلی", text:"🔐 <b>مدیریت داخلی ربات</b> <i>(فقط Owner/Sudo)</i>\n\n/setbotadmin — افزودن ادمین داخلی؛ ریپلای یا شناسه عددی\n/delbotadmin — حذف ادمین داخلی؛ ریپلای یا شناسه عددی\n/dump — خروجی آرشیو گروه\n/size — بررسی حجم رسانه" }
+];
+function helpPanelText(page=0) {
+  const section=HELP_SECTIONS[Math.max(0,Math.min(HELP_SECTIONS.length-1,Number(page)||0))];
+  return "📖 <b>راهنمای آموزشی ربات</b>\n━━━━━━━━━━━━━━━━━━\n\n"+section.text+"\n\n━━━━━━━━━━━━━━━━━━\nبخش <b>"+(Math.max(0,Math.min(HELP_SECTIONS.length-1,Number(page)||0))+1)+"</b> از <b>"+HELP_SECTIONS.length+"</b>";
 }
+function helpPanelKeyboard(page=0) {
+  const current=Math.max(0,Math.min(HELP_SECTIONS.length-1,Number(page)||0));
+  const rows=[];
+  for(let i=0;i<HELP_SECTIONS.length;i+=2) rows.push(HELP_SECTIONS.slice(i,i+2).map((section,j)=>({text:section.title,callback_data:"help:"+String(i+j)})));
+  rows.push([
+    ...(current>0?[{text:"⬅️ قبلی",callback_data:"help:"+String(current-1)}]:[]),
+    ...(current<HELP_SECTIONS.length-1?[{text:"بعدی ➡️",callback_data:"help:"+String(current+1)}]:[])
+  ]);
+  rows.push([{text:"🛠 مدیریت گروه‌ها",callback_data:"menu:managegroups"},{text:"🏠 منوی اصلی",callback_data:"menu:home"}]);
+  return {inline_keyboard:rows.filter(row=>row.length)};
+}
+
 let quizTablesReady = false;
 async function ensureQuizTables(env) {
   if (quizTablesReady) return;
@@ -1838,14 +1787,14 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
     await advanceQuizRound(env,session,next);
     return true;
   }
-  if(data.startsWith("menu:")) {
+  if(data.startsWith("help:")) {\n    const page=Number(data.slice(5));\n    if(!Number.isInteger(page)||page<0||page>=HELP_SECTIONS.length) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این بخش از راهنما معتبر نیست."}); return true; }\n    await tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text:helpPanelText(page),parse_mode:"HTML",reply_markup:helpPanelKeyboard(page)});\n    await tg(env,"answerCallbackQuery",{callback_query_id:q.id});\n    return true;\n  }\n  if(data.startsWith("menu:")) {
     const action=data.slice(5), chatId=q.message?.chat?.id;
     await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
     if(!chatId) return true;
     if(action==="admin") { if(!isSuperuser(q.from.id)) return send(env,chatId,"این بخش فقط برای سودوی ربات فعال است."); return tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🛠 <b>پنل مدیریت آنتی‌لینک</b>\n\nیکی از بخش‌های مدیریتی را انتخاب کن.",parse_mode:"HTML",reply_markup:privateMenuKeyboard(q.from.id)}); }
     if(action==="home") return tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🏠 <b>منوی اصلی آنتی‌لینک</b>\n\nیکی از امکانات را انتخاب کن.",parse_mode:"HTML",reply_markup:privateMenuKeyboard(q.from.id)});
     if(action==="managegroups")return tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"🛠 <b>مدیریت گروه‌ها</b>\n\nگروهی را انتخاب کن که در آن ادمین هستی.",parse_mode:"HTML",reply_markup:{inline_keyboard:await manageGroupsKeyboard(env,q.from.id)}});
-    if(action==="help")return tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:fullHelpText(),parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"🛠 مدیریت گروه‌ها",callback_data:"menu:managegroups"}],[{text:"⬅️ بازگشت",callback_data:"menu:home"}]]}});
+    if(action==="help")return tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:helpPanelText(0),parse_mode:"HTML",reply_markup:helpPanelKeyboard(0)});
     if(action==="groups"){if(!isSuperuser(q.from.id))return send(env,chatId,"این بخش فقط برای سودوی ربات فعال است.");try{const text=await sudoGroupsText(env);return tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text,parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"🔄 بروزرسانی فهرست",callback_data:"menu:groups"}],[{text:"⬅️ بازگشت",callback_data:"menu:admin"}]]}});}catch(e){console.log("known groups panel error",e?.message||String(e));return tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"⚠️ <b>بارگذاری فهرست گروه‌ها ناموفق بود.</b>\n\nخطا: <code>"+escapeHtml(e?.message||"خطای نامشخص")+"</code>\n\nمی‌توانی دوباره تلاش کنی.",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"🔄 تلاش مجدد",callback_data:"menu:groups"}],[{text:"⬅️ بازگشت",callback_data:"menu:admin"}]]}});}}
     if(action==="post") return tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📢 <b>انتشار پست</b>\n\nبرای شروع، دستور /post را ارسال کن و کانال مقصد را انتخاب کن.",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"⬅️ بازگشت به پنل مدیریت",callback_data:"menu:admin"}]]}});
     return true;
@@ -3300,7 +3249,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
       return reply("سلام! برای مدیریت گروه از /panel استفاده کن.", startOptions);
     }
     case "help":
-      return reply(fullHelpText(),{parse_mode:"HTML"});
+      return reply(helpPanelText(0),{parse_mode:"HTML",reply_markup:helpPanelKeyboard(0)});
     case "clearmutes": {
       if (!["group","supergroup"].includes(msg.chat.type)) return reply("این دستور را داخل گروه اجرا کن.");
       const rows = await env.DB.prepare("SELECT user_id FROM moderation_records WHERE chat_id=? AND kind='mute' AND active=1").bind(String(chatId)).all();
@@ -5323,7 +5272,7 @@ async function processUpdate(env,ctx,update,webhookUrl) {
         return send(env,msg.chat.id,"خطا در دریافت اطلاعات گروه: "+escapeHtml(e?.message||"خطای تلگرام"),{parse_mode:"HTML"});
       }
     }
-    if(cmd?.name==="help") return send(env,msg.chat.id,fullHelpText(),{parse_mode:"HTML"});
+    if(cmd?.name==="help") return send(env,msg.chat.id,helpPanelText(0),{parse_mode:"HTML",reply_markup:helpPanelKeyboard(0)});
     if(cmd && ["post","publish","cancel","ارسال","انتشار","لغو"].includes(cmd.name)) return send(env,msg.chat.id,"ارسال مستقیم پیام از پیوی به کانال غیرفعال است.");
     // Private messages are never copied or forwarded to any channel.
     return;
