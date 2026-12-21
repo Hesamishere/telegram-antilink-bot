@@ -2404,7 +2404,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
     } else if(data==="p:rules:custom:daily") {
       await promptInPanel(env,q,"rules_daily_time","ساعت ارسال روزانه را به وقت تهران بفرست.\nمثال: <code>11:59</code>.");
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
-    }    } else if(data==="p:rules:off") {
+    } else if(data==="p:rules:off") {
       delete cfg.rules_text; cfg.rules_last_sent_at=0; await saveConfig(env,chatId,cfg);
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"متن قوانین حذف شد."});
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📜 متن قوانین حذف شد.",reply_markup:{inline_keyboard:[[{text:"➕ ثبت متن قوانین",callback_data:"p:rules:set"}],[{text:"⬅️ بازگشت",callback_data:"p:rulesinfo"}]]}}); return true;
