@@ -1,4 +1,5 @@
 export { ArenaRoom } from "./arena-room.js";
+export { ManualCaptchaExpiry } from "./manual-captcha-expiry.js";
 import { loadCustomEmoji, customEmoji } from "./emoji.js";
 import { telegramRequest } from "./telegram.js";
 import { isSuperuser as sharedIsSuperuser, safeJson } from "./config.js";
@@ -1853,17 +1854,23 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
     if(!match) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این گزینه معتبر نیست.",show_alert:true}); return true; }
     const [,answer,expiresText,nonce,signature,choice]=match;
     const chatId=q.message?.chat?.id, userId=q.from?.id, expires=Number(expiresText);
-    if(!chatId||!userId||expires<Math.floor(Date.now()/1000)||expires>Math.floor(Date.now()/1000)+600) {
-      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این تست منقضی شده است.",show_alert:true}); return true;
+    if(!chatId||!userId||expires>Math.floor(Date.now()/1000)+600) {
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این تست معتبر نیست.",show_alert:true}); return true;
     }
     const expected=await manualCaptchaSignature(env,chatId,userId,answer,expires,nonce,choice);
     if(signature!==expected) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این تأییدیه معتبر نیست.",show_alert:true}); return true; }
+    if(expires<Math.floor(Date.now()/1000)) {
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"مهلت تست تمام شده؛ سیستم اخراج را انجام می‌دهد.",show_alert:true});
+      return true;
+    }
     if(choice!==answer) {
-      const next=createFruitCaptcha();
-      const signed=await manualCaptchaKeyboard(env,chatId,userId,next,Math.max(1,expires-Math.floor(Date.now()/1000)),expires);
-      const nextMarkup=signed.keyboard;
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"❌ پاسخ درست نبود؛ دوباره امتحان کن.\n\n"+next.target+"\n\nکدام گزینه با میوهٔ بالا یکیه؟",reply_markup:nextMarkup});
-      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این میوه نبود؛ یک سؤال تازه برات گذاشتم.",show_alert:true});
+      try {
+        await kickManualCaptchaUser(env,chatId,userId,q.message.message_id,"❌ پاسخ اشتباه بود؛ کاربر از گروه اخراج شد.");
+        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"پاسخ اشتباه بود؛ از گروه اخراج شد.",show_alert:true});
+      } catch(error) {
+        console.log("manual CAPTCHA wrong-answer kick failed",error?.message||String(error));
+        await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"پاسخ اشتباه بود، اما اخراج ناموفق شد؛ دسترسی ادمین ربات را بررسی کن.",show_alert:true});
+      }
       return true;
     }
     try {
@@ -1873,6 +1880,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"پاسخ درست بود، اما رفع محدودیت ناموفق شد؛ دسترسی ربات را بررسی کن.",show_alert:true});
       return true;
     }
+    try { await manualCaptchaExpiryAction(env,chatId,userId,"cancel"); } catch(error) { console.log("manual CAPTCHA expiry cancellation failed",error?.message||String(error)); }
     await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"تست با موفقیت انجام شد."});
     try {
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"✅ تست کپچا با موفقیت تأیید شد.",reply_markup:{inline_keyboard:[]}});
@@ -2607,6 +2615,21 @@ async function detectSpam(env,msg,cfg) {
   await env.DB.prepare("DELETE FROM spam_events WHERE created_at<?").bind(now-120).run();
   return Number(recent?.duplicates||0)>=1 || Number(recent?.n||0)>=maxMessages;
 }
+async function manualCaptchaExpiryAction(env,chatId,userId,action,payload={}) {
+  if(!env.MANUAL_CAPTCHA_EXPIRY) throw new Error("MANUAL_CAPTCHA_EXPIRY Durable Object binding is missing");
+  const id=env.MANUAL_CAPTCHA_EXPIRY.idFromName(String(chatId)+":"+String(userId));
+  const stub=env.MANUAL_CAPTCHA_EXPIRY.get(id);
+  const response=await stub.fetch("https://manual-captcha-expiry.internal/"+action,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action,chatId:String(chatId),userId:String(userId),...payload})});
+  if(!response.ok) throw new Error("Manual CAPTCHA expiry storage failed: "+await response.text());
+  return response.json();
+}
+async function kickManualCaptchaUser(env,chatId,userId,messageId,reason) {
+  await tg(env,"banChatMember",{chat_id:chatId,user_id:userId});
+  await tg(env,"unbanChatMember",{chat_id:chatId,user_id:userId,only_if_banned:true});
+  await manualCaptchaExpiryAction(env,chatId,userId,"cancel");
+  try { await tg(env,"editMessageText",{chat_id:chatId,message_id:messageId,text:reason,reply_markup:{inline_keyboard:[]}}); }
+  catch(error) { console.log("manual CAPTCHA kick message edit failed",error?.message||String(error)); }
+}
 async function manualCaptchaSignature(env,chatId,userId,answer,expires,nonce,choice) {
   const secret=String(env.BOT_TOKEN||"");
   if(!secret) throw new Error("BOT_TOKEN is unavailable for manual CAPTCHA signing");
@@ -2630,16 +2653,25 @@ async function challengeManualCaptcha(env,chatId,user,cfg={}) {
   const timeout=Math.max(60,Math.min(600,Number(cfg.captcha_timeout_seconds)||300));
   const signed=await manualCaptchaKeyboard(env,chatId,user.id,challenge,timeout);
   try {
-    await tg(env,"restrictChatMember",{chat_id:chatId,user_id:user.id,permissions:{can_send_messages:false},until_date:signed.expires});
+    await tg(env,"restrictChatMember",{chat_id:chatId,user_id:user.id,permissions:{can_send_messages:false},until_date:signed.expires+300});
   } catch(error) {
     throw new Error("CAPTCHA_RESTRICT_FAILED: "+String(error?.message||error));
   }
+  let sent;
   try {
-    await telegramRequest(env,"sendMessage",{chat_id:chatId,text:mention(user)+" برای تست کپچا، "+timeout+" ثانیه فرصت داری میوهٔ بالا را از بین سه گزینه انتخاب کنی.\n\n"+challenge.target+"\n\nکدام گزینه با میوهٔ بالا یکیه؟",parse_mode:"HTML",reply_markup:signed.keyboard});
+    sent=await telegramRequest(env,"sendMessage",{chat_id:chatId,text:mention(user)+" برای تست کپچا، "+timeout+" ثانیه فرصت داری میوهٔ بالا را از بین سه گزینه انتخاب کنی.\\n\\n"+challenge.target+"\\n\\nکدام گزینه با میوهٔ بالا یکیه؟",parse_mode:"HTML",reply_markup:signed.keyboard});
   } catch(error) {
     try { await tg(env,"restrictChatMember",{chat_id:chatId,user_id:user.id,permissions:FULL_PERMISSIONS}); }
     catch(restoreError) { console.log("manual CAPTCHA restore after send failure failed",restoreError?.message||String(restoreError)); }
     throw new Error("CAPTCHA_SEND_FAILED: "+String(error?.message||error));
+  }
+  try {
+    await manualCaptchaExpiryAction(env,chatId,user.id,"schedule",{expiresAt:signed.expires,messageId:sent.message_id});
+  } catch(error) {
+    try { await tg(env,"restrictChatMember",{chat_id:chatId,user_id:user.id,permissions:FULL_PERMISSIONS}); }
+    catch(restoreError) { console.log("manual CAPTCHA restore after expiry schedule failure failed",restoreError?.message||String(restoreError)); }
+    try { await tg(env,"deleteMessage",{chat_id:chatId,message_id:sent.message_id}); } catch {}
+    throw new Error("CAPTCHA_SCHEDULE_FAILED: "+String(error?.message||error));
   }
 }
 async function challengeNewMember(env,chatId,user,cfg={},options={}) {
