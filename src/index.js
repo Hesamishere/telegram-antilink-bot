@@ -628,11 +628,11 @@ function commandOf(text = "", entities = [], hasReply = false) {
 }
 function parseQuietDuration(input) {
   const raw=String(input||"").trim().toLowerCase().replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d)).replaceAll("ي","ی").replaceAll("ك","ک");
-  const m=raw.match(/^(\d+)\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days|روز|روزه|دقیقه|دقیقه‌ای|ساعت)?$/iu);
+  const m=raw.match(/^(\d+)\s*(s|sec|secs|second|seconds|ثانیه|ثانیه‌ای|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days|روز|روزه|دقیقه|دقیقه‌ای|ساعت)?$/iu);
   if(!m) return null;
   const n=Number(m[1]), unit=(m[2]||"m").toLowerCase();
-  const seconds=n*(["d","day","days","روز","روزه"].includes(unit)?86400:["h","hr","hrs","hour","hours","ساعت"].includes(unit)?3600:60);
-  return Number.isSafeInteger(seconds)&&seconds>=60&&seconds<=7*86400?seconds:null;
+  const seconds=n*(["d","day","days","روز","روزه"].includes(unit)?86400:["h","hr","hrs","hour","hours","ساعت"].includes(unit)?3600:["s","sec","secs","second","seconds","ثانیه","ثانیه‌ای"].includes(unit)?1:60);
+  return Number.isSafeInteger(seconds)&&seconds>=10&&seconds<=7*86400?seconds:null;
 }
 function tehranTimeActionTimestamp(input,now=Math.floor(Date.now()/1000)) {
   const raw=String(input||"").trim().replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d));
@@ -2222,7 +2222,7 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
         const sent=await send(env,chatId,"🔤 <b>حدس کلمه شروع شد!</b>\n\nحروف را مرتب کن:\n<code>"+escapeHtml(letters.join(" "))+"</code>\n\nاولین پاسخ درست برنده است.",{parse_mode:"HTML"});
         await pinGameStart(env,chatId,sent);
       } else if(game==="timer") {
-        await promptInPanel(env,q,"quiet_timer_duration","⏳ <b>زمان بازی سکوت</b>\n\nمدت بازی را در پاسخ به این پیام بفرست.\nمثال: <code>10m</code> یا <code>2h</code>\n\nاز ۱ دقیقه تا ۷ روز. لغو: <code>/cancel</code>");
+        await promptInPanel(env,q,"quiet_timer_duration","⏳ <b>زمان بازی سکوت</b>\n\nمدت بازی را در پاسخ به این پیام بفرست.\nمثال: <code>10m</code> یا <code>2h</code>\n\nاز ۱۰ ثانیه تا ۷ روز. لغو: <code>/cancel</code>");
       } else if(game==="sumdice") {
         await promptInPanel(env,q,"sumdice_setup","ساخت بازی مجموع تاس\n\nحریف را منشن کن و تعداد تاس را در Reply همین پیام بنویس.\nمثال: <code>@username 3</code>.");
       } else if(game==="oddeven") {
@@ -3372,7 +3372,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
     }
     case "settimer": {
       const duration=parseQuietDuration(cleanArgs);
-      if(duration===null) return reply("زمان نامعتبر است. نمونه: /set timer 5m یا /set timer 2h (حداقل ۱ دقیقه، حداکثر ۷ روز).");
+      if(duration===null) return reply("زمان نامعتبر است. نمونه: /set timer 30s یا /set timer 2h (حداقل ۱۰ ثانیه، حداکثر ۷ روز).");
       const now=Math.floor(Date.now()/1000);
       await cancelPreviousGames(env,chatId,"بازی سکوت");
       await env.DB.prepare("INSERT INTO quiet_timer_games(chat_id,duration_seconds,creator_id,creator_name,last_user_id,last_user_name,last_username,last_message_at,status,created_at,finished_at,prompt_message_id) VALUES(?,?,?,?,NULL,NULL,NULL,NULL,'active',?,NULL,NULL) ON CONFLICT(chat_id) DO UPDATE SET duration_seconds=excluded.duration_seconds,creator_id=excluded.creator_id,creator_name=excluded.creator_name,last_user_id=NULL,last_user_name=NULL,last_username=NULL,last_message_at=NULL,status='active',created_at=excluded.created_at,finished_at=NULL,prompt_message_id=NULL").bind(String(chatId),duration,String(msg.from.id),[msg.from.first_name,msg.from.last_name].filter(Boolean).join(" ")||"سازنده بازی",now).run();
@@ -5423,8 +5423,8 @@ async function processUpdate(env,ctx,update,webhookUrl) {
           return true;
         }
         const duration=parseQuietDuration(raw);
-        if(duration===null||duration<60||duration>604800) {
-          await editPanel("زمان معتبر نیست. نمونه: <code>10m</code>، <code>2h</code> یا <code>1d</code>. بازه مجاز ۱ دقیقه تا ۷ روز است.");
+        if(duration===null||duration<10||duration>604800) {
+          await editPanel("زمان معتبر نیست. نمونه: <code>10m</code>، <code>2h</code> یا <code>1d</code>. بازه مجاز ۱۰ ثانیه تا ۷ روز است.");
           return true;
         }
         await cancelPreviousGames(env,msg.chat.id,"بازی سکوت");
