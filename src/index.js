@@ -1874,13 +1874,20 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       return true;
     }
     try {
+      await manualCaptchaExpiryAction(env,chatId,userId,"cancel");
+    } catch(error) {
+      console.log("manual CAPTCHA expiry cancellation failed",error?.message||String(error));
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"توقف زمان‌سنج ناموفق بود؛ برای جلوگیری از اخراج، تست را دوباره اجرا کن.",show_alert:true});
+      return true;
+    }
+    try {
       await tg(env,"restrictChatMember",{chat_id:chatId,user_id:userId,permissions:FULL_PERMISSIONS});
     } catch(error) {
       console.log("manual CAPTCHA unrestrict failed",error?.message||String(error));
-      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"پاسخ درست بود، اما رفع محدودیت ناموفق شد؛ دسترسی ربات را بررسی کن.",show_alert:true});
+      try { await manualCaptchaExpiryAction(env,chatId,userId,"schedule",{expiresAt:Math.floor(Date.now()/1000)+30,messageId:q.message.message_id}); } catch(retryError) { console.log("manual CAPTCHA fallback expiry schedule failed",retryError?.message||String(retryError)); }
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"پاسخ درست بود، اما رفع محدودیت ناموفق شد؛ اگر مشکل ادامه پیدا کند، کاربر پس از ۳۰ ثانیه اخراج می‌شود.",show_alert:true});
       return true;
     }
-    try { await manualCaptchaExpiryAction(env,chatId,userId,"cancel"); } catch(error) { console.log("manual CAPTCHA expiry cancellation failed",error?.message||String(error)); }
     await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"تست با موفقیت انجام شد."});
     try {
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"✅ تست کپچا با موفقیت تأیید شد.",reply_markup:{inline_keyboard:[]}});
