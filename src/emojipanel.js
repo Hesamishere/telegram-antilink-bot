@@ -150,7 +150,7 @@ async function showManage(env,chatId,messageId,page=0) {
   if(current>0) nav.push({text:"⬅️ قبلی",callback_data:"sudo:emoji:managepage:"+(current-1)});
   if(current<pages-1) nav.push({text:"بعدی ➡️",callback_data:"sudo:emoji:managepage:"+(current+1)});
   if(nav.length) keyboard.push(nav);
-  keyboard.push([{text:"📥 واردکردن پک RestrictedEmoji",callback_data:"sudo:emoji:importpack"}],[{text:"➕ افزودن ایموجی دلخواه",callback_data:"sudo:emoji"}],BACK_ROW);
+  keyboard.push([{text:"➕ افزودن ایموجی دلخواه",callback_data:"sudo:emoji"}],BACK_ROW);
   return tg(env,"editMessageText",{chat_id:chatId,message_id:messageId,parse_mode:"HTML",
     text:"💎 <b>مدیریت ایموجی‌های ربات</b>\n\nایموجی موردنظر را انتخاب کن. 💎 یعنی نگاشت پرمیوم دارد.\nصفحه "+(current+1)+" از "+pages+" · "+all.length+" ایموجی",
     reply_markup:{inline_keyboard:keyboard}});
@@ -212,7 +212,7 @@ async function showList(env, chatId, messageId) {
     { text: "✏️ تغییر " + row.fallback, callback_data: "sudo:emoji:change:" + row.id },
     { text: "🗑 حذف", callback_data: "sudo:emoji:del:" + row.id },
   ]);
-  keyboard.push([{ text: "📥 واردکردن پک RestrictedEmoji", callback_data: "sudo:emoji:importpack" }], [{ text: "➕ ثبت ایموجی جدید", callback_data: "sudo:emoji" }], BACK_ROW);
+  keyboard.push([{ text: "➕ ثبت ایموجی جدید", callback_data: "sudo:emoji" }], BACK_ROW);
   const payload = { chat_id: chatId, text, parse_mode: "HTML", reply_markup: { inline_keyboard: keyboard } };
   return tg(env, "editMessageText", { ...payload, message_id: messageId });
 }
