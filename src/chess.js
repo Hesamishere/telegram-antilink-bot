@@ -97,7 +97,7 @@ function publicGame(row,userId) {
     updatedAt:Number(row.updated_at||0)
   };
 }
-export async function startChessGame(env,msg,username) {
+export async function startChessGame(env,msg,username,timeControl="rapid") {
   await ensureTable(env);
   if(!msg.from?.id||!["group","supergroup"].includes(msg.chat?.type)) throw new Error("شطرنج را داخل گروه اجرا کن.");
   const normalized=String(username||"").replace(/^@/,"").toLowerCase();
@@ -109,15 +109,22 @@ export async function startChessGame(env,msg,username) {
   if(String(target.user_id)===String(msg.from.id)) throw new Error("نمی‌توانی با خودت بازی کنی.");
   const targetMember=await tg(env,"getChatMember",{chat_id:msg.chat.id,user_id:target.user_id}).catch(()=>null);
   if(!targetMember||["left","kicked"].includes(targetMember.status)||targetMember.user?.is_bot||(targetMember.user?.username&&targetMember.user.username.toLowerCase()!==normalized)) throw new Error("این کاربر دیگر با همین نام کاربری عضو گروه نیست.");
+  const presets={rapid:{base:600000,label:"Rapid 10+0"},blitz:{base:180000,label:"Blitz 3+2"},bullet:{base:60000,label:"Bullet 1+0"}};
+  if(!presets[timeControl]) timeControl="rapid";
   const id=crypto.randomUUID().replaceAll("-","");
-  const whiteName=[msg.from.first_name,msg.from.last_name].filter(Boolean).join(" ")||"سفید";
-  const blackName=[target.first_name,target.last_name].filter(Boolean).join(" ")||("@"+normalized);
-  const stamp=now(),initial=new Chess();
-  await env.DB.prepare("INSERT INTO chess_games(id,chat_id,white_id,white_name,black_id,black_name,status,fen,moves_json,created_at,updated_at) VALUES(?,?,?,?,?,?,'pending',?,'[]',?,?)")
-    .bind(id,String(msg.chat.id),String(msg.from.id),whiteName,String(target.user_id),blackName,initial.fen(),stamp,stamp).run();
+  const creatorName=[msg.from.first_name,msg.from.last_name].filter(Boolean).join(" ")||"بازیکن";
+  const targetName=[target.first_name,target.last_name].filter(Boolean).join(" ")||("@"+normalized);
+  const creatorIsWhite=(crypto.getRandomValues(new Uint8Array(1))[0]&1)===0;
+  const whiteId=creatorIsWhite?String(msg.from.id):String(target.user_id);
+  const blackId=creatorIsWhite?String(target.user_id):String(msg.from.id);
+  const whiteName=creatorIsWhite?creatorName:targetName;
+  const blackName=creatorIsWhite?targetName:creatorName;
+  const stamp=now(),initial=new Chess(),clock=presets[timeControl].base;
+  await env.DB.prepare("INSERT INTO chess_games(id,chat_id,white_id,white_name,black_id,black_name,status,fen,moves_json,time_control,clock_white_ms,clock_black_ms,turn_started_at,created_at,updated_at) VALUES(?,?,?,?,?,?,'pending',?,'[]',?,?,?,NULL,?,?)")
+    .bind(id,String(msg.chat.id),whiteId,whiteName,blackId,blackName,initial.fen(),timeControl,clock,clock,stamp,stamp).run();
   const sent=await tg(env,"sendMessage",{
     chat_id:msg.chat.id,
-    text:"♟️ <b>دعوت به بازی شطرنج</b>\n\n♔ سفید: "+esc(whiteName)+"\n♚ سیاه: <a href=\"tg://user?id="+esc(target.user_id)+"\">"+esc(blackName)+"</a>\n\nبازیکن سیاه برای پذیرفتن دعوت روی دکمه زیر بزند.",
+    text:"♟️ <b>دعوت به بازی شطرنج</b>\n\n♔ سفید: <a href=\"tg://user?id="+esc(whiteId)+"\">"+esc(whiteName)+"</a>\n♚ سیاه: <a href=\"tg://user?id="+esc(blackId)+"\">"+esc(blackName)+"</a>\n⏱ زمان: <b>"+presets[timeControl].label+"</b>\n🎲 رنگ مهره‌ها تصادفی تعیین شد.\n\nبازیکن سیاه برای پذیرفتن دعوت روی دکمه زیر بزند.",
     parse_mode:"HTML",
     reply_parameters:{message_id:msg.message_id,allow_sending_without_reply:true},
     reply_markup:{inline_keyboard:[[{text:"♟️ پذیرش و شروع بازی",callback_data:"chess:accept:"+id}]]}
@@ -146,13 +153,13 @@ export async function handleChessCallback(env,update,apiOrigin) {
   const me=await tg(env,"getMe");
   const payload=b64url(JSON.stringify({s:id,a:apiOrigin,m:"chess"}));
   const link="https://t.me/"+me.username+"?startapp="+payload;
-  const claimed=await env.DB.prepare("UPDATE chess_games SET status='active',updated_at=? WHERE id=? AND status='pending' AND black_id=?")
-    .bind(now(),id,String(q.from.id)).run();
+  const claimed=await env.DB.prepare("UPDATE chess_games SET status='active',turn_started_at=?,updated_at=? WHERE id=? AND status='pending' AND black_id=?")
+    .bind(Date.now(),now(),id,String(q.from.id)).run();
   if(Number(claimed.meta?.changes||0)!==1) {
     await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"این دعوت قبلاً پذیرفته شده است.",show_alert:true});
     return true;
   }
-  const text="♟️ <b>بازی شطرنج شروع شد!</b>\n\n♔ سفید: <b>"+esc(row.white_name)+"</b>\n♚ سیاه: <b>"+esc(row.black_name)+"</b>\n\nفقط همین دو بازیکن می‌توانند حرکت کنند. هر دو از دکمه زیر وارد صفحه مشترک بازی شوید.";
+  const text="♟️ <b>بازی شطرنج شروع شد!</b>\n\n♔ سفید: <b>"+esc(row.white_name)+"</b>\n♚ سیاه: <b>"+esc(row.black_name)+"</b>\n⏱ ساعت بازی: <b>"+({rapid:"Rapid 10+0",blitz:"Blitz 3+2",bullet:"Bullet 1+0"}[row.time_control]||"Rapid 10+0")+"</b>\n\nهر دو بازیکن از دکمه زیر وارد صفحه مشترک بازی شوید.";
   const markup={inline_keyboard:[[{text:"♟️ ورود به صفحه شطرنج",url:link}]]};
   try { await tg(env,"editMessageText",{chat_id:q.message.chat.id,message_id:q.message.message_id,text,parse_mode:"HTML",reply_markup:markup}); }
   catch(error) { await tg(env,"sendMessage",{chat_id:q.message.chat.id,text,parse_mode:"HTML",reply_markup:markup}); }
