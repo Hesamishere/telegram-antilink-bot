@@ -3083,7 +3083,7 @@ async function handleCommand(env, ctx, msg, cmd, apiOrigin) {
     }
     try { await audit(env,chatId,"تست کپچا برای کاربر "+target.id+" توسط مدیر "+msg.from.id+" اجرا شد."); }
     catch(error) { console.log("captcha test audit failed",error?.message||String(error)); }
-    return reply("🔐 تست کپچا برای "+mention(member.user||target)+" ارسال شد. تنظیمات زمان پاسخ و برخورد همین گروه اعمال شده‌اند.",{parse_mode:"HTML"});
+    return;
   }
   switch (cmd.name) {
     case "setbotadmin":
