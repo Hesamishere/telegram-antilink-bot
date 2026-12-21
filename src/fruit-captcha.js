@@ -1,12 +1,12 @@
 const FRUITS = [
-  { key: "apple", emoji: "🍎" },
-  { key: "banana", emoji: "🍌" },
-  { key: "grapes", emoji: "🍇" },
-  { key: "strawberry", emoji: "🍓" },
-  { key: "lemon", emoji: "🍋" },
-  { key: "watermelon", emoji: "🍉" },
-  { key: "pear", emoji: "🍐" },
-  { key: "peach", emoji: "🍑" }
+  { key: "apple", emoji: "🍎", label: "سیب" },
+  { key: "banana", emoji: "🍌", label: "موز" },
+  { key: "grapes", emoji: "🍇", label: "انگور" },
+  { key: "strawberry", emoji: "🍓", label: "توت‌فرنگی" },
+  { key: "lemon", emoji: "🍋", label: "لیمو" },
+  { key: "watermelon", emoji: "🍉", label: "هندوانه" },
+  { key: "pear", emoji: "🍐", label: "گلابی" },
+  { key: "peach", emoji: "🍑", label: "هلو" }
 ];
 
 function randomIndex(max) {
