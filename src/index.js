@@ -2374,12 +2374,15 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:result});
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📣 <b>کانال متصل قطع شد.</b>",parse_mode:"HTML",reply_markup:{inline_keyboard:[[{text:"➕ اتصال کانال",callback_data:"p:channel:set"}],[{text:"⬅️ بازگشت",callback_data:"p:folder:tools"}]]}}); return true;
     } else if(data==="p:rulesinfo") {
-      const interval=Number(cfg.rules_repeat_minutes)||0, preview=String(cfg.rules_text||"").trim();
-      const status=preview?"🟢 متن ثبت شده":"⚪ متن ثبت نشده";
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📜 <b>قوانین گروه</b>\\n\\nوضعیت متن: <b>"+status+"</b>\\n"+(preview?"\\n"+escapeHtml(preview.slice(0,500))+(preview.length>500?"…":""):"\\nهنوز متنی ثبت نشده است.")+"\\n\\n<b>ارسال مجدد:</b> "+(interval?"🟢 هر "+interval+" دقیقه":"⚪ خاموش"),parse_mode:"HTML",reply_markup:{inline_keyboard:[
+      const enabled=cfg.rules_repeat_enabled===true || (cfg.rules_repeat_enabled===undefined && Number(cfg.rules_repeat_minutes)>0);
+      const mode=cfg.rules_schedule_type||"interval", interval=Number(cfg.rules_repeat_minutes)||30, dailyTime=String(cfg.rules_daily_time||"11:59");
+      const preview=String(cfg.rules_text||"").trim(), status=preview?"🟢 ثبت شده":"⚪ ثبت نشده";
+      const schedule=mode==="daily"?"هر روز ساعت "+dailyTime:"هر "+interval+" دقیقه";
+      const text="📜 <b>قوانین گروه</b>\n\n<b>متن قوانین:</b> "+status+"\n"+(preview?escapeHtml(preview.slice(0,350))+(preview.length>350?"…":""):"متنی برای ارسال ثبت نشده است.")+"\n\n<b>ارسال خودکار:</b> "+(enabled?"🟢 روشن":"🔴 خاموش")+"\n<b>زمان‌بندی:</b> "+(enabled?schedule:"تنظیم نشده");
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text,parse_mode:"HTML",reply_markup:{inline_keyboard:[
         [{text:"✏️ ثبت یا ویرایش متن قوانین",callback_data:"p:rules:set"}],
-        [{text:interval?"🔴 خاموش‌کردن ارسال مجدد":"🔁 روشن‌کردن ارسال مجدد",callback_data:interval?"p:rules:repeat:off":"p:rules:repeat:60"}],
-        ...(interval?[[{text:"⏱ تغییر بازه ارسال مجدد",callback_data:"p:rules:repeat:360"}]]:[]),
+        [{text:enabled?"🔴 خاموش کردن ارسال خودکار":"🟢 روشن کردن ارسال خودکار",callback_data:enabled?"p:rules:repeat:off":"p:rules:repeat:on"}],
+        [{text:"⏱ هر چند دقیقه",callback_data:"p:rules:custom:interval"},{text:"🕒 ساعت مشخص روزانه",callback_data:"p:rules:custom:daily"}],
         ...(preview?[[{text:"🗑 حذف متن قوانین",callback_data:"p:rules:off",style:"danger"}]]:[]),
         [{text:"⬅️ بازگشت",callback_data:"p:folder:tools"}]
       ]}});
@@ -2387,17 +2390,21 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
     } else if(data==="p:rules:set") {
       await promptInPanel(env,q,"rules_text","متن کامل قوانین گروه را در Reply همین پیام بفرست.");
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
-    } else if(data.startsWith("p:rules:repeat:")) {
-      const interval=data.endsWith(":off")?0:Number(data.split(":").pop());
-      if(![0,60,180,360,720,1440].includes(interval)) { await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"بازه نامعتبر است.",show_alert:true}); return true; }
-      cfg.rules_repeat_minutes=interval; cfg.rules_last_sent_at=0; await saveConfig(env,chatId,cfg);
-      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:interval?"ارسال مجدد فعال شد.":"ارسال مجدد خاموش شد."});
-      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📜 بازه ارسال مجدد قوانین را انتخاب کن:",reply_markup:{inline_keyboard:[
-        ...[60,180,360,720,1440].map(n=>[{text:n===60?"هر ۱ ساعت":n===180?"هر ۳ ساعت":n===360?"هر ۶ ساعت":n===720?"هر ۱۲ ساعت":"هر ۲۴ ساعت",callback_data:"p:rules:repeat:"+n}]),
-        [{text:"خاموش‌کردن",callback_data:"p:rules:repeat:off",style:"danger"}],
-        [{text:"⬅️ بازگشت به قوانین",callback_data:"p:rulesinfo"}]
-      ]}}); return true;
-    } else if(data==="p:rules:off") {
+    } else if(data==="p:rules:repeat:off"||data==="p:rules:repeat:on") {
+      cfg.rules_repeat_enabled=data.endsWith(":on");
+      if(!Number(cfg.rules_repeat_minutes)) cfg.rules_repeat_minutes=30;
+      if(!cfg.rules_schedule_type) cfg.rules_schedule_type="interval";
+      cfg.rules_last_sent_at=0; cfg.rules_last_sent_day="";
+      await saveConfig(env,chatId,cfg);
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:cfg.rules_repeat_enabled?"ارسال خودکار روشن شد.":"ارسال خودکار خاموش شد."});
+      await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"تنظیم ارسال خودکار ذخیره شد.",reply_markup:{inline_keyboard:[[{text:"⬅️ بازگشت به قوانین",callback_data:"p:rulesinfo"}]]}}); return true;
+    } else if(data==="p:rules:custom:interval") {
+      await promptInPanel(env,q,"rules_interval","فاصله ارسال را به دقیقه بفرست.\nمثال: <code>30</code> برای هر نیم ساعت یا <code>120</code> برای هر دو ساعت.");
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
+    } else if(data==="p:rules:custom:daily") {
+      await promptInPanel(env,q,"rules_daily_time","ساعت ارسال روزانه را به وقت تهران بفرست.\nمثال: <code>11:59</code>.");
+      await tg(env,"answerCallbackQuery",{callback_query_id:q.id}); return true;
+    }    } else if(data==="p:rules:off") {
       delete cfg.rules_text; cfg.rules_last_sent_at=0; await saveConfig(env,chatId,cfg);
       await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"متن قوانین حذف شد."});
       await tg(env,"editMessageText",{chat_id:chatId,message_id:q.message.message_id,text:"📜 متن قوانین حذف شد.",reply_markup:{inline_keyboard:[[{text:"➕ ثبت متن قوانین",callback_data:"p:rules:set"}],[{text:"⬅️ بازگشت",callback_data:"p:rulesinfo"}]]}}); return true;
@@ -2533,13 +2540,25 @@ async function runScheduled(env) {
       await audit(env,row.chat_id,action==="lock"?"قفل زمان‌دار گروه اجرا شد.":"بازشدن زمان‌دار گروه اجرا شد.");
     } catch(e) { console.log("timed group permission action failed",row.chat_id,e?.message||String(e)); }
   }
-  const repeatGroups=await env.DB.prepare("SELECT chat_id,config_json FROM group_settings WHERE CASE WHEN json_valid(config_json) THEN COALESCE(CAST(json_extract(config_json,'$.rules_repeat_minutes') AS INTEGER),0) ELSE 0 END>0 AND CASE WHEN json_valid(config_json) THEN COALESCE(json_extract(config_json,'$.rules_text'),'') ELSE '' END<>'' LIMIT 100").all();
+  const repeatGroups=await env.DB.prepare("SELECT chat_id,config_json FROM group_settings WHERE CASE WHEN json_valid(config_json) THEN COALESCE(json_extract(config_json,'$.rules_text'),'') ELSE '' END<>'' LIMIT 200").all();
   for(const row of repeatGroups.results||[]) {
     try {
-      const cfg=safeJson(row.config_json||"{}",{}), interval=Number(cfg.rules_repeat_minutes)||0, last=Number(cfg.rules_last_sent_at)||0;
-      if(!interval||!String(cfg.rules_text||"").trim()||now-last<interval*60) continue;
-      const claim=await env.DB.prepare("UPDATE group_settings SET config_json=json_set(config_json,'$.rules_last_sent_at',?) WHERE chat_id=? AND json_valid(config_json) AND COALESCE(CAST(json_extract(config_json,'$.rules_repeat_minutes') AS INTEGER),0)=? AND COALESCE(CAST(json_extract(config_json,'$.rules_last_sent_at') AS INTEGER),0)<=?").bind(now,String(row.chat_id),interval,now-interval*60).run();
-      if(Number(claim.meta?.changes||0)!==1) continue;
+      const cfg=safeJson(row.config_json||"{}",{}), enabled=cfg.rules_repeat_enabled===true || (cfg.rules_repeat_enabled===undefined && Number(cfg.rules_repeat_minutes)>0);
+      const mode=cfg.rules_schedule_type||"interval", interval=Number(cfg.rules_repeat_minutes)||30;
+      if(!enabled||!String(cfg.rules_text||"").trim()) continue;
+      let claim;
+      if(mode==="daily") {
+        const dailyTime=String(cfg.rules_daily_time||"11:59");
+        if(tehranClock(now)!==dailyTime) continue;
+        const today=tehranDateKey(now);
+        claim=await env.DB.prepare("UPDATE group_settings SET config_json=json_set(config_json,'$.rules_last_sent_day',?) WHERE chat_id=? AND json_valid(config_json) AND COALESCE(json_extract(config_json,'$.rules_repeat_enabled'),1)=1 AND COALESCE(json_extract(config_json,'$.rules_last_sent_day'),'')<>? AND json_extract(config_json,'$.rules_daily_time')=?").bind(today,String(row.chat_id),today,dailyTime).run();
+      } else {
+        if(interval<1) continue;
+        const last=Number(cfg.rules_last_sent_at)||0;
+        if(now-last<interval*60) continue;
+        claim=await env.DB.prepare("UPDATE group_settings SET config_json=json_set(config_json,'$.rules_last_sent_at',?) WHERE chat_id=? AND json_valid(config_json) AND COALESCE(CAST(json_extract(config_json,'$.rules_repeat_enabled') AS INTEGER),1)=1 AND COALESCE(CAST(json_extract(config_json,'$.rules_repeat_minutes') AS INTEGER),0)=? AND COALESCE(CAST(json_extract(config_json,'$.rules_last_sent_at') AS INTEGER),0)<=?").bind(now,String(row.chat_id),interval,now-interval*60).run();
+      }
+      if(Number(claim?.meta?.changes||0)!==1) continue;
       await send(env,row.chat_id,String(cfg.rules_text).slice(0,4096));
     } catch(e) { console.log("recurring group rules send failed",row.chat_id,e?.message||String(e)); }
   }
@@ -5128,6 +5147,19 @@ async function processUpdate(env,ctx,update,webhookUrl) {
         const result=await setLinkedChannel(env,msg.chat.id,raw);
         await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
         await editPanel(result); return true;
+      }
+      if(panelPending.action==="rules_interval") {
+        const minutes=Number(raw);
+        if(!Number.isInteger(minutes)||minutes<1||minutes>10080) { await editPanel("عدد دقیقه معتبر نیست؛ عددی بین ۱ تا ۱۰۰۸۰ بفرست."); return true; }
+        const cfg=await config(env,msg.chat.id); cfg.rules_schedule_type="interval"; cfg.rules_repeat_minutes=minutes; cfg.rules_repeat_enabled=true; cfg.rules_last_sent_at=0; await saveConfig(env,msg.chat.id,cfg);
+        await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
+        await editPanel("✅ ارسال خودکار هر "+minutes+" دقیقه تنظیم و روشن شد.",{reply_markup:{inline_keyboard:[[{text:"بازگشت به قوانین",callback_data:"p:rulesinfo"}]]}}); return true;
+      }
+      if(panelPending.action==="rules_daily_time") {
+        if(!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(raw)) { await editPanel("فرمت ساعت درست نیست. به شکل 11:59 و به وقت تهران بفرست."); return true; }
+        const cfg=await config(env,msg.chat.id); cfg.rules_schedule_type="daily"; cfg.rules_daily_time=raw; cfg.rules_repeat_enabled=true; cfg.rules_last_sent_day=""; await saveConfig(env,msg.chat.id,cfg);
+        await env.DB.prepare("DELETE FROM panel_input_pending WHERE chat_id=? AND user_id=?").bind(String(msg.chat.id),String(msg.from.id)).run();
+        await editPanel("✅ ارسال روزانه ساعت "+raw+" به وقت تهران تنظیم و روشن شد.",{reply_markup:{inline_keyboard:[[{text:"بازگشت به قوانین",callback_data:"p:rulesinfo"}]]}}); return true;
       }
       if(panelPending.action==="rules_text") {
         const text=String(msg.text||"").trim();
