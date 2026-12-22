@@ -97,8 +97,7 @@ function materialSummary(moves) {
     for(const san of moves) {
       const move=replay.move(san);
       if(move?.captured) {
-        const owner=move.color==="w"?"b":"w";
-        captured[owner].push(move.captured);
+        captured[move.color].push(move.captured);
         points[move.color]+=values[move.captured]||0;
       }
     }
