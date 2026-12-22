@@ -25,6 +25,7 @@ async function ensureTable(env) {
     clock_white_ms INTEGER NOT NULL DEFAULT 600000,
     clock_black_ms INTEGER NOT NULL DEFAULT 600000,
     turn_started_at INTEGER,
+    draw_offer_by TEXT,
     created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
   )`).run();
   for (const sql of [
@@ -32,7 +33,8 @@ async function ensureTable(env) {
     "ALTER TABLE chess_games ADD COLUMN time_control TEXT NOT NULL DEFAULT 'rapid'",
     "ALTER TABLE chess_games ADD COLUMN clock_white_ms INTEGER NOT NULL DEFAULT 600000",
     "ALTER TABLE chess_games ADD COLUMN clock_black_ms INTEGER NOT NULL DEFAULT 600000",
-    "ALTER TABLE chess_games ADD COLUMN turn_started_at INTEGER"
+    "ALTER TABLE chess_games ADD COLUMN turn_started_at INTEGER",
+    "ALTER TABLE chess_games ADD COLUMN draw_offer_by TEXT"
   ]) { try { await env.DB.prepare(sql).run(); } catch {} }
 }
 function corsHeaders() {
@@ -76,12 +78,32 @@ async function announceChessResult(env,row) {
   if(row.result==="checkmate") text="🏆 <b>پایان بازی شطرنج!</b>\n\nبرنده: <b>"+esc(winner||"بازیکن")+"</b>\nبا کیش‌ومات بازی را برد.";
   else if(row.result==="resigned") text="🏳️ <b>بازی شطرنج به پایان رسید.</b>\n\n🏆 برنده: <b>"+esc(winner||"بازیکن")+"</b>\nحریف تسلیم شد.";
   else if(row.result==="timeout") text="⏱ <b>زمان بازی تمام شد!</b>\\n\\n🏆 برنده: <b>"+esc(winner||"بازیکن")+"</b>";
-  else text="🤝 <b>بازی شطرنج مساوی شد.</b>";
+  else text="🤝 <b>بازی شطرنج مساوی شد.</b>"+(row.result==="draw_agreed"?"\nهر دو بازیکن با نتیجه مساوی موافقت کردند.":"");
   try { await tg(env,"sendMessage",{chat_id:row.chat_id,text,parse_mode:"HTML",...(row.invite_message_id?{reply_parameters:{message_id:row.invite_message_id,allow_sending_without_reply:true}}:{})}); }
   catch(error) { console.log("chess result announcement failed",error?.message||String(error)); }
 }
 async function loadGame(env,id) {
   return env.DB.prepare("SELECT * FROM chess_games WHERE id=?").bind(id).first();
+}
+async function announceAndDelete(env,row) {
+  await announceChessResult(env,row);
+  await env.DB.prepare("DELETE FROM chess_games WHERE id=?").bind(row.id).run();
+}
+function materialSummary(moves) {
+  const values={p:1,n:3,b:3,r:5,q:9};
+  const captured={w:[],b:[]},points={w:0,b:0};
+  try {
+    const replay=new Chess();
+    for(const san of moves) {
+      const move=replay.move(san);
+      if(move?.captured) {
+        const owner=move.color==="w"?"b":"w";
+        captured[owner].push(move.captured);
+        points[move.color]+=values[move.captured]||0;
+      }
+    }
+  } catch(error) { console.log("chess material replay failed",error?.message||String(error)); }
+  return {captured,material:{white:points.w,black:points.b,advantage:points.w-points.b}};
 }
 function publicGame(row,userId) {
   const color=String(userId)===String(row.white_id)?"w":"b";
@@ -91,8 +113,10 @@ function publicGame(row,userId) {
     if((new Chess(row.fen)).turn()==="w") whiteMs=Math.max(0,whiteMs-elapsed);
     else blackMs=Math.max(0,blackMs-elapsed);
   }
+  const moves=JSON.parse(row.moves_json||"[]");
+  const material=materialSummary(moves);
   return {
-    id:row.id,status:row.status,fen:row.fen,moves:JSON.parse(row.moves_json||"[]"),
+    id:row.id,status:row.status,fen:row.fen,moves,...material,drawOfferBy:row.draw_offer_by||null,
     white:{id:row.white_id,name:row.white_name},black:{id:row.black_id,name:row.black_name},
     color,winnerId:row.winner_id||null,result:row.result||null,
     timeControl:row.time_control||"rapid",clocks:{whiteMs,blackMs},
@@ -189,7 +213,7 @@ export async function handleChessApi(request,env) {
           const winnerId=turn==="w"?String(row.black_id):String(row.white_id);
           const timed=await env.DB.prepare("UPDATE chess_games SET status='finished',winner_id=?,result='timeout',turn_started_at=NULL,updated_at=? WHERE id=? AND status='active' AND turn_started_at=?")
             .bind(winnerId,now(),id,row.turn_started_at).run();
-          if(Number(timed.meta?.changes||0)===1) { row=await loadGame(env,id); await announceChessResult(env,row); }
+          if(Number(timed.meta?.changes||0)===1) { row=await loadGame(env,id); await announceAndDelete(env,row); return response({error:"بازی با اتمام زمان به پایان رسید."},410); }
         }
       }
       return response({game:publicGame(row,user.id)});
@@ -210,7 +234,7 @@ export async function handleChessApi(request,env) {
         const winnerId=color==="w"?String(row.black_id):String(row.white_id);
         const timed=await env.DB.prepare("UPDATE chess_games SET status='finished',winner_id=?,result='timeout',turn_started_at=NULL,updated_at=? WHERE id=? AND status='active' AND fen=?")
           .bind(winnerId,now(),id,row.fen).run();
-        if(Number(timed.meta?.changes||0)===1) { const finished=await loadGame(env,id); await announceChessResult(env,finished); return response({game:publicGame(finished,user.id)}); }
+        if(Number(timed.meta?.changes||0)===1) { const finished=await loadGame(env,id); const payload=publicGame(finished,user.id); await announceAndDelete(env,finished); return response({game:payload}); }
         return response({error:"وضعیت ساعت هم‌زمان تغییر کرده است."},409);
       }
       const from=String(body.from||""),to=String(body.to||""),promotion=String(body.promotion||"q").toLowerCase();
@@ -223,12 +247,46 @@ export async function handleChessApi(request,env) {
       else if(game.isDraw()) { status="finished";resultName=game.isStalemate()?"stalemate":"draw"; }
       const increment=({rapid:0,blitz:2000,bullet:0}[row.time_control]||0);
       if(color==="w") whiteMs+=increment; else blackMs+=increment;
-      const updated=await env.DB.prepare("UPDATE chess_games SET fen=?,moves_json=?,status=?,winner_id=?,result=?,clock_white_ms=?,clock_black_ms=?,turn_started_at=?,updated_at=? WHERE id=? AND status='active' AND fen=?")
-        .bind(game.fen(),JSON.stringify(game.history()),status,winnerId,resultName,Math.max(0,whiteMs),Math.max(0,blackMs),status==="active"?Date.now():null,now(),id,row.fen).run();
+      const fullHistory=JSON.parse(row.moves_json||"[]");
+      fullHistory.push(move.san);
+      const updated=await env.DB.prepare("UPDATE chess_games SET fen=?,moves_json=?,status=?,winner_id=?,result=?,clock_white_ms=?,clock_black_ms=?,turn_started_at=?,draw_offer_by=NULL,updated_at=? WHERE id=? AND status='active' AND fen=?")
+        .bind(game.fen(),JSON.stringify(fullHistory),status,winnerId,resultName,Math.max(0,whiteMs),Math.max(0,blackMs),status==="active"?Date.now():null,now(),id,row.fen).run();
       if(Number(updated.meta?.changes||0)!==1) return response({error:"حرکت هم‌زمان دیگری ثبت شده؛ صفحه را تازه می‌کنیم."},409);
       const fresh=await loadGame(env,id);
-      if(status==="finished") await announceChessResult(env,fresh);
-      return response({game:publicGame(fresh,user.id),lastMove:{from:move.from,to:move.to,san:move.san}});
+      const payload=publicGame(fresh,user.id);
+      if(status==="finished") await announceAndDelete(env,fresh);
+      return response({game:payload,lastMove:{from:move.from,to:move.to,san:move.san}});
+    }
+    if(request.method==="POST"&&url.pathname==="/api/chess/draw") {
+      const body=await request.json(),id=String(body.id||"").replace(/[^a-f0-9]/gi,"").slice(0,40);
+      const action=String(body.action||"offer");
+      const row=await loadGame(env,id);
+      if(!row) return response({error:"بازی پیدا نشد."},404);
+      if(row.status!=="active") return response({error:"این بازی فعال نیست."},409);
+      const isWhite=String(user.id)===String(row.white_id),isBlack=String(user.id)===String(row.black_id);
+      if(!isWhite&&!isBlack) return response({error:"فقط دو بازیکن می‌توانند پیشنهاد مساوی بدهند."},403);
+      if(action==="offer") {
+        if(row.draw_offer_by) return response({error:"یک پیشنهاد مساوی در انتظار پاسخ است."},409);
+        const offered=await env.DB.prepare("UPDATE chess_games SET draw_offer_by=?,updated_at=? WHERE id=? AND status='active' AND draw_offer_by IS NULL")
+          .bind(String(user.id),now(),id).run();
+        if(Number(offered.meta?.changes||0)!==1) return response({error:"وضعیت پیشنهاد مساوی تغییر کرده است."},409);
+        return response({game:publicGame(await loadGame(env,id),user.id)});
+      }
+      if(action==="accept"||action==="decline") {
+        if(!row.draw_offer_by||String(row.draw_offer_by)===String(user.id)) return response({error:"پیشنهاد مساوی معتبری از حریف وجود ندارد."},409);
+        if(action==="decline") {
+          await env.DB.prepare("UPDATE chess_games SET draw_offer_by=NULL,updated_at=? WHERE id=? AND status='active' AND draw_offer_by=?")
+            .bind(now(),id,row.draw_offer_by).run();
+          return response({game:publicGame(await loadGame(env,id),user.id)});
+        }
+        const accepted=await env.DB.prepare("UPDATE chess_games SET status='finished',result='draw_agreed',draw_offer_by=NULL,turn_started_at=NULL,updated_at=? WHERE id=? AND status='active' AND draw_offer_by=?")
+          .bind(now(),id,row.draw_offer_by).run();
+        if(Number(accepted.meta?.changes||0)!==1) return response({error:"پیشنهاد مساوی هم‌زمان تغییر کرده است."},409);
+        const finished=await loadGame(env,id),payload=publicGame(finished,user.id);
+        await announceAndDelete(env,finished);
+        return response({game:payload});
+      }
+      return response({error:"درخواست مساوی نامعتبر است."},400);
     }
     if(request.method==="POST"&&url.pathname==="/api/chess/resign") {
       const body=await request.json(),id=String(body.id||"").replace(/[^a-f0-9]/gi,"").slice(0,40);
@@ -242,8 +300,9 @@ export async function handleChessApi(request,env) {
         .bind(winnerId,now(),id).run();
       if(Number(updated.meta?.changes||0)!==1) return response({error:"بازی هم‌زمان به پایان رسیده است."},409);
       const finished=await loadGame(env,id);
-      await announceChessResult(env,finished);
-      return response({game:publicGame(finished,user.id)});
+      const payload=publicGame(finished,user.id);
+      await announceAndDelete(env,finished);
+      return response({game:payload});
     }
     return response({error:"مسیر پیدا نشد."},404);
   } catch(error) {
