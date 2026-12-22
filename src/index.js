@@ -1058,7 +1058,7 @@ function panelKeyboard(cfg, section=null, feature=null, isSudo=false) {
     for(let i=0;i<visibleItems.length;i+=2) {
       rows.push(visibleItems.slice(i,i+2).map(([label,key])=>{
         if(PANEL_FEATURES[key]) { const enabled=panelFeatureEnabled(cfg,key); return {text:label,callback_data:"p:feature:"+key+":"+section,style:enabled?"success":"danger"}; }
-        return {text:label,callback_data:"p:tool:"+key+":"+section};
+        return {text:label,callback_data:"p:tool:"+key+":"+section,...(section==="tools"?{style:"primary"}:{})};
       }));
     }
     rows.push([{text:"⬅️ بازگشت به داشبورد",callback_data:"p:home"}]);
