@@ -1657,7 +1657,14 @@ async function handleFeatureCallbackImpl(env,update,webhookUrl) {
       const channels=requiredJoinChannels(groupCfg); let joined=channels.length>0;
       for(const c of channels){const m=await tg(env,"getChatMember",{chat_id:c.id,user_id:q.from.id});if(!(["member","administrator","creator"].includes(m.status)||(m.status==="restricted"&&m.is_member===true))){joined=false;break;}}
       if(joined) {
-        // Remove the mandatory-join mute only after every required channel is confirmed.
+        // Never lift the mandatory-join restriction while an entry/first-message CAPTCHA is still pending.
+        const pendingCaptcha=await env.DB.prepare("SELECT 1 AS pending FROM captcha_pending WHERE chat_id=? AND user_id=? LIMIT 1")
+          .bind(String(q.message.chat.id),String(q.from.id)).first();
+        if(pendingCaptcha) {
+          await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"عضویت کانال‌ها تأیید شد؛ اما هنوز باید کپچا را هم تکمیل کنی.",show_alert:true});
+          return true;
+        }
+        // Remove the mandatory-join mute only after every required channel is confirmed and CAPTCHA is clear.
         await tg(env,"restrictChatMember",{chat_id:q.message.chat.id,user_id:q.from.id,permissions:FULL_PERMISSIONS});
         await trackModeration(env,q.message.chat.id,q.from,"mute",false,"رفع سکوت پس از تأیید عضویت اجباری",null);
         await tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"عضویت تأیید شد؛ سکوتت برداشته شد."});
