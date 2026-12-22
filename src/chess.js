@@ -212,7 +212,7 @@ export async function handleChessApi(request,env) {
           const winnerId=turn==="w"?String(row.black_id):String(row.white_id);
           const timed=await env.DB.prepare("UPDATE chess_games SET status='finished',winner_id=?,result='timeout',turn_started_at=NULL,updated_at=? WHERE id=? AND status='active' AND turn_started_at=?")
             .bind(winnerId,now(),id,row.turn_started_at).run();
-          if(Number(timed.meta?.changes||0)===1) { row=await loadGame(env,id); await announceAndDelete(env,row); return response({error:"بازی با اتمام زمان به پایان رسید."},410); }
+          if(Number(timed.meta?.changes||0)===1) { row=await loadGame(env,id); const payload=publicGame(row,user.id); await announceAndDelete(env,row); return response({game:payload}); }
         }
       }
       return response({game:publicGame(row,user.id)});
