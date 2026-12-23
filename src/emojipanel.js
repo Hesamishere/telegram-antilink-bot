@@ -138,6 +138,54 @@ async function importRestrictedEmojiPack(env, chatId, messageId) {
   }
 }
 
+
+function asciiJson(value) {
+  return JSON.stringify(value).replace(/[^\x00-\x7F]/gu, char => {
+    const point = char.codePointAt(0);
+    if (point <= 0xFFFF) return '\\u' + point.toString(16).padStart(4, '0');
+    const adjusted = point - 0x10000;
+    const high = 0xD800 + (adjusted >> 10);
+    const low = 0xDC00 + (adjusted & 0x3FF);
+    return '\\u' + high.toString(16) + '\\u' + low.toString(16);
+  });
+}
+
+async function exportPremiumEmojiMappings(env, chatId) {
+  await ensureEmojiTable(env);
+  const [premiumRows, disabledRows] = await Promise.all([
+    env.DB.prepare("SELECT fallback, emoji_id FROM premium_emojis ORDER BY fallback").all(),
+    env.DB.prepare("SELECT fallback FROM premium_emoji_disabled ORDER BY fallback").all(),
+  ]);
+  const premium = (premiumRows.results || []).map(row => ({
+    fallback: normalizeEmoji(row.fallback),
+    emoji_id: String(row.emoji_id || '').trim(),
+  })).filter(row => row.fallback && row.emoji_id);
+  const disabled = (disabledRows.results || []).map(row => normalizeEmoji(row.fallback)).filter(Boolean);
+  const chunks = [];
+  let current = { v: 1, premium: [], disabled: [] };
+  const command = value => '/importpremiumemojis ' + asciiJson(value);
+  const add = (kind, value) => {
+    const candidate = { ...current, [kind]: [...current[kind], value] };
+    if (command(candidate).length > 3500 && (current.premium.length || current.disabled.length)) {
+      chunks.push(current);
+      current = { v: 1, premium: [], disabled: [] };
+    }
+    current[kind].push(value);
+  };
+  for (const row of premium) add('premium', row);
+  for (const glyph of disabled) add('disabled', glyph);
+  if (current.premium.length || current.disabled.length) chunks.push(current);
+  for (const chunk of chunks) {
+    await tg(env, 'sendMessage', { chat_id: chatId, text: command(chunk) });
+  }
+  await tg(env, 'sendMessage', {
+    chat_id: chatId,
+    text: '✅ خروجی انتقال آماده شد. ' + chunks.length +
+      ' پیام فرمان ارسال شد. همهٔ پیام‌های بالا را به ربات Guardian Serverless فوروارد کن تا شناسه‌ها و وضعیت غیرفعال‌سازی دقیقاً منتقل شوند. تعداد نگاشت‌ها: ' +
+      premium.length + ' · غیرفعال‌ها: ' + disabled.length + '.',
+  });
+}
+
 async function showManage(env,chatId,messageId,page=0) {
   await loadCustomEmoji(env,{force:true});
   const all=listKnownEmojiGlyphs();
@@ -150,7 +198,7 @@ async function showManage(env,chatId,messageId,page=0) {
   if(current>0) nav.push({text:"⬅️ قبلی",callback_data:"sudo:emoji:managepage:"+(current-1)});
   if(current<pages-1) nav.push({text:"بعدی ➡️",callback_data:"sudo:emoji:managepage:"+(current+1)});
   if(nav.length) keyboard.push(nav);
-  keyboard.push([{text:"➕ افزودن ایموجی دلخواه",callback_data:"sudo:emoji"}],BACK_ROW);
+  keyboard.push([{text:"➕ افزودن ایموجی دلخواه",callback_data:"sudo:emoji"}],[{text:"📤 انتقال ایموجی‌ها",callback_data:"sudo:emoji:export"}],BACK_ROW);
   return tg(env,"editMessageText",{chat_id:chatId,message_id:messageId,parse_mode:"HTML",
     text:"💎 <b>مدیریت ایموجی‌های ربات</b>\n\nایموجی موردنظر را انتخاب کن. 💎 یعنی نگاشت پرمیوم دارد.\nصفحه "+(current+1)+" از "+pages+" · "+all.length+" ایموجی",
     reply_markup:{inline_keyboard:keyboard}});
@@ -212,7 +260,7 @@ async function showList(env, chatId, messageId) {
     { text: "✏️ تغییر " + row.fallback, callback_data: "sudo:emoji:change:" + row.id },
     { text: "🗑 حذف", callback_data: "sudo:emoji:del:" + row.id },
   ]);
-  keyboard.push([{ text: "➕ ثبت ایموجی جدید", callback_data: "sudo:emoji" }], BACK_ROW);
+  keyboard.push([{ text: "➕ ثبت ایموجی جدید", callback_data: "sudo:emoji" }], [{ text: "📤 انتقال ایموجی‌ها", callback_data: "sudo:emoji:export" }], BACK_ROW);
   const payload = { chat_id: chatId, text, parse_mode: "HTML", reply_markup: { inline_keyboard: keyboard } };
   return tg(env, "editMessageText", { ...payload, message_id: messageId });
 }
@@ -234,7 +282,9 @@ export async function handleEmojiPanelCallback(env, q, isSudo) {
   await tg(env, "answerCallbackQuery", { callback_query_id: q.id });
   await loadCustomEmoji(env, { force: true });
 
-  if (data === "sudo:emoji:importpack") {
+  if (data === "sudo:emoji:export") {
+    await exportPremiumEmojiMappings(env, chatId);
+  } else if (data === "sudo:emoji:importpack") {
     await importRestrictedEmojiPack(env, chatId, messageId);
   } else if (data.startsWith("sudo:emoji:missing")) {
     const page=Number(data.split(":")[3]||0);
