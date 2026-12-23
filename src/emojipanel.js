@@ -242,7 +242,7 @@ function startText() {
 }
 
 async function showStart(env, chatId, messageId) {
-  const payload = { chat_id: chatId, text: startText(), parse_mode: "HTML", reply_markup: CANCEL_KEYBOARD };
+  const payload = { chat_id: chatId, text: startText(), parse_mode: "HTML", reply_markup: { inline_keyboard: [...CANCEL_KEYBOARD.inline_keyboard, [{ text: "📤 انتقال ایموجی‌ها", callback_data: "sudo:emoji:export" }]] } };
   if (!messageId) throw new Error("Emoji panel message id is required for in-place editing.");
   return tg(env, "editMessageText", { ...payload, message_id: messageId });
 }
