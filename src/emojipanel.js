@@ -283,6 +283,8 @@ export async function handleEmojiPanelCallback(env, q, isSudo) {
   await loadCustomEmoji(env, { force: true });
 
   if (data === "sudo:emoji:export") {
+    await clearState(env, q.from.id);
+    await clearPickPanel(env, q.from.id);
     await exportPremiumEmojiMappings(env, chatId);
   } else if (data === "sudo:emoji:importpack") {
     await importRestrictedEmojiPack(env, chatId, messageId);
